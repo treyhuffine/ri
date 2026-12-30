@@ -1,10 +1,13 @@
 import type { Fragment, Node, Slice } from '@tiptap/pm/model';
+import { pairInOrder, textLikeness } from '@/lib/utils/pair-in-order';
 
 /** `slice` takes the place of `from` up to `to` in the old document. */
 export interface ChangedPart { from: number; to: number; slice: Slice }
 
 /** Past this, two versions are too far apart to line up, and what's between their shared start and end is one change. */
 const MAX_COMPARISONS = 250_000;
+/** The same for telling which changed block is which. */
+const MAX_LIKENESSES = 40_000;
 
 /**
  * What to replace in `old` to get `next`, in order: one part per change, with
@@ -19,27 +22,36 @@ export function changedParts(old: Node, next: Node): ChangedPart[] {
 
   /** `at` and `into` are where the two lists of blocks start in their documents. */
   function compare(a: Fragment, b: Fragment, at: number, into: number) {
+    const olds = placed(a, at), news = placed(b, into);
+    const same = pairInOrder(olds.length, news.length, (i, j) => Number(olds[i].node.eq(news[j].node)), MAX_COMPARISONS).pairs;
     let i = 0, j = 0;
     let from = at, start = into;
-    for (const [nextA, nextB] of [...sameBlocks(a, b), [a.childCount, b.childCount]]) {
-      const removed = blocks(a, i, nextA), added = blocks(b, j, nextB);
-      // As many blocks as before: each one changed where it stood.
-      if (removed.length === added.length) {
-        removed.forEach((block, n) => {
-          changed(block, added[n], from, start);
-          from += block.nodeSize; start += added[n].nodeSize;
-        });
-      } else {
-        const to = from + size(removed), end = start + size(added);
-        parts.push({ from, to, slice: next.slice(start, end) });
-        from = to; start = end;
-      }
-      if (nextA < a.childCount) { from += a.child(nextA).nodeSize; start += b.child(nextB).nodeSize; }
+    for (const [nextA, nextB] of [...same, [olds.length, news.length]]) {
+      between(olds.slice(i, nextA), news.slice(j, nextB), from, start);
+      if (nextA < olds.length) { from = olds[nextA].end; start = news[nextB].end; }
       i = nextA + 1; j = nextB + 1;
     }
   }
 
-  function changed(a: Node, b: Node, at: number, into: number) {
+  /** Where the two have no block in common: which of these blocks became which. */
+  function between(olds: Placed[], news: Placed[], at: number, into: number) {
+    const texts = [olds, news].map(list => list.map(({ node }) => node.textContent));
+    const alike = (i: number, j: number) => (olds[i].node.sameMarkup(news[j].node) ? textLikeness(texts[0][i], texts[1][j]) : 0);
+    let i = 0, j = 0;
+    let from = at, start = into;
+    for (const [nextA, nextB] of [...pairInOrder(olds.length, news.length, alike, MAX_LIKENESSES).pairs, [olds.length, news.length]]) {
+      // As many blocks as before: each one changed where it stood.
+      if (nextA - i === nextB - j) for (; i < nextA; i += 1, j += 1) changed(olds[i], news[j]);
+      else {
+        const to = nextA > i ? olds[nextA - 1].end : from, end = nextB > j ? news[nextB - 1].end : start;
+        parts.push({ from, to, slice: next.slice(start, end) });
+      }
+      if (nextA < olds.length) { changed(olds[nextA], news[nextB]); from = olds[nextA].end; start = news[nextB].end; }
+      i = nextA + 1; j = nextB + 1;
+    }
+  }
+
+  function changed({ node: a, from: at }: Placed, { node: b, from: into }: Placed) {
     if (a.isBlock && !a.isTextblock && !a.isLeaf && a.sameMarkup(b)) { compare(a.content, b.content, at + 1, into + 1); return; }
     if (!a.sameMarkup(b) || a.isLeaf) { parts.push({ from: at, to: at + a.nodeSize, slice: next.slice(into, into + b.nodeSize) }); return; }
     // The same paragraph with other words: only the words that differ.
@@ -52,30 +64,11 @@ export function changedParts(old: Node, next: Node): ChangedPart[] {
   }
 }
 
-const size = (nodes: Node[]) => nodes.reduce((total, node) => total + node.nodeSize, 0);
-const blocks = (list: Fragment, from: number, to: number) => Array.from({ length: to - from }, (_, n) => list.child(from + n));
+/** A block, and where it starts and ends in its document. */
+interface Placed { node: Node; from: number; end: number }
 
-/** The blocks both lists have, as pairs of places in order (a longest common subsequence). */
-function sameBlocks(a: Fragment, b: Fragment): [number, number][] {
-  const pairs: [number, number][] = [];
-  let start = 0;
-  while (start < a.childCount && start < b.childCount && a.child(start).eq(b.child(start))) { pairs.push([start, start]); start += 1; }
-  let endA = a.childCount, endB = b.childCount;
-  const tail: [number, number][] = [];
-  while (endA > start && endB > start && a.child(endA - 1).eq(b.child(endB - 1))) { endA -= 1; endB -= 1; tail.unshift([endA, endB]); }
-  const n = endA - start, k = endB - start;
-  if (n > 0 && k > 0 && n * k <= MAX_COMPARISONS) {
-    const longest = Array.from({ length: n + 1 }, () => new Uint32Array(k + 1));
-    for (let i = n - 1; i >= 0; i -= 1) {
-      for (let j = k - 1; j >= 0; j -= 1) {
-        longest[i][j] = a.child(start + i).eq(b.child(start + j)) ? longest[i + 1][j + 1] + 1 : Math.max(longest[i + 1][j], longest[i][j + 1]);
-      }
-    }
-    for (let i = 0, j = 0; i < n && j < k;) {
-      if (a.child(start + i).eq(b.child(start + j))) { pairs.push([start + i, start + j]); i += 1; j += 1; }
-      else if (longest[i + 1][j] >= longest[i][j + 1]) i += 1;
-      else j += 1;
-    }
-  }
-  return [...pairs, ...tail];
+function placed(list: Fragment, at: number): Placed[] {
+  const blocks: Placed[] = [];
+  list.forEach((node, offset) => blocks.push({ node, from: at + offset, end: at + offset + node.nodeSize }));
+  return blocks;
 }

@@ -650,10 +650,13 @@ export function DeckContainer() {
     }
   }, [plan, persistDeck]);
 
-  const handleReorder = useCallback((newItems: DeckItem[]) => {
+  // The new order of the cards on screen. Ones a filter hides keep their places among them.
+  const handleReorder = useCallback((shown: DeckItem[]) => {
+    const moved = new Set(shown.map(item => item.id));
     setPlan(prev => {
       if (!prev) return null;
-      const updated = { ...prev, items: newItems };
+      const next = shown.values();
+      const updated = { ...prev, items: prev.items.map(item => (moved.has(item.id) ? next.next().value ?? item : item)) };
       if (prev.deckId) persistDeck(prev.deckId, updated);
       return updated;
     });

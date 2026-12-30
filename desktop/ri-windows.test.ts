@@ -79,6 +79,8 @@ it('brings the main window back to the page it was on, for the same Home', () =>
   expect(at('/note/abc?panel=chat')).toBe('/note/abc?panel=chat');
   // Settings open over a page aren't a place of their own.
   expect(at('/?settings=general')).toBe('/');
+  expect(at('/?session=abc&settings=plugins&plugin=github')).toBe('/?session=abc');
+  expect(at('/agents?view=one&settings=general')).toBe('/agents?view=one');
   expect(at('/note/abc', 'home-2')).toBeNull();
   for (const path of ['https://example.com', '//example.com', 4, undefined]) expect(at(path)).toBeNull();
   // As an earlier version saved it: only where the window was.

@@ -20,15 +20,15 @@
  * was sent without an answer is remembered, and recognised when it returns.
  */
 import { bodyConflict } from '@/lib/api/body-conflict';
-import { linesApart, mergeScratchpad } from '@/lib/scratchpad/merge';
+import { changesStillIn, mergeScratchpad } from '@/lib/scratchpad/merge';
 
 export interface StoredBody { body: string; revision: number }
 
 interface OpenBody {
   stored: StoredBody;
   held: string | null;
-  /** What was sent and never answered, with the typing it was sent for. */
-  unanswered: { sent: string; typed: string }[];
+  /** What was sent and never answered, the stored text it was sent to replace, and the typing it was sent for. */
+  unanswered: { onto: string; sent: string; typed: string }[];
   /** Writes any markdown as the editor would. Agents write `*` lists and the
    * editor writes `-`, and without this every such line would look edited. */
   canonical: (markdown: string) => string;
@@ -39,24 +39,24 @@ const MAX_ATTEMPTS = 6;
 /** Enough for a long stretch of typing with no connection. */
 const MAX_UNANSWERED = 50;
 
-const linesOf = (text: string) => new Set(text.split('\n').filter((line) => line.trim()));
-
 /**
- * What was sent without an answer and turns out to have been stored, even
- * where someone else has written since: everything it added is there, and it's
- * nearer to the stored text than what this window held before it. Anything
- * less sure counts as never stored, which can double a line but loses none.
+ * What was sent without an answer and turns out to have been stored: the
+ * stored text is exactly that, or still has every change it made, each at its
+ * own place, with someone else's writing around it. Where several fit, the one
+ * that says the most. Anything less sure counts as never stored, which can
+ * double a line but loses none.
  */
-function arrived(held: string, unanswered: OpenBody['unanswered'], stored: string): OpenBody['unanswered'][number] | null {
-  const before = linesOf(held), now = linesOf(stored);
-  let nearest: OpenBody['unanswered'][number] | null = null;
-  let least = linesApart(held, stored);
+function arrived(unanswered: OpenBody['unanswered'], stored: string, canonical: OpenBody['canonical']): OpenBody['unanswered'][number] | null {
+  const now = canonical(stored);
+  const exact = unanswered.findLast(({ sent }) => canonical(sent) === now);
+  if (exact) return exact;
+  let best: OpenBody['unanswered'][number] | null = null;
+  let most = 0;
   for (const attempt of unanswered) {
-    const apart = linesApart(attempt.sent, stored);
-    if (apart >= least || ![...linesOf(attempt.sent)].every((line) => before.has(line) || now.has(line))) continue;
-    nearest = attempt; least = apart;
+    const changes = changesStillIn(canonical(attempt.onto), canonical(attempt.sent), now) ?? 0;
+    if (changes >= most && changes > 0) { best = attempt; most = changes; }
   }
-  return nearest;
+  return best;
 }
 
 export class LiveBodies {
@@ -113,12 +113,12 @@ export class LiveBodies {
     for (let attempt = 1; ; attempt += 1) {
       const { body, revision } = doc.stored;
       let held: string = doc.held;
-      const ours = body === held ? null : arrived(doc.canonical(held), doc.unanswered, doc.canonical(body));
+      const ours = body === held ? null : arrived(doc.unanswered, body, doc.canonical);
       // What this window typed since was typed on that.
       if (ours) { doc.held = held = ours.typed; doc.unanswered = []; }
       const next = body === held ? typed : mergeScratchpad(doc.canonical(held), typed, doc.canonical(body));
       const before = doc.unanswered;
-      doc.unanswered = before.filter(({ sent }) => sent !== next).concat({ sent: next, typed });
+      doc.unanswered = before.filter(({ sent }) => sent !== next).concat({ onto: body, sent: next, typed });
       // The oldest is the one that was on its way when the connection went, so it stays.
       if (doc.unanswered.length > MAX_UNANSWERED) doc.unanswered.splice(1, 1);
       try {

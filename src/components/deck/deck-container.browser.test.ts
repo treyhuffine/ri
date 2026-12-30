@@ -13,8 +13,8 @@ beforeAll(async () => {
     '@/hooks/use-areas': `const areas=[];export const useAreas=()=>({data:areas});`,
     '@/hooks/use-task-lifecycle': `export const useTaskLifecycle=()=>({});`,
     '@/hooks/use-tasks': `
-      import{useSyncExternalStore}from'react';let tasks=['One','Two'].map(title=>({id:title,title,status:'todo'}));let changed;
-      window.taskArrives=title=>{tasks=[...tasks,{id:title,title,status:'todo'}];changed()};
+      import{useSyncExternalStore}from'react';let tasks=['One','Two'].map(title=>({id:title,title,status:'todo',areaId:'work'}));let changed;
+      window.taskArrives=(title,areaId='work')=>{tasks=[...tasks,{id:title,title,status:'todo',areaId}];changed()};
       export const useTasks=()=>({data:useSyncExternalStore(fn=>{changed=fn;return()=>{}},()=>tasks)});
       export const useCompleteTask=()=>({});`,
     '@/lib/trpc/client': `
@@ -29,7 +29,7 @@ beforeAll(async () => {
       export const pageStream=()=>({subscribeGlobal(fn){listeners.add(fn);return()=>listeners.delete(fn)}});`,
     './deck-today': `export const DeckToday=({items,onReorder})=><><ol>{items.map(item=><li key={item.id}>{item.title}</li>)}</ol><button onClick={()=>onReorder([...items].reverse())}>Reverse</button></>;`,
     './check-in-intake': nothing('CheckInIntake'), './current-work-section': nothing('CurrentWorkSection'), './deadline-band': nothing('DeadlineBand'),
-    './deck-add-bar': nothing('DeckAddBar'), './deck-conductor': nothing('DeckConductor'), './deck-day-bar': nothing('DeckDayBar'),
+    './deck-add-bar': nothing('DeckAddBar'), './deck-conductor': `export const DeckConductor=({onAreaFilterChange})=><button onClick={()=>onAreaFilterChange('work')}>Only work</button>;`, './deck-day-bar': nothing('DeckDayBar'),
     './deck-interrupt-banner': nothing('DeckInterruptBanner'), './deck-more-options': nothing('DeckMoreOptions'), './deck-task-browser': nothing('DeckTaskBrowser'),
   };
   fixture = await browserFixture(`
@@ -84,4 +84,15 @@ it('asks for the deck again on reconnecting, before a reorder can save the older
   await shows(page, ['New', 'Two', 'One']);
   await page.getByRole('button', { name: 'Reverse' }).click();
   await expect.poll(() => page.evaluate('window.saved()')).toEqual(['One', 'Two', 'New']);
+}));
+
+it('keeps the cards a filter hides where they are in a reorder', () => deck(async (page) => {
+  await page.evaluate(`window.taskArrives('Hidden','home')`);
+  await page.evaluate(`window.elsewhere(['One','Hidden','Two'])`);
+  await shows(page, ['One', 'Hidden', 'Two']);
+  await page.getByRole('button', { name: 'Only work' }).click();
+  await shows(page, ['One', 'Two']);
+  await page.getByRole('button', { name: 'Reverse' }).click();
+  await shows(page, ['Two', 'One']);
+  await expect.poll(() => page.evaluate('window.saved()')).toEqual(['Two', 'Hidden', 'One']);
 }));

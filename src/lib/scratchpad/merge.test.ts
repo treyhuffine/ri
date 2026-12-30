@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeScratchpad } from './merge';
+import { changesStillIn, mergeScratchpad } from './merge';
 
 /** Two devices saving the same scratchpad (docs/scratchpad.md, "Every device"). */
 describe('mergeScratchpad', () => {
@@ -98,15 +98,27 @@ describe('edits to lines next to each other', () => {
     expect(mergeScratchpad(list, '- Buy oat milk\n- Call Sam at 5\n- Book flights', '- Buy milk\n- Call Sam tonight\n- Book trains'))
       .toBe('- Buy oat milk\n- Call Sam tonight\n- Call Sam at 5\n- Book trains');
   });
-  it('never brings back what one side replaced, even inside a stretch both changed', () => {
-    const merged = mergeScratchpad(list, '- Buy oat milk\n- Water plants\n- Call Sam at 5\n- Book flights', '- Buy milk\n- Call Sam tonight\n- Book flights');
-    expect(merged.split('\n')).not.toContain('- Buy milk');
-    expect(merged.split('\n')).not.toContain('- Call Sam');
-    for (const line of ['- Buy oat milk', '- Water plants', '- Call Sam at 5', '- Call Sam tonight', '- Book flights']) expect(merged.split('\n').filter(each => each === line)).toHaveLength(1);
+  it('keeps the order when one side also added an item in between', () => {
+    expect(mergeScratchpad(list, '- Buy oat milk\n- Water plants\n- Call Sam at 5\n- Book flights', '- Buy milk\n- Call Sam tonight\n- Book flights'))
+      .toBe('- Buy oat milk\n- Water plants\n- Call Sam tonight\n- Call Sam at 5\n- Book flights');
+    expect(mergeScratchpad(list, '- Buy milk\n- Call Sam tonight\n- Book flights', '- Buy oat milk\n- Water plants\n- Call Sam at 5\n- Book flights'))
+      .toBe('- Buy oat milk\n- Water plants\n- Call Sam at 5\n- Call Sam tonight\n- Book flights');
   });
   it('keeps an edit to a line when the other side removed everything around it', () => {
     expect(mergeScratchpad('One\n\nTwo\n\nThree\n\nEnd', 'End', 'One\n\nTwo, edited\n\nThree\n\nEnd')).toBe('Two, edited\n\nEnd');
     expect(mergeScratchpad('One\n\nTwo\n\nThree\n\nEnd', 'One\n\nTwo, edited\n\nThree\n\nEnd', 'End')).toBe('Two, edited\n\nEnd');
+  });
+});
+
+describe('writing in an empty text from two places', () => {
+  it('keeps what each one wrote whole', () => {
+    expect(mergeScratchpad('', 'Buy milk\n\nBook train', 'Call Sam')).toBe('Call Sam\n\nBuy milk\n\nBook train');
+    expect(mergeScratchpad('', 'Call Sam', 'Buy milk\n\nBook train')).toBe('Buy milk\n\nBook train\n\nCall Sam');
+    expect(mergeScratchpad('\n', '\nBuy milk\n\nBook train', 'Call Sam')).toBe('Call Sam\n\nBuy milk\n\nBook train');
+  });
+  it('keeps what was written after the other side cleared it', () => {
+    expect(mergeScratchpad('Old', '', 'Old\n\nNew')).toBe('New');
+    expect(mergeScratchpad('Old', 'Old\n\nNew', '')).toBe('New');
   });
 });
 
@@ -127,6 +139,9 @@ describe('any two small edits', () => {
       for (const wrote of [name(mine.wrote, 'mine'), name(theirs.wrote, 'theirs')]) if (wrote) expect(merged.filter(line => line === wrote), said).toHaveLength(1);
       for (const gone of [mine.gone, theirs.gone]) if (gone) expect(merged, said).not.toContain(gone);
       for (const line of base) if (line && line !== mine.gone && line !== theirs.gone) expect(merged.filter(each => each === line), said).toHaveLength(1);
+      // Everything where it was in the text both started from, and what's new where it was added.
+      const places = merged.filter(Boolean).map(line => (line.startsWith('new') ? Number(line.split(' ')[1]) - 0.5 : base.indexOf(line.replace('!', ''))));
+      expect(places, said).toEqual(places.toSorted((x, y) => x - y));
     }
   });
 });
@@ -154,5 +169,22 @@ describe('any two edits to paragraphs', () => {
         if (edit.gone) expect(parts, said).not.toContain(edit.gone);
       }
     }
+  });
+});
+
+describe('changesStillIn', () => {
+  const plan = 'Project A\n\nPending\n\nProject B\n\nPending';
+  it('counts what was changed when all of it is there, whatever else was', () => {
+    expect(changesStillIn(plan, plan.replace('Pending', 'Done'), plan.replace('Pending', 'Done').replace('Project B', 'Project B, new'))).toBe(2);
+    expect(changesStillIn('A\nB', 'A\nB\nours', 'A\nB\nours\ntheirs')).toBe(1);
+    expect(changesStillIn('A\nB\nC', 'B\nC\nA', 'B\nC\nA\nD')).toBe(2);
+  });
+  it("doesn't take the same change to another line for this one", () => {
+    expect(changesStillIn(plan, plan.replace('Pending', 'Done'), plan.replace(/Pending$/, 'Done'))).toBeNull();
+    expect(changesStillIn('A\nB\nC', 'A\nnew\nB\nC', 'A\nB\nnew\nC')).toBeNull();
+  });
+  it("doesn't take part of a change for all of it", () => {
+    expect(changesStillIn('A\n\nB', 'A!\n\nB!', 'A!\n\nB')).toBeNull();
+    expect(changesStillIn('A\n\nB', 'B', 'new\n\nB')).toBeNull();
   });
 });

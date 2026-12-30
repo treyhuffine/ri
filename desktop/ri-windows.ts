@@ -51,13 +51,15 @@ export function windowPath(url: string, origin: string): string | null {
 }
 
 /** Where the main window comes back to: what it showed when the app last quit,
- * for this Home. Settings open over a page aren't a place, so the page is. */
+ * for this Home. Settings open over a page aren't a place, so the page under them is. */
 export function savedMainPath(raw: unknown, homeId: string): string | null {
   const saved = raw as { home?: unknown; path?: unknown } | null;
   if (!saved || typeof saved !== 'object' || saved.home !== homeId || typeof saved.path !== 'string') return null;
   if (!saved.path.startsWith('/') || saved.path.startsWith('//')) return null;
   const url = new URL(saved.path, 'https://ri.invalid');
-  return url.searchParams.has('settings') ? url.pathname : url.pathname + url.search;
+  // What Settings adds to the address of the page it's over (settings-modal.tsx).
+  if (url.searchParams.has('settings')) for (const added of ['settings', 'plugin']) url.searchParams.delete(added);
+  return url.pathname + url.search;
 }
 
 export interface RiWindowsOptions {

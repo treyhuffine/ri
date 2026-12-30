@@ -173,7 +173,7 @@ process.on('uncaughtException', uncaughtErrors({
  * and the hooks on the viewer's session still run after it is gone. */
 function viewerContents() { return liveContents(window); }
 /** Lets the pages carry on after a close or navigation they prepared for did not happen. */
-function resumeViewer() { viewerContents()?.send('desktop:resume'); riWindows?.resume(); }
+function resumeViewer() { viewerContents()?.send('desktop:resume'); riWindows?.resume(); teamWindowSet?.resume(); }
 /** Every window showing Ri, the main one first. */
 function allWindows() { return [...(window && !window.isDestroyed() ? [window] : []), ...(riWindows?.windows() ?? [])]; }
 /** The window a page of Ri's is in, for the hooks on the session all of them share. */
@@ -511,7 +511,7 @@ async function switchInstallation(value?: unknown, keepRunning = false) {
   const choice = await dialog.showMessageBox({ type: 'question', message: 'Use this local installation?',
     detail: `Data: ${identity.root}\nDatabase: ${identity.database}\nConfiguration: ${identity.config}\nWork: ${identity.work}\n\nRi will save this window and restart it. Existing services and files stay in place.`,
     buttons: ['Cancel', 'Use installation'], defaultId: 0, cancelId: 0 });
-  if (choice.response !== 1 || !(await leaveDownloads('restart') && await leavePages('restart') && await prepareWindows())) return {};
+  if (choice.response !== 1 || !(await leaveDownloads('restart') && await leavePages('restart') && await prepareWindows() && await leaveTeams())) return {};
   try {
     // Recheck after the dialog, since a service or migration may have changed.
     if (inspected && !(await inspectInstallation(inspected.identity)).canUse) throw new Error('The installation changed. Verify it again before switching.');
@@ -959,9 +959,9 @@ async function prepareWindows(intent: 'quit' | 'continue' = 'continue', mainGone
   return false;
 }
 
-/** Teams have windows of their own, which close as they're asked, so this comes last. */
-async function closeTeams(): Promise<boolean> {
-  if (await (teamWindowSet?.close() ?? true)) return true;
+/** Teams have windows of their own, which ending the app closes too. */
+async function leaveTeams(): Promise<boolean> {
+  if (await (teamWindowSet?.settle() ?? true)) return true;
   resumeViewer();
   return false;
 }
@@ -999,7 +999,7 @@ const prepareAppUpdate = () => {
   const agreed = new Set<string>();
   return async (installing = false) => {
     if (!asked && browserPane.downloading().length) { if (!await leaveDownloads('update')) return false; asked = true; }
-    if (!(await leavePages('update', agreed) && await prepareWindows() && (!installing || await closeTeams()))) return false;
+    if (!(await leavePages('update', agreed) && await prepareWindows() && (!installing || await leaveTeams()))) return false;
     await browserSignIns.settle();
     return true;
   };
@@ -1014,7 +1014,7 @@ async function quit(skipGuard = false, mainGone = false): Promise<boolean> {
   const started = Date.now();
   preparingClose = true;
   if (!skipGuard) console.info('[desktop] Quit asked. Checking for unsaved changes.');
-  if (!skipGuard && !(await leaveDownloads() && await leavePages() && await prepareWindows('quit', mainGone) && await closeTeams())) { preparingClose = false; console.info('[desktop] Quit cancelled with changes still saving'); return false; }
+  if (!skipGuard && !(await leaveDownloads() && await leavePages() && await prepareWindows('quit', mainGone) && await leaveTeams())) { preparingClose = false; console.info('[desktop] Quit cancelled with changes still saving'); return false; }
   preparingClose = false;
   quitting = true;
   console.info(skipGuard ? '[desktop] Quitting' : `[desktop] Quitting after ${Date.now() - started} ms checking for unsaved changes`);

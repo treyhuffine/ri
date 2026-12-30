@@ -201,6 +201,22 @@ it.each(['tasks', 'notes', 'areas', 'workspaces'] as const)('settling %s refresh
   qc.clear();
 });
 
+it('leaves another record’s first load running, and its newer copy alone when the write fails', async () => {
+  const qc = seed();
+  let arrive!: (note: object) => void;
+  const first = qc.fetchQuery({ queryKey: fixtureKey(entityKeys.tasks.detail('t3')), queryFn: () => new Promise((resolve) => { arrive = resolve; }) });
+  const snapshot = await optimisticPatch(qc, 'tasks', 't1', { body: 'typed' });
+  expect(qc.getQueryState(fixtureKey(entityKeys.tasks.detail('t3')))?.fetchStatus).toBe('fetching');
+  arrive({ id: 't3', title: 'C' });
+  await expect(first).resolves.toEqual({ id: 't3', title: 'C' });
+
+  qc.setQueryData(fixtureKey(entityKeys.tasks.detail('t2')), { id: 't2', title: 'Changed elsewhere meanwhile' });
+  rollbackOptimistic(qc, snapshot);
+  expect(qc.getQueryData(fixtureKey(entityKeys.tasks.detail('t1')))).toMatchObject({ body: 'hello' });
+  expect(qc.getQueryData(fixtureKey(entityKeys.tasks.detail('t2')))).toEqual({ id: 't2', title: 'Changed elsewhere meanwhile' });
+  qc.clear();
+});
+
 it('settles one record without reading the others open beside it', () => {
   const qc = seed();
   settleEntity(qc, 'tasks', 't1');

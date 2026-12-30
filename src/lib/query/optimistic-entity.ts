@@ -37,11 +37,16 @@ import { entityKeys, entityQueryFilter, isEntityProcedureKey, taskListFilter, ty
 export type { EntityRoot } from './entity-keys';
 type OptimisticEntityRoot = EntityRoot | 'workspaces';
 
-/** Core entities use tRPC keys. Agent caches keep their shared domain keys. */
-function optimisticQueryFilter(root: OptimisticEntityRoot): QueryFilters {
+/**
+ * The record being changed and every list it can be in. Core entities use tRPC
+ * keys. Agent caches keep their shared domain keys. Another record stays out of
+ * it: with several notes open, saving one would stop the next one's first load,
+ * which nothing starts again, or put an old copy of it back on a failure.
+ */
+function optimisticQueryFilter(root: OptimisticEntityRoot, id: string): QueryFilters {
   return root === 'workspaces'
     ? { queryKey: ['workspaces'], predicate: (query) => query.queryKey.length === 2 }
-    : entityQueryFilter(root);
+    : entityQueryFilter(root, id);
 }
 
 /** Every cache entry we touched, captured before mutating, for rollback. */
@@ -105,7 +110,7 @@ export async function optimisticPatch(
   id: string,
   patch: EntityPatch,
 ): Promise<OptimisticSnapshot> {
-  const filter = optimisticQueryFilter(root);
+  const filter = optimisticQueryFilter(root, id);
   await qc.cancelQueries(filter);
   const snapshot = qc.getQueriesData(filter) as OptimisticSnapshot;
   patchEntityCaches(qc, root, id, patch);
@@ -120,7 +125,7 @@ export async function optimisticPatch(
  */
 export function patchEntityCaches(qc: QueryClient, root: OptimisticEntityRoot, id: string, patch: EntityPatch): void {
   const listPatch = projectPatchToList(patch);
-  qc.setQueriesData<unknown>(optimisticQueryFilter(root), (data: unknown) => {
+  qc.setQueriesData<unknown>(optimisticQueryFilter(root, id), (data: unknown) => {
     if (data == null) return data;
     // Single-entity cache: the record itself, full shape (with body).
     if (hasId(data, id)) return { ...data, ...patch };
@@ -141,7 +146,7 @@ export async function optimisticRemove(
   root: OptimisticEntityRoot,
   id: string,
 ): Promise<OptimisticSnapshot> {
-  const filter = optimisticQueryFilter(root);
+  const filter = optimisticQueryFilter(root, id);
   await qc.cancelQueries(filter);
   const snapshot = qc.getQueriesData(filter) as OptimisticSnapshot;
 
@@ -191,7 +196,7 @@ export async function optimisticTransition(
   toStatus: string,
   extraPatch: EntityPatch = {},
 ): Promise<OptimisticSnapshot> {
-  const queryFilter = entityQueryFilter('tasks');
+  const queryFilter = entityQueryFilter('tasks', id);
   await qc.cancelQueries(queryFilter);
   const snapshot = qc.getQueriesData(queryFilter) as OptimisticSnapshot;
   const patch = { status: toStatus, ...extraPatch };

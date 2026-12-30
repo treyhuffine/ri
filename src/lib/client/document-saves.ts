@@ -73,10 +73,11 @@ export class DocumentSaveQueue {
       .sort((a, b) => (b.draft.at ?? 0) - (a.draft.at ?? 0));
   }
 
+  /** Whether a draft is still there just as it was read. Another window may have restored or discarded it since. */
+  keeps({ name, draft }: RetainedDraft) { return JSON.stringify(this.read(name)) === JSON.stringify(draft); }
+
   /** Forget a draft, unless it was typed in since it was read. */
-  retire({ name, draft }: RetainedDraft) {
-    if (JSON.stringify(this.read(name)) === JSON.stringify(draft)) this.storage().removeItem(name);
-  }
+  retire(retained: RetainedDraft) { if (this.keeps(retained)) this.storage().removeItem(retained.name); }
   has(key?: string) { return key ? this.pending.has(key) : [...this.pending.values()].some(state => !state.blocked) || [...this.registered].some(save => save.hasUnsaved()); }
 
   register(save: RegisteredDocumentSave) {

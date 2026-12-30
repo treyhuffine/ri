@@ -70,6 +70,7 @@ import {
   scopedDraftKey, decodeChatDraft, draftIdentity, encodeChatDraft, restoreChatDraft,
   DRAFT_STORAGE_PREFIX,
 } from './draft-storage';
+import { mergeDraft } from './draft-merge';
 import { pastedLines } from '@/lib/entity-refs/pasted-links';
 import { recallStep, textToDocJSON, type RecallDirection } from './history-recall';
 import { skillMarker } from '@/lib/agent-skills/parse-invocation';
@@ -339,6 +340,9 @@ export interface ChatInputEditorProps {
 // dumped raw into the textarea. Tuned to match what most AI chat apps
 // do — long enough that small snippets stay inline, short enough that
 // a stack trace or log dump becomes a chip.
+
+/** On a change this box made because another window did. */
+const FROM_OTHER_WINDOW = 'fromOtherWindow';
 
 const PASTE_AS_FILE_CHAR_THRESHOLD = 1500;
 const PASTE_AS_FILE_LINE_THRESHOLD = 30;
@@ -717,15 +721,41 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       return doc ? encodeChatDraft(key, doc) : null;
     }, [draftDoc]);
 
+    /**
+     * The same chat in another window has the same unsent message. What was
+     * typed there shows here, and once it's sent there it's gone here too,
+     * around a file on its way up or words being spoken in this window.
+     */
+    const takeStored = useCallback((ed: Editor, key: string, stored: string | null) => {
+      const kept = keptRef.current.get(key);
+      if (kept === undefined || stored === kept) return;
+      if (stored === draftHeld(key, ed)) { keptRef.current.set(key, stored); return; }
+      const doc = stored && decodeChatDraft(key, stored, homeScope);
+      if (stored && !doc) return;
+      // The box shows a recalled message, and the draft waits behind it.
+      if (historyIndexRef.current !== null) {
+        historyStashRef.current = doc ? { doc } as EditorSnapshot : null;
+        keptRef.current.set(key, doc ? encodeChatDraft(key, doc) : null);
+        return;
+      }
+      const { schema } = ed;
+      const nodeOf = (value: unknown) => value ? schema.nodeFromJSON(value) : schema.topNodeType.createAndFill()!;
+      const change = mergeDraft(ed.state, nodeOf(kept && decodeChatDraft(key, kept, homeScope)), nodeOf(doc));
+      keptRef.current.set(key, stored);
+      if (change.docChanged) ed.view.dispatch(change.setMeta(FROM_OTHER_WINDOW, true));
+    }, [homeScope, draftHeld]);
+
     /** Keep what changed here since the draft was read or last written. False when that isn't stored. */
     const writeDraftSync = useCallback((key: string): boolean => {
       const ed = editorRef.current;
       if (!ed) return false;
       const storageKey = `${DRAFT_STORAGE_PREFIX}${key}`;
-      const draft = draftHeld(key, ed);
-      const action = draftStorageAction({ draft, kept: keptRef.current.get(key) });
-      if (action === 'skip') return keptRef.current.has(key);
+      if (draftStorageAction({ draft: draftHeld(key, ed), kept: keptRef.current.get(key) }) === 'skip') return keptRef.current.has(key);
+      let draft: string | null;
       try {
+        // Another window may have written since, and this one not heard yet.
+        if (!ed.isDestroyed) takeStored(ed, key, window.localStorage.getItem(storageKey));
+        draft = draftHeld(key, ed);
         if (draft === null) window.localStorage.removeItem(storageKey);
         else window.localStorage.setItem(storageKey, draft);
         if (window.localStorage.getItem(storageKey) !== draft) return false;
@@ -735,13 +765,14 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       }
       keptRef.current.set(key, draft);
       return true;
-    }, [draftHeld]);
+    }, [draftHeld, takeStored]);
 
     /** Put a stored draft in the box, which then has nothing of its own to save. */
     const showDraft = useCallback((ed: Editor, key: string, doc: unknown) => {
       // Said before the text goes in, since that calls `triggerDraftSave`, and after, since the editor may write it another way.
       keptRef.current.set(key, encodeChatDraft(key, doc));
-      ed.commands.setContent(doc as Parameters<typeof ed.commands.setContent>[0], { emitUpdate: true });
+      // Not something typed here, so undo never takes it back or brings the last chat's words in.
+      ed.chain().setMeta('addToHistory', false).setContent(doc as Parameters<typeof ed.commands.setContent>[0], { emitUpdate: true }).run();
       keptRef.current.set(key, draftHeld(key, ed));
       ed.commands.setTextSelection(ed.state.doc.content.size);
     }, [draftHeld]);
@@ -904,7 +935,7 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
         }),
       },
       editable: !disabled,
-      onUpdate({ editor }) {
+      onUpdate({ editor, transaction }) {
         hot('editor onUpdate ChatInputEditor');
         onContentChange?.(!editor.isEmpty);
         onTextChangeRef.current?.(buildMarkerOutput(editor).text);
@@ -913,7 +944,8 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
         // doc-changing transaction that runs onUpdate. The parent uses
         // this to disable Send while an upload is in flight.
         onPendingUploadsChange?.(editorHasPendingChip(editor));
-        triggerDraftSave();
+        // What another window wrote is already kept.
+        if (!transaction.getMeta(FROM_OTHER_WINDOW)) triggerDraftSave();
       },
     });
 
@@ -965,29 +997,21 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       // first mount (previousKey undefined) leave whatever the editor was
       // constructed with intact.
       if (previousKey && previousKey !== draftKey) {
-        editor.commands.clearContent(true);
+        editor.chain().setMeta('addToHistory', false).clearContent(true).run();
       }
     }, [editor, draftKey, homeScope, personalDrafts, writeDraftSync, resetHistoryNav, showDraft]);
 
-    // The same chat in another window has the same unsent message. What's typed
-    // there shows here, and once it's sent there it's gone here too.
     useEffect(() => {
       const follow = (event: StorageEvent) => {
         const key = draftKeyRef.current;
         const ed = editorRef.current;
-        if (!key || !ed || ed.isDestroyed || !keptRef.current.has(key) || event.key !== DRAFT_STORAGE_PREFIX + key) return;
-        // A recalled message, a file on its way up or words being spoken are this window's own.
-        if (historyIndexRef.current !== null || editorHasPendingChip(ed) || isDictating(ed) || event.newValue === draftHeld(key, ed)) return;
-        const doc = event.newValue && decodeChatDraft(key, event.newValue, homeScope);
-        if (doc) showDraft(ed, key, doc);
-        else if (!event.newValue) {
-          keptRef.current.set(key, null);
-          ed.commands.clearContent(true);
-        }
+        if (!key || !ed || ed.isDestroyed || event.key !== DRAFT_STORAGE_PREFIX + key) return;
+        // As it is now. The event can come after this window took that in and wrote more.
+        takeStored(ed, key, window.localStorage.getItem(event.key));
       };
       window.addEventListener('storage', follow);
       return () => window.removeEventListener('storage', follow);
-    }, [homeScope, showDraft, draftHeld, editorHasPendingChip]);
+    }, [takeStored]);
 
     // Apps hands references to an exact chat. Hydrate its existing draft first,
     // append a real chip, and leave sending and access approval to the person.

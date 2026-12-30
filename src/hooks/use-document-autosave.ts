@@ -87,6 +87,8 @@ export function useDocumentAutosave<Input extends { id: string }>(
   const key = useDocumentKey(kind, id, author);
   const personal = !author && (context?.home.kind === 'personal' || (typeof document !== 'undefined' && document.documentElement.dataset.riAuthority === 'personal'));
   const credential = documentCredential(getAuthToken());
+  // An empty text is stored the way this document writes one.
+  const empty = kind === 'tasks' ? null : '';
   const current = useRef(entity);
   useEffect(() => { current.current = entity; }, [entity]);
   const restored = useRef<{ key: string; draft: RetainedDraft }[]>([]);
@@ -99,11 +101,10 @@ export function useDocumentAutosave<Input extends { id: string }>(
         assertDocumentCredential(credential, documentCredential(getAuthToken()));
         const old = restored.current.filter(each => each.key === key);
         const { body } = delta as { body?: string | null };
-        // Merging can leave nothing, and an empty text is stored the way this document writes one.
-        const empty = kind === 'tasks' ? null : '';
         const result = kind === 'areas' || body === undefined
           ? await writer({ id, ...delta } as Input)
           : await liveBodies.save(`${kind}:${id}`, body ?? '', (text, expectedBodyRevision) =>
+              // Merging can leave nothing.
               writer({ id, ...delta, body: text || empty, ...(expectedBodyRevision === undefined ? {} : { expectedBodyRevision }) } as unknown as Input) as Promise<unknown>);
         // Only an acknowledged restore retires the old copy it came from.
         restored.current = restored.current.filter(each => !old.includes(each));
@@ -114,7 +115,7 @@ export function useDocumentAutosave<Input extends { id: string }>(
       toast.error('Could not retain your draft. Keep this window open until changes are saved.');
       void documentSaves.flush(key).catch(() => {});
     }
-  }, [id, key, kind, writer, credential]);
+  }, [id, key, kind, writer, credential, empty]);
 
   const loaded = !!entity;
   const saveNow = useRef(save);
@@ -123,15 +124,20 @@ export function useDocumentAutosave<Input extends { id: string }>(
     if (!key || !loaded) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const asked = new Map<string, string | number>();
+    let closed = false;
     const restore = (found: RetainedDraft) => {
+      // Its question can be answered while it's on its way out.
+      if (closed) return;
+      if (!documentSaves.keeps(found)) { toast.info('This draft was already restored or discarded in another window.'); return; }
       const patch = { ...found.draft.patch };
-      if (typeof patch.body === 'string') {
+      // Clearing the text is a change to it like any other.
+      if ('body' in patch) {
         // What it changed goes into the text as it is now. Someone else may have written since.
         const name = `${kind}:${id}`;
         const saved = current.current as StoredEntity | null | undefined;
         const typing = documentSaves.pendingPatch(key);
         const now = typing && 'body' in typing ? typing.body : liveBodies.stored(name)?.body ?? saved?.body;
-        patch.body = liveBodies.rebase(name, String(found.draft.base.body ?? ''), patch.body, String(now ?? ''));
+        patch.body = liveBodies.rebase(name, String(found.draft.base.body ?? ''), String(patch.body ?? ''), String(now ?? '')) || empty;
       }
       restored.current.push({ key, draft: found });
       saveNow.current(patch as Omit<Input, 'id'>);
@@ -168,9 +174,19 @@ export function useDocumentAutosave<Input extends { id: string }>(
       }
     };
     offer();
+    // Answered in another window, so there's nothing left to ask here.
+    const answered = (event: StorageEvent) => {
+      if (event.key && event.newValue === null && asked.has(event.key)) toast.dismiss(asked.get(event.key));
+    };
+    window.addEventListener('storage', answered);
     // The question is about this document, so it goes when the document does, and comes back with it.
-    return () => { clearTimeout(timer); for (const question of asked.values()) toast.dismiss(question); };
-  }, [key, loaded, personal, kind, id]);
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+      window.removeEventListener('storage', answered);
+      for (const question of asked.values()) toast.dismiss(question);
+    };
+  }, [key, loaded, personal, kind, id, empty]);
 
   useEffect(() => () => { if (key) void documentSaves.flush(key).catch(() => {}); }, [key]);
   return save;

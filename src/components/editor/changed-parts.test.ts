@@ -41,6 +41,20 @@ describe('changedParts', () => {
     expect(undone.doc.textContent).toBe(after.textContent.replace(' typed', ''));
   });
 
+  it.each([
+    ['paragraph and adds one after it', doc(p('Paint door')), doc(p('Paint red door today'), p('Buy brushes'))],
+    ['paragraph and adds one before it', doc(p('Paint door')), doc(p('Buy brushes'), p('Paint red door today'))],
+    ['item and adds one after it', doc(p('Work'), list('Paint door')), doc(p('Work'), list('Paint red door today', 'Buy brushes'))],
+    ['paragraph, removes the next, and adds two', doc(p('Paint door'), p('Old')), doc(p('Paint red door today'), p('Buy brushes'), p('Call Sam'))],
+  ])('leaves the caret and undo in place when someone changes the end of the %s', (_, before, after) => {
+    const state = show(typed(before, 'Paint', ' red'), after);
+    expect(state.doc.eq(after)).toBe(true);
+    expect(state.selection.from).toBe(caretAfter(after, 'Paint red'));
+    let undone = state;
+    undo(state, tr => { undone = state.apply(tr); });
+    expect(undone.doc.textContent).toBe(after.textContent.replace(' red', ''));
+  });
+
   it('changes only the words that differ in a paragraph', () => {
     const before = doc(p('Call home at six'));
     const parts = changedParts(before, doc(p('Call home tomorrow at six')));

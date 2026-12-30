@@ -178,6 +178,32 @@ it('keeps every word when both windows type at the same time', async () => {
   }
 }, 60_000);
 
+it('keeps both when the windows change two items of a list next to each other', async () => {
+  const note = q.createNote({ title: 'Trip', body: '- Buy milk\n- Call Sam' });
+  const a = await openWindow(note.id);
+  const b = await openWindow(note.id, a);
+  await paragraph(a, 'Buy milk').click();
+  await a.keyboard.press('End');
+  await paragraph(b, 'Call Sam').click();
+  await b.keyboard.press('End');
+  await Promise.all([a.keyboard.type(' and eggs for the week', { delay: 40 }), b.keyboard.type(' about the spare keys', { delay: 40 })]);
+  // The editor keeps an empty line after a list.
+  await expect.poll(() => stored(note.id)).toMatch(/^- Buy milk and eggs for the week\n- Call Sam about the spare keys(\s|&nbsp;)*$/);
+}, 60_000);
+
+it('leaves the caret and undo in a paragraph an agent finished and added to', async () => {
+  const note = q.createNote({ title: 'Trip', body: 'Paint door' });
+  const a = await openWindow(note.id);
+  await typeAtEndOf(a, 'Paint door', ' red');
+  await expect.poll(() => stored(note.id)).toBe('Paint door red');
+  q.updateNote(note.id, { body: 'Paint door red today\n\nBuy brushes' }, { source: 'ai' });
+  await paragraph(a, 'Buy brushes').waitFor();
+  await a.keyboard.type(' twice');
+  await expect.poll(() => stored(note.id)).toBe('Paint door red twice today\n\nBuy brushes');
+  for (let i = 0; i < 2; i += 1) await a.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
+  await expect.poll(() => stored(note.id)).toBe('Paint door today\n\nBuy brushes');
+}, 60_000);
+
 it("neither doubles a line nor brings one back when a save's answer is lost", async () => {
   const note = q.createNote({ title: 'Trip', body: 'Pack\n\nCall home' });
   // Over HTTP a test can cut off one answer, as a dropped connection does.

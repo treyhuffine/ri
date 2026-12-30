@@ -7,6 +7,7 @@
 import type { BrowserContext, Page } from 'playwright-core';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { browserFixture } from '@/test/fixtures/browser-fixture';
+import { TRANSPORT_STORAGE_KEY } from '@/lib/trpc/transport-state';
 import { BROWSER_SETUP_MS, PAGE_LOAD_MS, testTimeouts } from '@/test/fixtures/browser-timeouts';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { startHomeServer, type HomeServer } from '@/test/fixtures/home-server';
@@ -211,7 +212,8 @@ it('starts the text of the note showing on Enter in its title, and leaves a titl
   }
 });
 
-it('counts only the note you look at as viewed, however often the others are read again', async () => {
+it('counts only the note you look at as viewed, and reads the others again only when they change', async () => {
+  await context.addInitScript((key) => localStorage.setItem(key, 'http'), TRANSPORT_STORAGE_KEY);
   const behind = q.createNote({ title: 'Behind', body: 'Behind text' });
   const front = q.createNote({ title: 'Front', body: 'Front text' });
   const page = await open(`/note/${behind.id}`);
@@ -221,15 +223,36 @@ it('counts only the note you look at as viewed, however often the others are rea
   await expect.poll(() => q.getNote(front.id)!.lastViewedAt).toBeTruthy();
 
   const viewed = q.getNote(behind.id)!.lastViewedAt;
+  const reads: string[] = [];
+  page.on('request', (request) => { if (request.url().includes('notes.get')) reads.push(decodeURIComponent(request.url())); });
   await body(page).getByText('Front text').click();
   await page.keyboard.type('typed ');
   await expect.poll(() => q.getNote(front.id)!.body).toContain('typed');
+  await expect.poll(() => reads.filter((url) => url.includes(front.id)).length).toBeGreaterThan(0);
+  expect(reads.filter((url) => url.includes(behind.id))).toEqual([]);
   q.updateNote(behind.id, { title: 'Renamed by an agent' }, { source: 'ai' });
   await expect.poll(() => names(page)).toEqual(['Renamed by an agent', 'Front']);
   expect(q.getNote(behind.id)!.lastViewedAt).toBe(viewed);
 });
 
+it('opens a note while another one saves', async () => {
+  await context.addInitScript((key) => localStorage.setItem(key, 'http'), TRANSPORT_STORAGE_KEY);
+  const first = q.createNote({ title: 'First', body: 'First text' });
+  const second = q.createNote({ title: 'Second', body: 'Second text' });
+  // A slow connection: the save starts before the second note arrives.
+  let saving!: () => void;
+  const saved = new Promise<void>((resolve) => { saving = resolve; });
+  await context.route((url) => url.pathname.includes('notes.update'), async (route) => { await route.continue(); saving(); });
+  await context.route((url) => url.pathname.includes('notes.get') && decodeURIComponent(url.search).includes(second.id), async (route) => { await saved; await route.continue(); });
+  const page = await open(`/note/${first.id}`);
+  await body(page).getByText('First text').click();
+  await page.keyboard.type('typed ');
+  await row(page, 'Second').click();
+  await body(page).getByText('Second text').waitFor();
+});
+
 it('keeps search results up to date with what you do to them, and with changes made elsewhere', async () => {
+  await context.addInitScript((key) => localStorage.setItem(key, 'http'), TRANSPORT_STORAGE_KEY);
   q.createNote({ title: 'Any note', body: 'The list starts with notes' });
   const task = q.createTask({ title: 'Order compost' });
   const page = await open(`/task/${task.id}`);
@@ -237,8 +260,14 @@ it('keeps search results up to date with what you do to them, and with changes m
   await page.getByLabel('Search tasks').fill('compost');
   await row(page, 'Order compost').waitFor();
   const list = page.locator('div', { has: page.getByLabel('Search tasks') });
+  // It shows at once, before the Home has answered.
+  let answer!: () => void;
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route((url) => url.pathname.includes('/trpc/tasks.'), async (route) => { if (route.request().method() === 'POST') await held; await route.continue(); });
   await list.getByRole('button', { name: 'Complete task' }).first().click();
   await list.getByRole('button', { name: 'Reopen task' }).first().waitFor();
+  expect(q.getTask(task.id)!.status).toBe('todo');
+  answer();
   await expect.poll(() => q.getTask(task.id)!.status).toBe('done');
   await list.getByRole('button', { name: 'Reopen task' }).first().click();
   await expect.poll(() => q.getTask(task.id)!.status).toBe('todo');

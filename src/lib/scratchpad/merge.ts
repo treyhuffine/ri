@@ -1,3 +1,5 @@
+import { pairInOrder, textLikeness } from '@/lib/utils/pair-in-order';
+
 /**
  * The scratchpad is one document a person edits from any device
  * (docs/scratchpad.md, "Every device"), and a note or task body can be open
@@ -58,19 +60,21 @@ export class ScratchpadTooLongError extends Error {
 /** Past this, two versions are too far apart to line up line by line, and
  *  this side's new lines are added after the stored text instead. */
 const MAX_COMPARISONS = 1_000_000;
+/** The same for telling which changed line is which, inside a stretch with no line in common. */
+const MAX_LIKENESSES = 40_000;
+
+/** An empty text has no lines. Counted as one empty line, it would line up with a blank line of the other text. */
+const linesIn = (text: string) => (text ? text.split('\n') : []);
 
 export function mergeScratchpad(base: string, local: string, remote: string): string {
   if (local === base || local === remote) return remote;
   if (remote === base) return local;
-  const o = base.split('\n');
-  const a = local.split('\n');
-  const b = remote.split('\n');
-  const inLocal = lineUp(o, a);
-  const inRemote = lineUp(o, b);
-  if (!inLocal || !inRemote) return appendNewLines(base, local, remote);
+  // Both wrote in an empty text: each one's writing stays whole.
+  const o = base.trim() ? linesIn(base) : [];
+  const mine = changesTo(o, linesIn(local));
+  const theirs = changesTo(o, linesIn(remote));
+  if (!mine || !theirs) return appendNewLines(base, local, remote);
 
-  const mine = changesTo(o, a, inLocal);
-  const theirs = changesTo(o, b, inRemote);
   const out: string[] = [];
   let at = 0;
   while (mine.length || theirs.length) {
@@ -101,25 +105,37 @@ export function mergeScratchpad(base: string, local: string, remote: string): st
     at = to;
   }
   out.push(...o.slice(at));
-  return (remote.trim() ? out : out.slice(Math.max(0, out.findIndex(line => line.trim())))).join('\n');
+  // Where one of them was cleared, what's left starts at its first line.
+  return (remote.trim() && local.trim() ? out : out.slice(Math.max(0, out.findIndex(line => line.trim())))).join('\n');
 }
 
 /** Lines `from` up to `to` of the text both started from became `lines`. None between them means lines were added. */
 interface Change { from: number; to: number; lines: string[] }
 
-function changesTo(o: string[], x: string[], at: number[]): Change[] {
+/** Null when the two are too far apart to line up. */
+function changesTo(o: string[], x: string[]): Change[] | null {
+  const { pairs, complete } = pairInOrder(o.length, x.length, (i, j) => Number(o[i] === x[j]), MAX_COMPARISONS);
+  if (!complete) return null;
   const changes: Change[] = [];
-  for (let i = 0, j = 0; i < o.length || j < x.length;) {
-    if (i < o.length && at[i] === j) { i += 1; j += 1; continue; }
-    const from = i;
-    while (i < o.length && at[i] < 0) i += 1;
-    const lines = x.slice(j, i < o.length ? at[i] : x.length);
-    j += lines.length;
-    // As many lines as before: each one was changed where it stood.
-    if (lines.length === i - from) lines.forEach((line, n) => changes.push({ from: from + n, to: from + n + 1, lines: [line] }));
-    else changes.push({ from, to: i, lines });
+  let i = 0, j = 0;
+  for (const [nextO, nextX] of [...pairs, [o.length, x.length]]) {
+    between(i, nextO, j, nextX);
+    i = nextO + 1; j = nextX + 1;
   }
   return changes;
+
+  /** Where the two have no line in common: which of these lines became which. */
+  function between(from: number, to: number, start: number, end: number) {
+    const changed = pairInOrder(to - from, end - start, (i, j) => textLikeness(o[from + i], x[start + j]), MAX_LIKENESSES).pairs;
+    let i = from, j = start;
+    for (const [n, k] of [...changed, [to - from, end - start]]) {
+      // As many lines as before: each one was changed where it stood.
+      if (from + n - i === start + k - j) for (; i < from + n; i += 1, j += 1) changes.push({ from: i, to: i + 1, lines: [x[j]] });
+      else changes.push({ from: i, to: from + n, lines: x.slice(j, start + k) });
+      if (from + n < to) changes.push({ from: from + n, to: from + n + 1, lines: [x[start + k]] });
+      i = from + n + 1; j = start + k + 1;
+    }
+  }
 }
 
 /** Lines added in front of a line come before what became of that line. */
@@ -168,44 +184,25 @@ function settle(local: string[], remote: string[]): string[] {
 }
 
 /**
- * For each line of `o`, the index of the line it lines up with in `x`, or
- * -1 (a longest common subsequence). The shared start and end are lined up
- * first, so an edit in one place compares only the lines around it. Null
- * when what's left is too large to compare.
+ * How many lines `sent` changed in `base`, when every one of those changes is
+ * also in `stored`, at the same place. Null when any of them isn't, so a line
+ * someone else wrote elsewhere never passes for this one.
  */
-function lineUp(o: string[], x: string[]): number[] | null {
-  const at = new Array<number>(o.length).fill(-1);
-  let start = 0;
-  while (start < o.length && start < x.length && o[start] === x[start]) { at[start] = start; start += 1; }
-  let endO = o.length, endX = x.length;
-  while (endO > start && endX > start && o[endO - 1] === x[endX - 1]) { endO -= 1; endX -= 1; at[endO] = endX; }
-  const n = endO - start, k = endX - start;
-  if (n === 0 || k === 0) return at;
-  if (n * k > MAX_COMPARISONS) return null;
-  const longest = Array.from({ length: n + 1 }, () => new Uint32Array(k + 1));
-  for (let i = n - 1; i >= 0; i -= 1) {
-    for (let j = k - 1; j >= 0; j -= 1) {
-      longest[i][j] = o[start + i] === x[start + j] ? longest[i + 1][j + 1] + 1 : Math.max(longest[i + 1][j], longest[i][j + 1]);
-    }
+export function changesStillIn(base: string, sent: string, stored: string): number | null {
+  const o = linesIn(base);
+  const ours = changesTo(o, linesIn(sent)), now = changesTo(o, linesIn(stored));
+  if (!ours || !now) return null;
+  let count = 0;
+  for (const { from, to, lines } of ours) {
+    const same = now.find(change => change.from === from && change.to === to);
+    // Someone may have added more beside what was added here.
+    if (!same || (lines.length === 0 ? same.lines.length > 0 : !includesRun(same.lines, lines))) return null;
+    count += to - from + lines.length;
   }
-  for (let i = 0, j = 0; i < n && j < k;) {
-    if (o[start + i] === x[start + j]) { at[start + i] = start + j; i += 1; j += 1; }
-    else if (longest[i + 1][j] >= longest[i][j + 1]) i += 1;
-    else j += 1;
-  }
-  return at;
+  return count;
 }
 
-/** How many lines only one of two texts has. */
-export function linesApart(one: string, other: string): number {
-  if (one === other) return 0;
-  const count = new Map<string, number>();
-  for (const line of one.split('\n')) count.set(line, (count.get(line) ?? 0) + 1);
-  for (const line of other.split('\n')) count.set(line, (count.get(line) ?? 0) - 1);
-  let apart = 0;
-  for (const left of count.values()) apart += Math.abs(left);
-  return apart;
-}
+const includesRun = (all: string[], run: string[]) => all.some((_, at) => run.every((line, n) => all[at + n] === line));
 
 /** The fallback for versions too far apart: the stored text, then each line this side added. */
 function appendNewLines(base: string, local: string, remote: string): string {

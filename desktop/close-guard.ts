@@ -6,6 +6,18 @@ import { isUnloadBlocker, UNLOAD_BLOCKER_MESSAGES, type UnloadBlocker } from '..
 /** How long a page has to answer before Ri asks anyway. */
 export const CLOSE_ANSWER_MS = 15_000;
 
+/**
+ * Whether a page has something unsaved, asked the way a browser asks as it
+ * closes one, without closing it. Like Chrome, only a page they've used counts.
+ */
+export const HOLDS_CHANGES = `(() => {
+  if (!navigator.userActivation?.hasBeenActive) return false;
+  const event = document.createEvent('BeforeUnloadEvent');
+  event.initEvent('beforeunload', false, true);
+  dispatchEvent(event);
+  return event.defaultPrevented || !!event.returnValue;
+})()`;
+
 /** What the page named, `unsaved` from a page that only says no (one from
  * before pages named it), or `no-answer` when none came in time. */
 export type CloseHold = UnloadBlocker | 'unsaved' | 'no-answer';

@@ -8,7 +8,7 @@ import { liveBodies } from '@/lib/client/live-bodies';
 import { useDocumentAutosave, useLiveText, usePendingDocument } from './use-document-autosave';
 
 interface Question { action: { label: string; onClick(): void }; cancel: { label: string; onClick(): void } }
-const notices = vi.hoisted(() => ({ warning: vi.fn((_message: string, _options: Question) => 'question'), error: vi.fn(), dismiss: vi.fn() }));
+const notices = vi.hoisted(() => ({ warning: vi.fn((_message: string, _options: Question) => 'question'), error: vi.fn(), info: vi.fn(), dismiss: vi.fn() }));
 vi.mock('sonner', () => ({ toast: notices }));
 
 let root: Root | undefined;
@@ -194,13 +194,46 @@ it('puts back what a draft changed, and leaves what was written since', async ()
   expect(stored.has(DRAFT)).toBe(false);
 });
 
+it('clears only what was there when a task was cleared, and leaves what was written since', async () => {
+  storage.setItem('ri:document-draft:v1:tasks:review-task@earlier', JSON.stringify({ patch: { body: null }, base: { body: 'Plan' } }));
+  function OpenTask({ doc }: { doc: Doc }) {
+    usePendingDocument('tasks', 'review-task', doc);
+    const live = useLiveText('tasks', 'review-task');
+    useDocumentAutosave<{ id: string; body?: string | null }>('tasks', 'review-task', doc, writer);
+    useEffect(() => { live.took(doc.body, text => text); }, [live, doc.body]);
+    return null;
+  }
+  root = createRoot(document.createElement('div'));
+  await act(async () => root!.render(createElement(OpenTask, { doc: { body: 'Plan\n\nBring the keys, from the phone', bodyRevision: 7 } })));
+  await act(async () => notices.warning.mock.calls.at(-1)![1].action.onClick());
+  await act(async () => { await documentSaves.flushAll(); });
+  expect(writer).toHaveBeenCalledExactlyOnceWith({ id: 'review-task', body: 'Bring the keys, from the phone', expectedBodyRevision: 7 });
+});
+
+it("doesn't bring back a draft another window discarded", async () => {
+  storage.setItem(DRAFT, JSON.stringify({ patch: { body: 'typed offline' }, base: { body: 'original' } }));
+  root = createRoot(document.createElement('div'));
+  await act(async () => root!.render(createElement(Open, { doc: { body: 'original', bodyRevision: 1 } })));
+  storage.removeItem(DRAFT);
+  await act(async () => { window.dispatchEvent(Object.assign(new window.Event('storage'), { key: DRAFT, newValue: null })); });
+  expect(notices.dismiss).toHaveBeenCalledExactlyOnceWith('question');
+  await act(async () => notices.warning.mock.calls.at(-1)![1].action.onClick());
+  await act(async () => { await documentSaves.flushAll(); });
+  expect(writer).not.toHaveBeenCalled();
+});
+
 it('takes its question away with the document it was about', async () => {
   storage.setItem(DRAFT, JSON.stringify({ patch: { body: 'typed offline' }, base: { body: 'original' } }));
   root = createRoot(document.createElement('div'));
   await act(async () => root!.render(createElement(Open, { doc: { body: 'original', bodyRevision: 1 } })));
   expect(notices.warning).toHaveBeenCalledOnce();
+  const old = notices.warning.mock.calls.at(-1)![1];
   await act(async () => root!.render(createElement(Open, { id: 'other-note', doc: { body: 'other', bodyRevision: 1 } })));
   expect(notices.dismiss).toHaveBeenCalledExactlyOnceWith('question');
+  // Answered while it was closing, it writes in neither note.
+  await act(async () => old.action.onClick());
+  await act(async () => { await documentSaves.flushAll(); });
+  expect(writer).not.toHaveBeenCalled();
   // And asks again when it's back.
   await act(async () => root!.render(createElement(Open, { doc: { body: 'original', bodyRevision: 1 } })));
   expect(notices.warning).toHaveBeenCalledTimes(2);

@@ -195,6 +195,39 @@ describe('LiveBodies', () => {
       expect(server.state.body).toBe('Plan\n\nCall Sam tonight');
     });
 
+    it('keeps an edit that never got there when someone made the same one elsewhere', async () => {
+      const plan = 'Project A\n\nPending\n\nProject B\n\nPending';
+      const server = home(plan);
+      const a = window_(server);
+      const mine = plan.replace('Pending', 'Done');
+      await expect(a.save(KEY, mine, vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))).rejects.toThrow();
+      server.edit(plan.replace(/Pending$/, 'Done'));
+      await a.save(KEY, mine, server.write);
+      expect(server.state.body).toBe(plan.replaceAll('Pending', 'Done'));
+    });
+
+    it('knows a moved item it saved, and an item someone added after', async () => {
+      for (const theirs of ['- B\n- C\n- A', '- B\n- C\n- A\n- D']) {
+        const server = home('- A\n- B\n- C');
+        const a = window_(server);
+        await expect(a.save(KEY, '- B\n- C\n- A', lost(server))).rejects.toThrow();
+        if (server.state.body !== theirs) server.edit(theirs);
+        await a.save(KEY, '- B\n- C\n- A!', server.write);
+        expect(server.state.body).toBe(theirs.replace('- A', '- A!'));
+      }
+    });
+
+    it('knows which of several tries was the one stored', async () => {
+      const server = home('Plan');
+      const a = window_(server);
+      await expect(a.save(KEY, 'Plan\n\nMilk', lost(server))).rejects.toThrow();
+      await expect(a.save(KEY, 'Plan', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))).rejects.toThrow();
+      server.edit('Plan\n\nMilk\n\nCall Sam');
+      await a.save(KEY, 'Plan', server.write);
+      // Milk was taken out again here, and that never got there.
+      expect(server.state.body).toBe('Plan\n\nCall Sam');
+    });
+
     it('keeps typing that never got there, even when someone else removed the same lines', async () => {
       const server = home('a\n\nb\n\nc\n\nd');
       const a = window_(server);

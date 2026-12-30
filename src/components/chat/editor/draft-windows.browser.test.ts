@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { browserFixture } from '@/test/fixtures/browser-fixture';
 import { BROWSER_SETUP_MS, testTimeouts } from '@/test/fixtures/browser-timeouts';
 
-declare global { interface Window { composer: { closing(): void; send(): void } } }
+declare global { interface Window { composer: { closing(): void; send(): void; attach(name: string): void; speak(words: string | null): void } } }
 
 let fixture: Awaited<ReturnType<typeof browserFixture>>;
 let context: BrowserContext;
@@ -15,6 +15,7 @@ beforeAll(async () => {
     import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
     import { ChatInputEditor } from './src/components/chat/editor/chat-input-editor';
     import { TipProvider } from './src/components/ui/tip';
+    import { ArtifactPreviewProvider } from './src/components/chat-ui/artifacts/artifact-preview-provider';
     import { flushChatDrafts } from './src/lib/client/chat-drafts';
     function Page() {
       const editor = useRef(null);
@@ -22,12 +23,14 @@ beforeAll(async () => {
       useEffect(() => { window.composer = {
         closing: flushChatDrafts,
         send: () => editor.current.clear(),
+        attach: (name) => void editor.current.uploadFile(new File(['x'], name, { type: 'text/plain' }), name),
+        speak: (words) => words === null ? editor.current.dictation.finish('and the spoken words') : editor.current.dictation.show(words),
       }; }, []);
       return <><ChatInputEditor ref={editor} draftKey={'exec:' + chat} placeholder="Message" />
         <button onClick={() => setChat(chat === 'one' ? 'two' : 'one')}>Other chat</button></>;
     }
     createRoot(document.getElementById('root')).render(
-      <QueryClientProvider client={new QueryClient()}><TipProvider><Page /></TipProvider></QueryClientProvider>);
+      <QueryClientProvider client={new QueryClient()}><TipProvider><ArtifactPreviewProvider><Page /></ArtifactPreviewProvider></TipProvider></QueryClientProvider>);
   `);
 }, BROWSER_SETUP_MS);
 afterAll(async () => { await context?.close(); await fixture?.close(); });
@@ -78,4 +81,81 @@ it('shows the unsent message in both windows, and clears it in both once it is s
   await expect.poll(() => box(second).innerText()).toMatch(/^\s*$/);
   await second.evaluate(() => window.composer.closing());
   expect(await main.evaluate(() => Object.keys(localStorage).filter(key => key.includes('exec:one')))).toEqual([]);
+}, 30_000);
+
+/** The Home's answer to an upload, held until the returned function is called. */
+async function holdUpload(page: Page, name: string) {
+  let arrive!: () => void;
+  const ready = new Promise<void>(resolve => { arrive = resolve; });
+  await page.route('**/api/attachments', async route => {
+    await ready;
+    await route.fulfill({ json: { fileName: `${name}.txt`, originalName: name, mimeType: 'text/plain', uploadedAt: '2026-12-29T00:00:00Z' } });
+  });
+  await page.evaluate(file => window.composer.attach(file), name);
+  await page.locator('.ProseMirror').getByText(name).waitFor();
+  return arrive;
+}
+const stored = (page: Page) => page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.includes('exec:one')).map(([, draft]) => draft).join());
+
+it('keeps what the other window typed while a file was on its way up', async () => {
+  const main = await open();
+  const second = await open(main);
+  await type(main, 'Plan ');
+  await expect.poll(() => box(second).innerText()).toContain('Plan');
+  const arrive = await holdUpload(main, 'brief');
+  await box(second).click();
+  await second.keyboard.press('ControlOrMeta+ArrowRight');
+  for (const line of ['First this', 'Then that']) { await second.keyboard.press('Shift+Enter'); await second.keyboard.type(line); }
+  await expect.poll(() => box(main).innerText()).toContain('Then that');
+
+  arrive();
+  for (const page of [main, second]) await expect.poll(async () => {
+    const text = await box(page).innerText();
+    return ['Plan', 'brief', 'First this', 'Then that'].filter(part => text.includes(part));
+  }).toEqual(['Plan', 'brief', 'First this', 'Then that']);
+}, 30_000);
+
+it("doesn't bring back a sent message when a file arrives after it", async () => {
+  const main = await open();
+  const second = await open(main);
+  await type(main, 'Plan ');
+  await expect.poll(() => box(second).innerText()).toContain('Plan');
+  const arrive = await holdUpload(main, 'brief');
+  await second.evaluate(() => window.composer.send());
+  await expect.poll(() => box(main).innerText()).not.toContain('Plan');
+  arrive();
+  await expect.poll(() => stored(main)).toContain('brief');
+  expect(await stored(main)).not.toContain('Plan');
+}, 30_000);
+
+it('puts spoken words beside what the other window typed meanwhile', async () => {
+  const main = await open();
+  const second = await open(main);
+  await type(main, 'Plan');
+  await expect.poll(() => box(second).innerText()).toBe('Plan');
+  await main.evaluate(() => window.composer.speak('and the'));
+  await box(second).click();
+  await second.keyboard.press('ControlOrMeta+ArrowLeft');
+  await second.keyboard.type('Today: ');
+  await expect.poll(() => stored(main)).toContain('Today: Plan');
+  await main.evaluate(() => window.composer.speak(null));
+  for (const page of [main, second]) await expect.poll(() => box(page).innerText()).toBe('Today: Plan and the spoken words');
+}, 30_000);
+
+it('takes back only what was typed in this window', async () => {
+  const main = await open();
+  const second = await open(main);
+  await type(main, 'A long message');
+  await expect.poll(() => box(second).innerText()).toBe('A long message');
+  await box(second).click();
+  await second.keyboard.press('ControlOrMeta+z');
+  await second.keyboard.press('ControlOrMeta+z');
+  expect(await box(second).innerText()).toBe('A long message');
+  expect(await box(main).innerText()).toBe('A long message');
+
+  await main.evaluate(() => window.composer.send());
+  await expect.poll(() => box(second).innerText()).toMatch(/^\s*$/);
+  await second.keyboard.press('ControlOrMeta+z');
+  expect(await box(second).innerText()).toMatch(/^\s*$/);
+  expect(await stored(main)).toBe('');
 }, 30_000);

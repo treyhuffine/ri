@@ -38,6 +38,7 @@ import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
 import type { Editor, JSONContent } from '@tiptap/core'
 import type { Attachment } from '@/db/types'
 import { insertUploadedFiles, type AttachmentStore } from './upload-files'
+import { TextSelection } from '@tiptap/pm/state'
 import { changedParts } from './changed-parts'
 
 const lowlight = createLowlight(common)
@@ -56,6 +57,12 @@ function showDocument(editor: Editor, content: JSONContent): void {
   if (!tr.doc.eq(next)) {
     editor.commands.setContent(content, { emitUpdate: false })
     return
+  }
+  // Words that arrive right where someone is typing go after the caret, so their next letter still joins their own.
+  const { selection } = editor.state
+  if (selection instanceof TextSelection && selection.empty && editor.isFocused && document.hasFocus()) {
+    const caret = tr.mapping.mapResult(selection.head, -1)
+    if (!caret.deleted) tr.setSelection(TextSelection.near(tr.doc.resolve(caret.pos), -1))
   }
   editor.view.dispatch(tr.setMeta('preventUpdate', true).setMeta('addToHistory', false))
 }

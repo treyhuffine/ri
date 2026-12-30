@@ -48,6 +48,11 @@ export function hasDraft(draftKey: string, scope: DocumentBinding | null): boole
   catch { return false; }
 }
 
+/** Whether a change to what the browser stores (`StorageEvent.key`) was to this draft. */
+export function isDraftOf(storageKey: string | null, draftKey: string, scope: DocumentBinding | null): boolean {
+  return storageKey === DRAFT_STORAGE_PREFIX + scopedDraftKey(draftKey, scope);
+}
+
 export function removeDraft(draftKey: string, scope: DocumentBinding | null): void {
   try { window.localStorage.removeItem(DRAFT_STORAGE_PREFIX + scopedDraftKey(draftKey, scope)); }
   catch { /* Nothing was kept there. */ }
