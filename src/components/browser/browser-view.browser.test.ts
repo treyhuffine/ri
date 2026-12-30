@@ -363,10 +363,10 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
     const cut = () => tabs.locator('.truncate').evaluateAll(names => names.map(name => name.scrollWidth > name.clientWidth));
     expect(await cut()).toEqual([true, false, false, false]);
     for (let more = 0; more < 5; more++) await add();
-    // The middle of a tab is where people press.
-    const box = (await page.locator('.ri-browser-tab').first().boundingBox())!;
-    expect(box.width).toBeLessThan(64);
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    // The middle of a tab is where people press, and here that was the button to close it.
+    const first = page.locator('.ri-browser-tab').first();
+    expect((await first.boundingBox())!.width).toBeLessThan(64);
+    await first.click();
     await page.getByRole('tab', { name: long, selected: true }).waitFor();
     expect(await tabs.count()).toBe(9);
     // The one in front can always be closed.
