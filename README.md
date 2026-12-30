@@ -4,7 +4,9 @@
 
 <h1 align="center">Ri</h1>
 
-<p align="center"><strong>One app for all your AI agents.</strong><br>They write your code, work in Gmail and your other tools, and build you your own apps.</p>
+<p align="center"><strong>One app for all your AI agents.<br>Give Ri your hardest tasks.</strong></p>
+
+<p align="center">Your agents write the code, work in Gmail and your other tools, and build you your own apps.</p>
 
 <p align="center">
   <a href="https://www.ri.app/download"><strong>Download for Mac, Windows, and Linux</strong></a> ·
@@ -51,7 +53,7 @@ Ri runs the real Claude Code and Codex, so they work the way they do in your ter
 
 ## Get more done. Get your time back.
 
-Your agents do the long part. You give them the goal, answer a question when one comes up, and approve the result.
+Your agents do the long part, and you don't have to babysit them. You give them the goal, answer a question when one comes up, and approve the result.
 
 <p>
 <picture>
@@ -157,6 +159,8 @@ Agents send what they're working on to the company behind the model, the same as
 Ri works with your code, your email, and your notes, so you should be able to see exactly what it does. Every line is here. Read it, change it, or [open an issue](https://github.com/treyhuffine/ri/issues).
 
 ## Install
+
+Start with the task you keep putting off. Say what you want done, and come back to finished work.
 
 ### On your computer
 
