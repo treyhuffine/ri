@@ -527,8 +527,10 @@ export function useContinueSession(id: string) {
       sessionsApi.continueWork(id, opts),
     onSuccess: (row) => {
       // Active again, as the server said, everywhere it shows (a returned
-      // result's card), while the refetch brings the rest of the row.
-      qc.setQueryData<ChatSessionWithExecution>(SESSION_KEY(id), (current) => current && { ...current, status: 'active' });
+      // result's card), while the refetch brings the rest of the row. Its
+      // folder too: one being rebuilt isn't there yet, and the old path would
+      // read as ready (a terminal or the app would start in it).
+      qc.setQueryData<ChatSessionWithExecution>(SESSION_KEY(id), (current) => current && { ...current, status: 'active', worktreePath: row?.worktreePath ?? null });
       qc.invalidateQueries({ queryKey: SESSION_KEY(id) });
       void qc.invalidateQueries({ queryKey: trpc.sessions.runtimeStatusGet.queryKey({ params: { id: id } }) });
       // Only a genuine re-provision — the worktree was torn down and is

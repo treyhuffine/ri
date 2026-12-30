@@ -8,12 +8,19 @@ import { Tip } from '@/components/ui/tip';
 import { usePreviewVisibility } from '@/hooks/use-preview-visibility';
 import { cn } from '@/lib/utils';
 import { useArtifactCardMode, useArtifactPreview, useArtifactPreviewCard, type ArtifactPreview } from './artifact-preview-provider';
+import type { CardMode } from './artifact-preview-store';
 
 /** How a card sits in the chat. `tile` is the thumbnail alone, for the row
  * along the bottom of a person's message (`MessageFileStrip`), where the words
  * already name each file. The row draws its marks around it, against the
  * message, since any mark on the picture itself vanishes on some pictures. */
 export type ArtifactCardLayout = { tile?: boolean };
+
+/** Where a card opens its file: the panel on that side of the chat, or large. */
+export function OpensIcon({ mode, size = 12, className }: { mode: CardMode; size?: number; className?: string }) {
+  const Icon = mode === 'large' ? Expand : mode === 'left' ? PanelLeft : PanelRight;
+  return <Icon size={size} aria-hidden className={className} />;
+}
 
 /** A chat artifact's card. Clicking opens `preview` beside the chat, as a
  * tab in the panel next to it, or in the large dialog, whichever the person
@@ -35,7 +42,6 @@ export function ArtifactCard({ name, icon, details, preview, tile, children, ...
     return () => { observed?.(); registered?.(); };
   }, [visibilityRef, cardRef]);
   const shown = mode === 'shown';
-  const Opens = mode === 'large' ? Expand : mode === 'left' ? PanelLeft : PanelRight;
   if (tile) return (
     <Tip label={details ?? name} side="bottom">
       <Card as="button" padding="none" surface="pane" ref={ref} type="button" {...props}
@@ -77,7 +83,7 @@ export function ArtifactCard({ name, icon, details, preview, tile, children, ...
           onClick={event => open(preview, event.currentTarget)}
           className="flex w-full items-center gap-1.5 text-left after:absolute after:inset-0 after:content-['']"
         >
-          {icon}<span className="min-w-0 flex-1 truncate">{name}</span><Opens size={12} aria-hidden className={cn('shrink-0', shown ? 'text-primary' : 'text-muted-foreground')} />
+          {icon}<span className="min-w-0 flex-1 truncate">{name}</span><OpensIcon mode={mode} className={cn('shrink-0', shown ? 'text-primary' : 'text-muted-foreground')} />
         </MenuAction>
       </Tip>
     </Card>

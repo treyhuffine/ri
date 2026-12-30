@@ -3,7 +3,8 @@
  * The archive dialog's Review opens the execution on Changes, so the
  * person lands on the very files archiving would delete. A file chip in a
  * chat open beside an agent's main chat opens the full view on Files, at
- * that file.
+ * that file. A handoff's app button starts the app and opens Preview at the
+ * handoff's page.
  *
  * The ask is held until the execution's view takes it, because it's made
  * just before navigating: the view may not be mounted yet, or may still be
@@ -16,17 +17,27 @@ import type { PanelView } from './workbench-state';
 const EVENT_NAME = 'ri:workbench-view';
 const TTL_MS = 15_000;
 
-/** A view to open, and for Files, the file to show in it. */
+/** A view to open. For Files, the file to show in it. For Preview, `app` when a person asked for the app itself, so it starts. */
 export interface WorkbenchViewAsk {
   view: PanelView;
   path?: string;
+  app?: { page?: string };
 }
 
 let pending: { sessionId: string; ask: WorkbenchViewAsk; at: number } | null = null;
 
 /** Ask the chat `sessionId`'s execution view to open `view`. Navigate there yourself. */
 export function requestWorkbenchView(sessionId: string, view: PanelView, path?: string): void {
-  pending = { sessionId, ask: path ? { view, path } : { view }, at: Date.now() };
+  ask(sessionId, path ? { view, path } : { view });
+}
+
+/** Ask for the app itself: start it if it's stopped and show it in Preview, at `page` of it. Only from a person's click. */
+export function requestAppPreview(sessionId: string, page?: string): void {
+  ask(sessionId, { view: 'preview', app: page ? { page } : {} });
+}
+
+function ask(sessionId: string, view: WorkbenchViewAsk): void {
+  pending = { sessionId, ask: view, at: Date.now() };
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(EVENT_NAME));
 }
 

@@ -26,18 +26,16 @@ const review = {
 
 describe('persisted reviewer attention', () => {
   it('keeps dedicated cancel and permission response available without new-work actions', () => {
-    const html = renderToStaticMarkup(createElement(ResultAiReview, { review, result, hasSuccessor: false, canFeedback: false, onFeedback: vi.fn() }));
+    const html = renderToStaticMarkup(createElement(ResultAiReview, { review, result, hasSuccessor: false }));
     expect(html).toContain('>Cancel<');
     expect(html).toContain('Persisted reviewer permission');
-    expect(html).not.toContain('Address findings');
     expect(html).not.toContain('Retry');
     expect(cancel.mutate).not.toHaveBeenCalled();
   });
   it('does not present an exited reviewer without a saved report as completed evidence', () => {
-    const html = renderToStaticMarkup(createElement(ResultAiReview, { review: { ...review, status: 'failed', statusReason: 'missing_report' }, result, hasSuccessor: false, canFeedback: false, onFeedback: vi.fn() }));
+    const html = renderToStaticMarkup(createElement(ResultAiReview, { review: { ...review, status: 'failed', statusReason: 'missing_report' }, result, hasSuccessor: false }));
     expect(html).toContain('The review ended without a report');
     expect(html).not.toContain('AI review recorded');
-    expect(html).not.toContain('Open saved AI report');
     expect(html).not.toContain('>Cancel<');
   });
 });

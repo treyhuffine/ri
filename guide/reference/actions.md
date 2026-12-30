@@ -1962,7 +1962,7 @@ ri agent report_result_review [--param value]
 
 ## request_result_review
 
-On an explicit human request, independently inspect an exact saved result in a background harness. Compatible existing evidence can be reused. A deliberate rerun uses a new request_id and rerun=true. Does not accept, complete or repair work.
+On an explicit human request, independently inspect an exact saved result in a background harness. When the answer says the findings come back to this chat, end your turn instead of polling. Compatible existing evidence can be reused. A deliberate rerun uses a new request_id and rerun=true. Does not accept, complete or repair work.
 
 Changes data.
 
