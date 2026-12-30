@@ -1,15 +1,17 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { ExternalLink, Globe, Loader2, MessageSquare } from 'lucide-react';
+import type { MouseEvent } from 'react';
+import { AppWindow, ExternalLink, MessageSquare } from 'lucide-react';
+import { previewHost } from '@/components/chat-ui/artifacts/artifact-preview-store';
 import { MessageFileChip } from '@/components/chat-ui/artifacts/message-file-chip';
 import { Button } from '@/components/system/button';
-import { workResultsApi, type WorkResultFeedbackContext } from '@/lib/api/results';
-import { apiErrorText } from '@/lib/api/client';
-import { pickReachability, resolvePreviewSrc } from '@/lib/preview/resolve-iframe-src';
-import type { WorkResultRecord } from '@/db/types';
-import { previewPageUrl, resultLinkUrl } from './presentation';
+import type { WorkResultFeedbackContext } from '@/lib/api/results';
+import type { WorkResultLink, WorkResultRecord } from '@/db/types';
+import { requestAppPreview } from '@/components/executions/workbench/view-request';
+import { HomeLink } from '@/components/home/home-link';
+import { useOptionalWorkNavigation } from '@/contexts/work-context';
+import { closeResultsModal } from '@/lib/client/results-modal';
+import { resultLinkUrl } from './presentation';
 
 export function ResultArtifacts({ result, onFeedback }: { result: WorkResultRecord; onFeedback?: (context: WorkResultFeedbackContext) => void }) {
   const attachments = result.attachments ?? [];
@@ -37,7 +39,7 @@ export function ResultArtifacts({ result, onFeedback }: { result: WorkResultReco
       )}
       <div className="flex flex-wrap gap-2">
         {result.links.map((link, index) => link.kind === 'preview' ? (
-          <ResultPreview key={`${link.previewTargetId}-${index}`} resultId={result.id} targetId={link.previewTargetId} path={link.path} label={link.label} onFeedback={onFeedback} />
+          <ResultPreview key={`${link.previewTargetId}-${index}`} result={result} link={link} onFeedback={onFeedback} />
         ) : (
           resultLinkUrl(link.url) ? (
             <Button asChild variant="secondary" size="xs" className="inline-flex items-center gap-1.5"><a key={`${link.url}-${index}`}
@@ -53,82 +55,44 @@ export function ResultArtifacts({ result, onFeedback }: { result: WorkResultReco
   );
 }
 
-export function ResultPreview({ resultId, targetId, path, label, onFeedback }: {
-  resultId: string; targetId: string; path?: string; label: string;
+/**
+ * Opens the app a handoff is about where a chat's app always is: its Preview
+ * tab, at the page the handoff saved. This click is what starts it. From
+ * outside the chat (Results, a handoff's own address) it goes to the chat
+ * first, and stays a real link there.
+ */
+export function ResultPreview({ result, link, onFeedback }: {
+  result: WorkResultRecord;
+  link: Extract<WorkResultLink, { kind: 'preview' }>;
   onFeedback?: (context: WorkResultFeedbackContext) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  // Starting a server (and possibly a tunnel) requires a deliberate click.
-  const open = useMutation({
-    mutationFn: () => workResultsApi.openPreview(resultId, targetId, pickReachability() === 'remote'),
-    retry: false,
-  });
-  const state = useQuery({
-    queryKey: ['results', resultId, 'preview', targetId, open.submittedAt],
-    queryFn: () => workResultsApi.preview(resultId, targetId),
-    enabled: expanded && open.isSuccess,
-    refetchInterval: 4_000,
-    staleTime: 4_000,
-    initialData: open.data,
-    gcTime: 0,
-    retry: false,
-  });
-  // Status polls keep the server warm but never open a tunnel. Retain its
-  // address only for the same running server (or an independent manual URL).
-  const started = open.data;
-  const current = open.isSuccess ? state.data ?? started : null;
-  const { mutate: start } = open;
-  const setupFinished = started?.setupStatus === 'running' && current && current.setupStatus !== 'running';
-  useEffect(() => {
-    if (expanded && setupFinished) start();
-  }, [expanded, setupFinished, start]);
-
-  const sameServer = started && current && started.activeRemoteProviderId === current.activeRemoteProviderId
-    && (started.port == null || (current.serverStatus === 'running' && current.port === started.port));
-  const preview = resolvePreviewSrc(current && sameServer ? { ...current, remoteUrl: started.remoteUrl } : current ?? null);
-  const url = previewPageUrl(preview.url, path);
-  const busy = open.isPending || current?.serverStatus === 'starting' || current?.setupStatus === 'running';
+  const navigation = useOptionalWorkNavigation();
+  const { sourceChatSessionId: chatId, sourceExecutionId: executionId } = result;
+  if (!chatId || !executionId) return <span className="text-xs text-muted-foreground">{link.label}: its chat was removed</span>;
+  const open = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (previewHost(event.currentTarget) === `execution:${executionId}`) {
+      event.preventDefault();
+      requestAppPreview(executionId, link.path);
+      return;
+    }
+    requestAppPreview(chatId, link.path);
+    if (!navigation) return;
+    event.preventDefault();
+    closeResultsModal();
+    navigation.openExecution(chatId);
+  };
   return (
-    <div className={expanded ? 'w-full min-w-0 space-y-2 text-xs' : undefined}>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          onClick={() => {
-            if (!expanded && !open.isPending) start();
-            setExpanded(!expanded);
-          }}
-          aria-expanded={expanded}
-          size="sm"
-        >
-          {busy && expanded ? <Loader2 className="animate-spin" /> : <Globe />}
-          {expanded ? 'Close preview' : label}
-        </Button>
-        {expanded && url && (
-          <Button asChild variant="ghost" size="xs">
-            <a href={url} target="_blank" rel="noopener noreferrer"><ExternalLink />Open in new tab</a>
-          </Button>
-        )}
-        {onFeedback && <Button
-          onClick={() => onFeedback({ previewTargetId: targetId })}
-          variant="ghost"
-          size="xs"
-          className="ml-auto"
-        ><MessageSquare />Discuss preview</Button>}
-      </div>
-      {expanded && (
-        <div className="space-y-2">
-          {busy && <span role="status">{current?.setupStatus === 'running' ? 'Finishing setup…' : 'Starting preview…'}</span>}
-          {(open.error || state.error) && <p role="alert" className="text-destructive">{apiErrorText(open.error ?? state.error)}</p>}
-          {current?.message && <p className="text-muted-foreground">{current.message}</p>}
-          {started?.remoteError && <p className="text-muted-foreground">{started.remoteError.message} {started.remoteError.hint}</p>}
-          {url ? (
-            <iframe sandbox="allow-scripts allow-forms allow-popups allow-downloads" src={url} title={label} className="h-80 w-full rounded border bg-white" />
-          ) : !busy && (
-            <Button onClick={() => start()} variant="secondary" size="xs">
-              {open.error || started?.remoteError || state.error ? 'Try again' : 'Restart preview'}
-            </Button>
-          )}
-        </div>
-      )}
+    <div className="flex max-w-full flex-wrap items-center gap-2">
+      <Button asChild size="sm"><HomeLink href={`/?session=${encodeURIComponent(chatId)}`} onClick={open}>
+        <AppWindow /><span className="min-w-0 wrap-anywhere">{link.label}</span>
+      </HomeLink></Button>
+      {onFeedback && <Button
+        onClick={() => onFeedback({ previewTargetId: link.previewTargetId })}
+        variant="ghost"
+        size="xs"
+        className="ml-auto"
+      ><MessageSquare />Discuss preview</Button>}
     </div>
   );
 }

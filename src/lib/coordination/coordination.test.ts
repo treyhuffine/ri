@@ -11,6 +11,7 @@ import { stableCoordinationId } from './ids';
 import { requestScopedId } from './start-id';
 import { decodeChatMessageReceipt } from '@/lib/sessions/chat-message';
 import { forwardToChat } from './human';
+import { askForReview, putUnderReview, reportFindings } from '@/test/fixtures/chat-under-review';
 
 const fake = vi.hoisted(() => ({ busy: new Set<string>(), producers: new Map<string, string>(), concurrentSend: true, dispatch: vi.fn(), abort: vi.fn(), launch: vi.fn() }));
 vi.mock('@/lib/runner/local-runner', async original => ({ ...await original<object>(), producingRun: (id: string) => fake.producers.get(id) ?? null }));
@@ -721,4 +722,156 @@ it('returns an explicit manager answer under Ask without a new approval', async 
   await drainAgentCoordination();
   expect(q.terminalAgentDelivery(question.requestId!)?.status).toBe('accepted');
   expect(q.pendingAgentApprovals(main.id)).toEqual([]);
+});
+
+describe('a review a chat asked for', () => {
+  const chatsOf = (sessionId: string) => accepted.filter(row => row.sessionId === sessionId);
+  const returned = (sessionId: string) => q.listChatEvents(sessionId).filter(event => (event.raw as { agentCoordination?: { review?: unknown } } | null)?.agentCoordination?.review);
+
+  it('comes back to that chat with its findings, once, as a turn of its own', async () => {
+    const asked = putUnderReview(agentMain, { askedBy: agentMain.id });
+    fake.busy.add(agentMain.id); fake.concurrentSend = false;
+    reportFindings(asked, 'Fix the date math.');
+    reportFindings(asked, 'Fix the date math.');
+    await drainAgentCoordination();
+    // Its agent is still in the turn that asked.
+    expect(accepted).toHaveLength(0);
+    fake.busy.delete(agentMain.id);
+    q.updateAgentDelivery(q.pendingAgentDeliveries(agentMain.id)[0].id, { nextAttemptAt: new Date().toISOString() });
+    await drainAgentCoordination();
+    expect(accepted).toHaveLength(1);
+    expect(accepted[0]).toMatchObject({ sessionId: agentMain.id });
+    expect(accepted[0].content).toContain('Fix the date math.');
+    expect(accepted[0].content).toContain('It repeats weekly');
+    expect(accepted[0].content).toContain('Do what the person asked for');
+    // The person reads the findings where they landed, without what Ri tells the agent.
+    expect(returned(agentMain.id)).toHaveLength(1);
+    expect(returned(agentMain.id)[0]).toMatchObject({ role: 'system', raw: { agentCoordination: { content: 'Fix the date math.', senderKind: 'system', review: { reviewId: asked.review.id, outcome: 'completed' } } } });
+    await complete(agentMain.id, 'It found one real problem, and I fixed it.');
+    expect(accepted).toHaveLength(1);
+  });
+
+  it('says why there are no findings when it fails', async () => {
+    const { review } = putUnderReview(agentMain, { askedBy: agentMain.id });
+    q.transitionWorkResultAiReview(review.id, ['queued'], 'failed', { statusReason: 'interrupted' });
+    await drainAgentCoordination();
+    expect(chatsOf(agentMain.id)).toHaveLength(1);
+    expect(accepted[0].content).toContain('The review stopped when Ri restarted');
+    expect(returned(agentMain.id)[0].raw).toMatchObject({ agentCoordination: { content: 'The review stopped when Ri restarted', review: { outcome: 'failed' } } });
+  });
+
+  it('is asked for once more when it fails, with what went wrong, and then the person is told', async () => {
+    const fail = (attempt: number) => {
+      const { review, run } = putUnderReview(agentMain, { askedBy: agentMain.id, attempt });
+      q.updateRun(run.id, { status: 'failed', errorMessage: 'Codex is signed out on this computer.' });
+      q.transitionWorkResultAiReview(review.id, ['queued'], 'failed', { statusReason: 'dispatch_failed' });
+    };
+    fail(1);
+    await drainAgentCoordination();
+    expect(accepted[0].content).toContain('Codex is signed out on this computer.');
+    expect(accepted[0].content).toContain('ask for it once more');
+    await complete(agentMain.id, 'I asked for the review again.');
+    fail(2);
+    await drainAgentCoordination();
+    expect(chatsOf(agentMain.id)).toHaveLength(2);
+    expect(accepted[1].content).not.toContain('once more');
+    expect(accepted[1].content).toContain("Don't ask for it again");
+  });
+
+  it('goes to the chat that asked when another did the work', async () => {
+    const asked = putUnderReview(agentMain, { askedBy: main.id });
+    reportFindings(asked);
+    await drainAgentCoordination();
+    expect(chatsOf(main.id)).toHaveLength(1);
+    expect(chatsOf(agentMain.id)).toHaveLength(0);
+  });
+
+  it('starts nobody when the person cancels it, or when no chat asked', async () => {
+    const cancelled = putUnderReview(agentMain, { askedBy: agentMain.id });
+    q.transitionWorkResultAiReview(cancelled.review.id, ['queued'], 'cancelled', { statusReason: 'user_cancelled' });
+    reportFindings(putUnderReview(main));
+    await drainAgentCoordination();
+    expect(accepted).toHaveLength(0);
+    expect(returned(main.id)).toHaveLength(0);
+  });
+
+  it('keeps an assignment open until its findings are in, so the chat that gave it gets the finished answer', async () => {
+    const assignment = await send();
+    const asked = putUnderReview(agentMain, { askedBy: agentMain.id });
+    await complete(agentMain.id, 'Built it. Waiting for the review.');
+    expect(q.getAgentRequest(assignment.requestId!)?.status).toBe('waiting');
+    expect(chatsOf(main.id)).toHaveLength(0);
+    reportFindings(asked);
+    await drainAgentCoordination();
+    expect(chatsOf(agentMain.id).at(-1)?.content).toContain('Fix the date math.');
+    await complete(agentMain.id, 'Built it, and fixed what the review found.');
+    expect(q.terminalAgentDelivery(assignment.requestId!)?.payload.content).toBe('Built it, and fixed what the review found.');
+    expect(chatsOf(main.id)).toHaveLength(1);
+  });
+
+  it('keeps an assignment open for a review that was already running when its chat asked', async () => {
+    const assignment = await send();
+    const running = putUnderReview(agentMain);
+    expect(askForReview(running.result, { askedBy: agentMain.id, requestId: 'joins' })).toMatchObject({ reused: true, review: { id: running.review.id } });
+    await complete(agentMain.id, 'Built it. Waiting for the review.');
+    expect(q.getAgentRequest(assignment.requestId!)?.status).toBe('waiting');
+    expect(chatsOf(main.id)).toHaveLength(0);
+    reportFindings(running);
+    await drainAgentCoordination();
+    expect(chatsOf(agentMain.id).at(-1)?.content).toContain('Fix the date math.');
+    await complete(agentMain.id, 'Built it, and fixed what the review found.');
+    expect(q.terminalAgentDelivery(assignment.requestId!)?.payload.content).toBe('Built it, and fixed what the review found.');
+    expect(chatsOf(main.id)).toHaveLength(1);
+  });
+
+  it('counts a review that started by itself as the first try', async () => {
+    const automatic = putUnderReview(agentMain);
+    askForReview(automatic.result, { askedBy: agentMain.id, requestId: 'joins' });
+    q.transitionWorkResultAiReview(automatic.review.id, ['queued'], 'failed', { statusReason: 'missing_report' });
+    await drainAgentCoordination();
+    expect(accepted[0].content).toContain('ask for it once more');
+    await complete(agentMain.id, 'I asked for the review again.');
+    const again = putUnderReview(agentMain, { askedBy: agentMain.id, attempt: 2 });
+    q.transitionWorkResultAiReview(again.review.id, ['queued'], 'failed', { statusReason: 'missing_report' });
+    await drainAgentCoordination();
+    expect(accepted[1].content).toContain("Don't ask for it again");
+  });
+
+  it('lets an assignment finish when the review it joined never starts', async () => {
+    const assignment = await send();
+    const earlier = putUnderReview(agentMain);
+    q.transitionWorkResultAiReview(earlier.review.id, ['queued'], 'cancelled', { statusReason: 'user_cancelled' });
+    const { review } = askForReview(earlier.result, { requestId: 'no reviewer yet' });
+    askForReview(earlier.result, { askedBy: agentMain.id, requestId: 'joins' });
+    await complete(agentMain.id, 'Built it. Waiting for the review.');
+    expect(q.getAgentRequest(assignment.requestId!)?.status).toBe('waiting');
+    q.transitionWorkResultAiReview(review.id, ['queued'], 'failed', { statusReason: 'dispatch_failed' });
+    await drainAgentCoordination();
+    await complete(agentMain.id, 'Built it. Nobody reviewed it.');
+    expect(q.getAgentRequest(assignment.requestId!)?.status).toBe('completed');
+  });
+
+  it('comes back to each assignment waiting for it', async () => {
+    const first = await send();
+    const asked = putUnderReview(agentMain, { askedBy: agentMain.id });
+    await complete(agentMain.id, 'Built it. Waiting for the review.');
+    const second = await send();
+    askForReview(asked.result, { askedBy: agentMain.id, requestId: 'joins' });
+    await complete(agentMain.id, 'Waiting for the same review.');
+    expect([first, second].map(({ requestId }) => q.getAgentRequest(requestId!)?.status)).toEqual(['waiting', 'waiting']);
+    reportFindings(asked);
+    for (const answer of ['Fixed what it found.', 'Nothing else to do.']) { await drainAgentCoordination(); await complete(agentMain.id, answer); }
+    expect([first, second].map(({ requestId }) => q.getAgentRequest(requestId!)?.status)).toEqual(['completed', 'completed']);
+  });
+
+  it('lets an assignment finish when the person cancels its review', async () => {
+    const assignment = await send();
+    const { review } = putUnderReview(agentMain, { askedBy: agentMain.id });
+    await complete(agentMain.id, 'Built it. Waiting for the review.');
+    q.transitionWorkResultAiReview(review.id, ['queued'], 'cancelled', { statusReason: 'user_cancelled' });
+    await drainAgentCoordination();
+    expect(chatsOf(agentMain.id).at(-1)?.content).toContain('was cancelled');
+    await complete(agentMain.id, 'Built it. Nobody reviewed it.');
+    expect(q.getAgentRequest(assignment.requestId!)?.status).toBe('completed');
+  });
 });

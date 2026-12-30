@@ -271,6 +271,8 @@ function ArchiveChatsWindow({ onArchive }: { onArchive: (ids: readonly string[])
     const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
     if (!step) return;
     e.preventDefault();
+    // The keys have taken over from a pointer that just stopped on a chat.
+    point(null);
     const next = listedIds[listedIds.indexOf(active.id) + step];
     if (!next) return;
     if (e.shiftKey) {

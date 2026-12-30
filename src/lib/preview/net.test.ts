@@ -4,11 +4,11 @@ import { allocatePort, isPortListening, confirmListening } from './net';
 
 const servers: net.Server[] = [];
 
-function listenOn(port: number): Promise<net.Server> {
+function listenOn(port: number, host = '127.0.0.1'): Promise<net.Server> {
   return new Promise((resolve, reject) => {
     const srv = net.createServer();
     srv.once('error', reject);
-    srv.listen(port, '127.0.0.1', () => {
+    srv.listen(port, host, () => {
       servers.push(srv);
       resolve(srv);
     });
@@ -43,6 +43,14 @@ describe('isPortListening', () => {
     expect(await isPortListening(port, 300)).toBe(false);
     await listenOn(port);
     expect(await isPortListening(port, 300)).toBe(true);
+  });
+
+  // Vite's default: it binds "localhost", which is ::1 alone where that name resolves to it first.
+  it('finds an app that listens only on the IPv6 loopback', async (test) => {
+    const port = await allocatePort();
+    if (!(await listenOn(port, '::1').catch(() => null))) return test.skip('This computer has no IPv6 loopback');
+    expect(await isPortListening(port, 300)).toBe(true);
+    expect(await confirmListening([port], { timeoutMs: 1_000 })).toBe(port);
   });
 });
 

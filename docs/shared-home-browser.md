@@ -50,7 +50,7 @@ So there's one browser, with one set of cookies, and nothing to copy. A profile 
 - **One for each profile they made**, and one for Incognito, with the tabs of the person and of the agents they gave it to. See "Profiles".
 - **A separate one** for any other name an agent uses from a shell (`ri agent browser_open` with a `profile`), to be someone else for a while, such as testing a sign-up.
 
-**The card says so.** A request to sign in ends with "This signs in all your agents". It's the one moment the person might want a different account, so it's the one place it's said. The view carries it as `everywhere`.
+**The card says so.** A request to sign in ends with "This signs in your agents too". It's the one moment the person might want a different account, so it's the one place it's said. The view carries it as `everywhere`.
 
 **Everyone is on their own.** A `BrowserSession` is one profile's: its tabs, the one it's on, its downloads, and who has the page. An agent never sees another's tabs, taking over stops only the agent it's done to, and agents work at the same time. Several of them share an `OpenBrowser`, the one connection to Chromium.
 
