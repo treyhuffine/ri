@@ -37,5 +37,11 @@ export function useImportSignIns(browser: string | null) {
   });
 }
 
+/** So nothing comes in after they cancelled. */
+export function stopImport(browser: string): void {
+  const profile = profileHere(browser);
+  void (profile === undefined ? trpcClient.browserView.stopImport.mutate({ profile: browser }) : here({ type: 'import-stop' }, profile)).catch(() => {});
+}
+
 /** Where macOS lets an app read what others keep. Only the desktop app can take them there. */
 export const openDiskAccess = (browser: string): (() => void) | null => (profileHere(browser) === undefined ? null : () => { void here({ type: 'disk-access' }); });
