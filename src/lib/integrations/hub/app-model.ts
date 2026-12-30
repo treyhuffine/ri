@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { promisify } from 'node:util';
 import type { StreamEvent } from '@agentex/agent';
 import type { HarnessId } from '@/lib/harness/registry';
@@ -38,6 +40,16 @@ interface HeldHarness {
   reaches(event: StreamEvent, ask: ModelAsk): boolean;
 }
 
+/** Whether a Read opens the photo and nothing else. */
+function opensPhoto(input: unknown, ask: ModelAsk): boolean {
+  const file = (input as { file_path?: unknown } | null | undefined)?.file_path;
+  if (!ask.photo || typeof file !== 'string') return false;
+  const folders = [path.resolve(/* turbopackIgnore: true */ ask.cwd)];
+  // A folder behind a link has two names, and Claude Code may use either.
+  try { folders.push(fs.realpathSync(/* turbopackIgnore: true */ ask.cwd)); } catch { /* only the one it was given */ }
+  return folders.some((folder) => path.resolve(/* turbopackIgnore: true */ folder, file) === path.join(/* turbopackIgnore: true */ folder, ask.photo!));
+}
+
 /**
  * Claude Code opens the photo with its Read tool, the only one it gets. It reads its own folder
  * freely and has to ask for anything outside it, which an unattended call refuses.
@@ -46,7 +58,7 @@ const claude: HeldHarness = {
   args: async (ask) => ['--tools', ask.photo ? 'Read' : '', '--safe-mode', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence'],
   maxTurns: (ask) => ask.photo ? 3 : 1,
   photo: (name) => `Look at the one photo in this folder, ./${name}, and answer about it. Open no other file.`,
-  reaches: (event, ask) => event.type === 'tool_call' && !(ask.photo && event.name === 'Read'),
+  reaches: (event, ask) => event.type === 'tool_call' && !(event.name === 'Read' && opensPhoto(event.input, ask)),
 };
 
 /**
@@ -85,7 +97,7 @@ const codex: HeldHarness = {
       '-c', 'web_search="disabled"', '-c', 'approval_policy="never"', '-c', 'project_doc_max_bytes=0', '-c', 'model_reasoning_effort="low"',
       // `--image` takes every word up to the next flag, so it is never last.
       ...(ask.photo ? ['--image', ask.photo] : []),
-      '--sandbox', 'read-only', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check',
+      '--sandbox', 'read-only', '--ephemeral', '--ignore-user-config', '--ignore-rules',
     ];
   },
   maxTurns: () => 1,

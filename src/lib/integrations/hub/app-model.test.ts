@@ -1,5 +1,9 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StreamEvent } from '@agentex/agent';
+import { ONE_SHOT_ARGS } from '@/lib/harness/one-shot-args';
 import { KNOWN_HARNESS_IDS } from '@/lib/harness/registry';
 import { askAppModel, CODEX_FEATURES_OFF, codexFeatureNames, ModelUnavailableError } from './app-model';
 
@@ -52,10 +56,18 @@ describe('Codex', () => {
     // `--image` takes every word up to the next flag, and agentex puts the prompt's `-` last.
     expect(args.slice(args.indexOf('--image'), args.indexOf('--image') + 3)).toEqual(['--image', 'photo.jpg', '--sandbox']);
     expect(args[args.indexOf('--sandbox') + 1]).toBe('read-only');
-    for (const flag of ['--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check']) expect(args).toContain(flag);
+    for (const flag of ['--ephemeral', '--ignore-user-config', '--ignore-rules']) expect(args).toContain(flag);
     expect(args).toContain('web_search="disabled"');
     expect(calls[0]).toMatchObject({ allowedTools: [], skipPermissions: false, requiredHarness: 'codex' });
     expect(calls[0].system).toMatch(/^Look at the attached photo/);
+  });
+
+  it('passes no flag every one-shot run already has, since Codex refuses one given twice', async () => {
+    await askAppModel(photo, signal);
+    // These two may repeat, and everything else that starts with a dash may not.
+    const flags = [...ONE_SHOT_ARGS.codex, ...calls[0].extraArgs!].filter((arg) => arg.startsWith('-') && arg !== '-c' && arg !== '--disable');
+    expect(flags).toContain('--skip-git-repo-check');
+    expect(new Set(flags).size).toBe(flags.length);
   });
 
   it('switches off only what the installed Codex has, since it won\'t start over a name it doesn\'t know', async () => {
@@ -111,11 +123,29 @@ describe('Claude', () => {
   });
 
   it('may open the photo, and loses its answer over anything else', async () => {
-    events = [{ type: 'tool_call', name: 'Read' } as Partial<StreamEvent>];
-    expect(await askAppModel(photo, signal)).toContain('A field');
-    await expect(askAppModel(ask, signal)).rejects.toThrow();
-    events = [{ type: 'tool_call', name: 'Bash' } as Partial<StreamEvent>];
-    await expect(askAppModel(photo, signal)).rejects.toThrow();
+    const read = (file_path?: unknown) => ({ type: 'tool_call', name: 'Read', input: { file_path } }) as Partial<StreamEvent>;
+    for (const file of ['/scratch/one/photo.jpg', './photo.jpg', 'photo.jpg']) {
+      events = [read(file)];
+      expect(await askAppModel(photo, signal)).toContain('A field');
+      await expect(askAppModel(ask, signal)).rejects.toThrow();
+    }
+    // Reading is only for the photo. Another file loses the answer even if Claude Code would have let it through.
+    for (const event of [read('/scratch/one/other.txt'), read('/scratch/one/photo.jpg/../../two/photo.jpg'), read('/etc/hosts'), read(undefined), { type: 'tool_call', name: 'Read' } as Partial<StreamEvent>, { type: 'tool_call', name: 'Bash', input: { file_path: '/scratch/one/photo.jpg' } } as Partial<StreamEvent>]) {
+      events = [event];
+      await expect(askAppModel(photo, signal)).rejects.toThrow();
+    }
+  });
+
+  it('knows the photo by either name of a folder behind a link', async () => {
+    const real = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ri-app-model-')));
+    const link = `${real}-link`;
+    fs.symlinkSync(real, link);
+    try {
+      for (const folder of [real, link]) {
+        events = [{ type: 'tool_call', name: 'Read', input: { file_path: path.join(folder, 'photo.jpg') } } as Partial<StreamEvent>];
+        expect(await askAppModel({ ...photo, cwd: link }, signal)).toContain('A field');
+      }
+    } finally { fs.rmSync(link); fs.rmSync(real, { recursive: true }); }
   });
 });
 
