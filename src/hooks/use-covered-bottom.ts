@@ -1,5 +1,5 @@
-import { useLayoutEffect, useState, type RefObject } from 'react';
-import { useVisualViewportBottom } from './use-visual-viewport-bottom';
+import { useSyncExternalStore, type RefObject } from 'react';
+import { subscribeToVisualViewport } from './use-visual-viewport-bottom';
 
 /**
  * How much of an element's bottom is off screen under a phone's keyboard, in
@@ -8,12 +8,11 @@ import { useVisualViewportBottom } from './use-visual-viewport-bottom';
  * 0 while the person has zoomed in, which shrinks it too.
  */
 export function useCoveredBottom(element: RefObject<HTMLElement | null>): number {
-  const visible = useVisualViewportBottom();
-  const [covered, setCovered] = useState(0);
-  useLayoutEffect(() => {
-    const bottom = element.current?.getBoundingClientRect().bottom;
-    const zoomed = (window.visualViewport?.scale ?? 1) > 1.01;
-    setCovered(visible === null || bottom === undefined || zoomed ? 0 : Math.max(0, Math.round(bottom - visible)));
-  }, [element, visible]);
-  return covered;
+  return useSyncExternalStore(subscribeToVisualViewport, () => coveredBottom(element.current), () => 0);
+}
+
+function coveredBottom(element: HTMLElement | null): number {
+  const viewport = window.visualViewport;
+  if (!element || !viewport || viewport.scale > 1.01) return 0;
+  return Math.max(0, Math.round(element.getBoundingClientRect().bottom - viewport.offsetTop - viewport.height));
 }
