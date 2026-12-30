@@ -17,9 +17,6 @@ function bySite(cookies: JarCookie[], siteOf: (host: string) => string): Map<str
   return sites;
 }
 
-/** The other browser's file seldom has those that end with it, so having them here is no sign of being signed in. */
-const lastingNames = (cookies: JarCookie[] = []) => signInNames(cookies.filter(({ expires }) => expires !== null));
-
 export interface GiveOptions { browser: string; site?: string; signal?: AbortSignal }
 
 /**
@@ -36,7 +33,10 @@ export async function giveSignIns({ read, write }: CookieAccess, cookies: JarCoo
   const had = (await read()).filter(raw => !raw.partitionKeyOpaque).map(fromRaw).filter(cookie => !cookie.partition && isSignInCookie(cookie));
   const siteOf = sitesOf([...had, ...cookies].map(({ domain }) => domain));
   const here = bySite(had, siteOf);
-  const coming = [...bySite(cookies, siteOf)].filter(([name, theirs]) => !isLess(lastingNames(theirs), lastingNames(here.get(name))));
+  // The other browser's file seldom has those that end with it. So having them here may be all that tells who is signed in,
+  // or nothing at all. With everything brought in, what works here stays. A site they asked for by name comes over.
+  const names = (of: JarCookie[] = []) => signInNames(site ? of.filter(({ expires }) => expires !== null) : of);
+  const coming = [...bySite(cookies, siteOf)].filter(([name, theirs]) => !isLess(names(theirs), names(here.get(name))));
   if (site && !coming.length) throw new ImportProblem(`You aren't signed in to ${site} in ${browser}, or only until you close it. Your sign-in here stays as it is.`);
   const given = coming.flatMap(([, theirs]) => theirs);
   const put = async (all: object[]) => {

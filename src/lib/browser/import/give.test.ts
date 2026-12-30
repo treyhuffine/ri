@@ -44,8 +44,14 @@ it('never signs them out where the other browser only looked around', async () =
   expect(now).toEqual(['.new.example sid=Robin', ...here.map(text => text.replace('~', ''))].sort());
 });
 
-it('takes another account from a browser that was closed, which has fewer cookies for it by then', async () => {
+it('takes another account from a browser that was closed when they ask for that site, though it has fewer cookies for it by then', async () => {
   expect((await after(['.northwind.example sid=Robin', '-.northwind.example visit=a'], ['.northwind.example sid=Sam'], 'northwind.example')).now).toEqual(['.northwind.example sid=Sam']);
+});
+
+it('keeps a sign-in that ends with the browser when they bring in everything', async () => {
+  // Microsoft after "No" to "Stay signed in?": what lasts is the same for someone who only looked around.
+  const here = ['.northwind.example fpc_session=a', '-.northwind.example ESTSAUTH=Robin'];
+  expect((await after(here, ['.northwind.example fpc_session=b'])).now).toEqual(here.map(text => text.replace('-', '')).sort());
 });
 
 it('says so when that\'s the one site they asked for', async () => {
