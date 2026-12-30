@@ -134,6 +134,38 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     } finally { setLocalApps({ computer: 'Studio Mac', apps: [] }); await view.closeBrowsers(); await site.close(); }
   }, 90_000);
 
+  it('opens one in the profile they picked it from, not in their own', async () => {
+    const site = await startTestSite();
+    setLocalApps({ computer: 'Studio Mac', apps: [{ url: `${site.origin}/`, port: Number(new URL(site.origin).port), name: 'Shop', runBy: null }] });
+    const work = createProfile('Work').profile;
+    try {
+      for (const [name, way] of [['Work', 'start'], ['Incognito', 'start'], ['Work', 'failed']] as const) {
+        const page = await view.open({ away: true, before: async page => {
+          await page.addInitScript(pretendApp);
+          await page.addInitScript(({ way, url }) => {
+            const browser = window.riDesktop!.browser!;
+            const { act } = browser;
+            browser.profiles = true;
+            browser.act = async (action, profile = null) => {
+              if (profile === null || action.type !== 'open') return act(action);
+              const tab = { id: 'three', url: way === 'start' ? '' : url, title: '', icon: null, blank: way === 'start' };
+              return { ...window.shell.state, tabs: [tab], activeTabId: 'three', failure: way === 'start' ? null : { title: 'It refused to connect', detail: 'Nothing answered.' } };
+            };
+          }, { way, url: `${site.origin}/` });
+        } });
+        pages.push(page);
+        await page.getByRole('button', { name: 'Browser: Your browser' }).click();
+        await page.getByRole('menuitem', { name }).click();
+        await page.getByRole('button', { name: way === 'start' ? /^Shop/ : 'Open it on Studio Mac' }).click();
+        await page.getByRole('img', { name: 'The page: Northwind' }).waitFor({ timeout: 25_000 });
+        // The switcher says where they are, and the way back is beside it.
+        await page.getByRole('button', { name: `Browser: Chats in ${name}` }).click();
+        await page.getByRole('menuitem', { name, exact: true }).waitFor();
+        await page.context().close();
+      }
+    } finally { setLocalApps({ computer: 'Studio Mac', apps: [] }); await view.closeBrowsers(); await deleteProfile(work); await site.close(); }
+  }, 120_000);
+
   it('swaps the page for a picture while a menu is over it', async () => {
     const page = await open();
     await expect.poll(async () => (await placed(page)).covered).toBe(false);

@@ -36,14 +36,20 @@ export function allocatePort(): Promise<number> {
   });
 }
 
-/** Is something accepting TCP connections on `127.0.0.1:<port>` right now? */
-export function isPortListening(port: number, timeoutMs = 1_000): Promise<boolean> {
+/**
+ * Is something accepting TCP connections on this computer's `port` right now?
+ * Both loopbacks count: a browser opening `localhost` tries both, and Vite
+ * listens on `::1` alone where `localhost` resolves to it first.
+ */
+export async function isPortListening(port: number, timeoutMs = 1_000): Promise<boolean> {
+  if (!Number.isInteger(port) || port <= 0) return false;
+  const answers = await Promise.all(['127.0.0.1', '::1'].map((host) => accepts(host, port, timeoutMs)));
+  return answers.includes(true);
+}
+
+function accepts(host: string, port: number, timeoutMs: number): Promise<boolean> {
   return new Promise((resolve) => {
-    if (!Number.isInteger(port) || port <= 0) {
-      resolve(false);
-      return;
-    }
-    const sock = net.connect({ host: '127.0.0.1', port });
+    const sock = net.connect({ host, port });
     let settled = false;
     const finish = (value: boolean) => {
       if (settled) return;

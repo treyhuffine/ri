@@ -1,12 +1,15 @@
 /** Durable delivery for result-origin work, using the existing event and run records. */
 import { and, desc, eq, inArray, lt, lte, or, sql } from 'drizzle-orm';
 import { getDb } from './index';
-import { chatEvents, runs, workResultAiReviews, chatSessions } from './schema';
-import { createRun, getChatEventById, getChatSessionWithExecution, getRun, insertChatEvent, bumpSessionOutcome, getHome, acceptTeamChatSend } from './queries';
+import { chatEvents, runs, workResultAiReviews, workResults } from './schema';
+import { createRun, getChatEventById, getChatSession, getChatSessionWithExecution, getRun, insertChatEvent, bumpSessionOutcome, getHome, acceptTeamChatSend, markSessionUnread } from './queries';
+import { createAgentDelivery, getAgentRequest, isOpenAgentRequest } from './coordination-queries';
 import { ActionError } from '@/lib/actions/types';
-import type { Attachment, WorkResultActor, RunRecord } from '@/db/types';
-import { publishChatEvent } from '@/lib/realtime/bus';
-import { dehydrateAttachments } from './hydrate';
+import type { Attachment, WorkResultActor, WorkResultAiReviewRecord, RunRecord } from '@/db/types';
+import { publishChatEvent, publishReviewChanged } from '@/lib/realtime/bus';
+import { dehydrateAttachments, hydrateRow } from './hydrate';
+import { stableCoordinationId } from '@/lib/coordination/ids';
+import { reviewerName, reviewReturned } from '@/lib/work-results/review-words';
 
 export interface WorkResultOperationMetadata {
   kind: 'handoff_preparation' | 'result_feedback' | 'result_ai_review';
@@ -182,18 +185,93 @@ export function publishWorkResultOperationState(runId: string): void {
   publishChatEvent({ ...event, raw });
 }
 
-/** Separate attention projections never turn an internal reviewer into an ordinary chat. */
-export function listWorkResultReviewAttentionSessions(userId = 'local') {
-  return getDb().select({
-    sessionId: chatSessions.id, reviewId: workResultAiReviews.id, resultId: workResultAiReviews.resultId,
-    status: workResultAiReviews.status, statusReason: workResultAiReviews.statusReason,
-    label: chatSessions.label, lastOutcomeEventAt: chatSessions.lastOutcomeEventAt,
-    lastViewedAt: chatSessions.lastViewedAt,
-  }).from(workResultAiReviews).innerJoin(chatSessions, and(
-    eq(chatSessions.id, workResultAiReviews.reviewerSessionId), eq(chatSessions.surfaceKind, 'result_review'),
-  )).where(and(eq(workResultAiReviews.userId, userId), eq(chatSessions.userId, userId),
-    eq(chatSessions.status, 'active'), inArray(workResultAiReviews.status, ['queued', 'running', 'failed']),
-  )).all();
+/**
+ * Chats whose finished work another agent is reviewing now, each with the
+ * reviewer's own chat. The reviewer never shows as a chat, so its state shows
+ * on the chat that did the work: working while it reads, waiting on you when
+ * it asks something (operations/sessions/rail.ts). `asksDecision` when the
+ * handoff itself puts a choice to the person.
+ */
+export function listChatsUnderReview(userId = 'local'): Array<{ reviewId: string; chatId: string; reviewerSessionId: string | null; asksDecision: boolean }> {
+  return getDb().select({ reviewId: workResultAiReviews.id, chatId: workResults.sourceChatSessionId, reviewerSessionId: workResultAiReviews.reviewerSessionId, walkthrough: workResults.walkthrough })
+    .from(workResultAiReviews).innerJoin(workResults, eq(workResults.id, workResultAiReviews.resultId))
+    .where(and(eq(workResultAiReviews.userId, userId), inArray(workResultAiReviews.status, ['queued', 'running'])))
+    .all().flatMap(({ chatId, walkthrough, ...review }) => (chatId ? [{ ...review, chatId, asksDecision: !!walkthrough?.decision }] : []));
+}
+
+/** The chat whose work a reviewer reads, which is where its questions show. Null for any other chat. */
+export function chatUnderReviewBy(reviewerSessionId: string): string | null {
+  return getDb().select({ chatId: workResults.sourceChatSessionId })
+    .from(workResultAiReviews).innerJoin(workResults, eq(workResults.id, workResultAiReviews.resultId))
+    .where(eq(workResultAiReviews.reviewerSessionId, reviewerSessionId)).limit(1).get()?.chatId ?? null;
+}
+
+/**
+ * A review of a chat's work started or ended, so screens showing the chat read
+ * it again. A chat that asked for the review gets the outcome as a message, and
+ * what its agent makes of it is the news. Otherwise the findings, or that there
+ * are none, are news in the chat that did the work, like any reply. A cancelled
+ * review isn't, and neither is one of a handoff the chat has since replaced.
+ */
+export function noteReviewOnChat(review: WorkResultAiReviewRecord): void {
+  const handoff = getDb().select({ chatId: workResults.sourceChatSessionId, title: workResults.title }).from(workResults)
+    .where(eq(workResults.id, review.resultId)).get();
+  if (!handoff) return;
+  const replaced = !!getDb().select({ id: workResults.id }).from(workResults).where(eq(workResults.supersedesId, review.resultId)).get();
+  const told = returnReview(review, { title: handoff.title, replaced });
+  if (!handoff.chatId) return;
+  if ((review.status === 'completed' || review.status === 'failed') && !replaced) {
+    bumpSessionOutcome(handoff.chatId);
+    // A chat whose answer went back to the one that started it stays quiet
+    // about its own replies, and nobody else hears about this. A schedule's
+    // chat stays quiet either way, so its runs never pile up.
+    if (!told && !getChatSession(handoff.chatId)?.createdByRunId) markSessionUnread(handoff.chatId);
+  }
+  publishReviewChanged(handoff.chatId);
+}
+
+/**
+ * Bring a review that ended back to the chats that asked for it, as a message
+ * their agent acts on. It's saved with the outcome and sent like any message
+ * between chats (coordination/service.ts), so a busy chat, a Hold or a restart
+ * only delays it. A review the person or a setting started has no chat to go
+ * back to, and team Homes don't send these. False when no chat gets it.
+ *
+ * Cancelling is the person's word that they don't want it, so that starts
+ * nobody, and neither does one that never ran because its handoff was replaced.
+ * An assignment waiting for it still has to hear, or it would wait forever.
+ */
+function returnReview(review: WorkResultAiReviewRecord, handoff: { title: string | null; replaced: boolean }): boolean {
+  if (review.status === 'queued' || review.status === 'running' || getHome()?.kind === 'team') return false;
+  const quiet = review.status === 'cancelled' || (review.status === 'failed' && handoff.replaced);
+  const saved = review.reportResultId ? getDb().select().from(workResults).where(eq(workResults.id, review.reportResultId)).get() : undefined;
+  const report = saved ? hydrateRow(saved) : null;
+  const error = review.runId ? getRun(review.runId)?.errorMessage ?? null : null;
+  let told = false;
+  const all = getDb().select().from(workResultAiReviews).where(eq(workResultAiReviews.resultId, review.resultId)).all();
+  const failedBefore = all.some((row) => row.id !== review.id && row.status === 'failed');
+  // Whoever joined it is waiting for it as well. A chat whose own request
+  // never got a reviewer already heard that in the turn that asked.
+  const asked = all.filter((row) => row.provenance.reusedReviewId === review.id || (row.id === review.id && row.runId));
+  for (const { actorSessionId: chatId, provenance } of asked) {
+    const chat = chatId ? getChatSession(chatId) : null;
+    if (!chat || chat.status !== 'active') continue;
+    const assignment = provenance.assignmentId ? getAgentRequest(provenance.assignmentId) : null;
+    const requestId = assignment && isOpenAgentRequest(assignment) ? assignment.id : null;
+    if (quiet && !requestId) continue;
+    const id = stableCoordinationId('review', review.id, requestId ?? chat.id);
+    createAgentDelivery({
+      id, requestId, kind: 'message', senderKind: 'system', targetAddress: `session:${chat.id}`, targetSessionId: chat.id,
+      eventId: stableCoordinationId('event', id), status: 'queued', nextAttemptAt: new Date().toISOString(),
+      payload: {
+        version: 1, ...reviewReturned(review, handoff, { report: report?.body ?? null, error, failedBefore }), attachments: report?.attachments ?? [],
+        ...(requestId ? { relatedRequestId: requestId } : {}),
+        review: { reviewId: review.id, by: reviewerName(review), outcome: review.status },
+      },
+    });
+    told = true;
+  }
+  return told;
 }
 
 /** Provider-origin init/result telemetry only. Never use the requested session tuple as an observation. */

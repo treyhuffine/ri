@@ -4,28 +4,25 @@ import { Card } from '@/components/system/card';
 import { ResultLink } from '@/components/results/result-link';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Loader2, MessageSquare, Square } from 'lucide-react';
+import { ChevronRight, Loader2, Square } from 'lucide-react';
 import { MessageResponse } from '@/components/ai-elements/message';
 import { Button } from '@/components/system/button';
 import { PendingInputArea } from '@/components/chat-ui/pending-input-area';
 import { ExecutionEvent } from '@/components/chat-ui/activity/execution-event';
-import { useRuntimeStatus } from '@/hooks/use-execution';
 import { useSessionStream } from '@/hooks/use-session-stream';
 import { useCancelResultReview } from '@/hooks/use-results';
-import { workResultsApi, type AiReviewDetail, type WorkResultFeedbackContext, type WorkResultReviewActivity } from '@/lib/api/results';
+import { workResultsApi, type AiReviewDetail, type WorkResultReviewActivity } from '@/lib/api/results';
 import { apiErrorText } from '@/lib/api/client';
 import type { WorkResultRecord } from '@/db/types';
+import { reviewerName } from '@/lib/work-results/review-words';
 import { resultReviewLabel, reviewReportExcerpt } from './presentation';
 import { ResultArtifacts } from './result-artifacts';
 import { ResultBody } from './result-body';
 
-export function ResultAiReview({ review, result, hasSuccessor, canFeedback, onFeedback, onRetry }: {
+export function ResultAiReview({ review, result, hasSuccessor }: {
   review: AiReviewDetail;
   result: WorkResultRecord;
   hasSuccessor: boolean;
-  canFeedback: boolean;
-  onFeedback: (context: WorkResultFeedbackContext) => void;
-  onRetry?: () => void;
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const cancel = useCancelResultReview(result.id);
@@ -35,18 +32,13 @@ export function ResultAiReview({ review, result, hasSuccessor, canFeedback, onFe
       <div className="flex flex-wrap items-center gap-2">
         {active && <Loader2 size={12} className="animate-spin" />}
         <span className="font-medium">{resultReviewLabel(review, result, hasSuccessor)}</span>
-        <span className="text-muted-foreground">{review.selection.harness ?? 'Unknown harness'} · {review.selection.model ?? 'Unknown model'}</span>
+        {reviewerName(review) && <span className="text-muted-foreground">{reviewerName(review)}</span>}
         {active && <Button
           disabled={cancel.isPending}
           onClick={() => cancel.mutate(review.id)}
           variant="ghost"
           size="xs"
         ><Square />Cancel</Button>}
-        {!active && !review.report && onRetry && <Button
-          onClick={onRetry}
-          variant="secondary"
-          size="xs"
-        >Retry</Button>}
       </div>
       {review.statusReason && <p className="text-muted-foreground">{review.statusReason.replaceAll('_', ' ')}</p>}
       {review.provenance.reusedReviewId && <a href={`#ai-review-${review.provenance.reusedReviewId}`} className="text-primary hover:underline">View reused AI review</a>}
@@ -58,15 +50,9 @@ export function ResultAiReview({ review, result, hasSuccessor, canFeedback, onFe
           <div className="mt-3 space-y-3">
             <ResultBody result={review.report} />
             <ResultArtifacts result={review.report} />
-            <ResultLink resultId={review.report.id} className="text-primary hover:underline">Open saved AI report</ResultLink>
           </div>
         </details>
       )}
-      {canFeedback && review.report && <Button
-        onClick={() => onFeedback({ reviewId: review.id })}
-        variant="secondary"
-        size="xs"
-      ><MessageSquare />Address findings</Button>}
       {active && review.reviewerSessionId && <ReviewerAttention sessionId={review.reviewerSessionId} />}
       <Button
         onClick={() => setDetailsOpen(!detailsOpen)}
@@ -84,13 +70,7 @@ export function ResultAiReview({ review, result, hasSuccessor, canFeedback, onFe
 
 export function ReviewerAttention({ sessionId }: { sessionId: string }) {
   useSessionStream(sessionId);
-  const { data: runtime } = useRuntimeStatus(sessionId);
-  return (
-    <div>
-      {runtime && !runtime.running && <p className="text-muted-foreground">Waiting for the review runtime. Its durable status remains above.</p>}
-      <PendingInputArea sessionId={sessionId} />
-    </div>
-  );
+  return <PendingInputArea sessionId={sessionId} />;
 }
 
 function ReviewDetails({ review: snapshot }: { review: AiReviewDetail }) {

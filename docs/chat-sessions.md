@@ -498,6 +498,7 @@ The dialog shows the PDF in the browser's own viewer, so search, zoom, selection
 
 - **A PDF:** its route's `download=1` (`pdf-delivery.ts`).
 - **An image Ri serves** (an upload, or a file an agent wrote): its own URL, saved through the link's `download` name. An embedded (`data:`) image saves the same way.
+- **A handoff's saved HTML:** the attachment's own `download=1`, as uploaded.
 - **An HTML file:** the `html` routes' `download=1` (`html-preview-response.ts`), the file exactly as written, without the head and script Ri adds to preview it. The checks and reach are the preview's.
 
 An image from the web has no Download: Ri doesn't hold it, and the header shows its URL. Chrome's and Firefox's PDF viewers have their own download button too, so a PDF shows two on a desktop. Ri keeps its own because not every browser shows a viewer with one (Android's Chrome has no PDF viewer, so it gets Ri's page images with no download of their own), and because it sits in the same place for every kind of file.
@@ -592,7 +593,7 @@ Only an explicit "nothing needed" holds a ping back. Silence never does. A shell
 
 **A goal** is several Codex turns, or one Claude turn whose verdict can land a moment after it. A turn that ends with the goal still on holds its ping and arms the same net. If the goal settles after its turn did, `noteChatQuiet` pings right then. A goal the person paused or cleared sends nothing, and clearing one drops the net (`noteGoalCleared`) unless a subagent still runs.
 
-**The list matches.** The rail (`continuingSessionIds`) and the desktop dock badge (`/api/desktop/activity`) count a chat with a subagent running, no turn running and no needs-you status as Working (`listContinuingSessions`). Only subagents the chat's agent started count: a subagent's own helpers (`parentTaskId`) report to it, not to the agent. The chat's header says "Waiting on 2 subagents" on the same rule. Its tooltip says "No reply needed" only on the agent's word. A needs-you chat with work still going shows needs you, never Working.
+**The list matches.** The rail (`continuingSessionIds`) and the desktop dock badge (`/api/desktop/activity`) count a chat with a subagent running, no turn running and no needs-you status as Working (`listContinuingSessions`). Only subagents the chat's agent started count: a subagent's own helpers (`parentTaskId`) report to it, not to the agent. The chat's header says "Waiting on 2 subagents" on the same rule. Its tooltip says "No reply needed" only on the agent's word. A needs-you chat with work still going shows needs you, never Working. A review of the chat's work by another agent counts as Working too, by its own rule (`src/lib/sessions/under-review.ts`, docs/chat-lenses.md): a needs-you chat stays in Unread until you've read it, then shows Working while the review runs.
 
 ### The plan box
 

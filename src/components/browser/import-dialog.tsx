@@ -7,7 +7,7 @@ import { Callout } from '@/components/system/callout';
 import { ChoiceGroup, ChoiceRow } from '@/components/system/choice-row';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/system/dialog';
 import { useClientLocation } from '@/hooks/use-client-location';
-import { openDiskAccess, useImportSignIns, useImportSources } from '@/hooks/use-import-sign-ins';
+import { openDiskAccess, stopImport, useImportSignIns, useImportSources } from '@/hooks/use-import-sign-ins';
 import { profileHere } from '@/hooks/use-native-browser';
 import { apiErrorText } from '@/lib/api/client';
 import type { ImportSource } from '@/lib/browser/import/sources';
@@ -42,10 +42,11 @@ export function ImportDialog({ browser, open, onOpenChange, site = null, onDone 
     },
   });
   const close = () => { bringIn.reset(); setProfiles(null); setRefused(null); onOpenChange(false); };
+  const cancel = () => { if (browser && bringIn.isPending) stopImport(browser); close(); };
   return (
-    <Dialog open={open} onOpenChange={next => (next ? onOpenChange(true) : close())}>
+    <Dialog open={open} onOpenChange={next => (next ? onOpenChange(true) : cancel())}>
       <DialogContent size="sm">
-        {open && browser && <Choices browser={browser} site={site} profiles={profiles} refused={refused} busy={bringIn.isPending} error={bringIn.error ? apiErrorText(bringIn.error) : null} onStart={start} onCancel={close} />}
+        {open && browser && <Choices browser={browser} site={site} profiles={profiles} refused={refused} busy={bringIn.isPending} error={bringIn.error ? apiErrorText(bringIn.error) : null} onStart={start} onCancel={cancel} />}
       </DialogContent>
     </Dialog>
   );
