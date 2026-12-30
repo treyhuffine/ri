@@ -378,9 +378,13 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
         browser.imports = true;
         browser.act = async (action, profile) => {
           const answer = await act(action, profile);
-          if (action.type === 'import-sources') return [{ id: 'c1', browser: 'Chrome', profile: 'Robin', blocked: null, asks: true }, { id: 'c2', browser: 'Chrome', profile: 'Client work', blocked: null, asks: true }, { id: 's', browser: 'Safari', profile: null, blocked: 'disk-access', asks: false }];
-          if (action.type === 'import') return tries++ ? { imported: 12 } : { error: 'Try again, and choose Allow when macOS asks.' };
-          return answer;
+          const chrome = { browser: 'Chrome', locked: false, asks: 'files-and-key' };
+          if (action.type === 'import-sources') return [{ ...chrome, id: 'chrome', profile: null }, { id: 's', browser: 'Safari', profile: null, locked: false, asks: 'settings' }];
+          if (action.type !== 'import') return answer;
+          if (action.source === 's') return { needsAccess: true };
+          // They say no the first time. Which profiles it has is only known once they've said yes.
+          if (action.source === 'chrome') return tries++ ? { choose: [{ ...chrome, id: 'c1', profile: 'Robin' }, { ...chrome, id: 'c2', profile: 'Client work' }] } : { needsAccess: true };
+          return tries++ > 2 ? { imported: 12 } : { error: 'Try again, and choose Allow when macOS asks.' };
         };
       });
     } });
@@ -389,25 +393,36 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     await page.getByRole('button', { name: 'More' }).click();
     await page.getByRole('menuitem', { name: 'Import sign-ins…' }).click();
     const dialog = page.getByRole('dialog', { name: 'Import sign-ins' });
-    await dialog.getByRole('radio', { name: 'Chrome, Robin' }).waitFor();
-    expect(await dialog.getByRole('radio', { name: 'Chrome, Robin' }).isChecked()).toBe(true);
-    await dialog.getByText('“security” wants to use Chrome Safe Storage').waitFor();
+    await dialog.getByRole('radio', { name: 'Chrome' }).waitFor();
+    expect(await dialog.getByRole('radio', { name: 'Chrome' }).isChecked()).toBe(true);
+    await dialog.getByText('if Ri can use Chrome\'s data, and if “security” can use Chrome Safe Storage. Both are Ri.').waitFor();
     // The page is behind it meanwhile.
     await expect.poll(async () => (await placed(page)).covered).toBe(true);
 
     await dialog.getByRole('radio', { name: 'Safari' }).click();
-    await dialog.getByText('Full Disk Access').first().waitFor();
-    expect(await dialog.getByRole('button', { name: 'Import' }).count()).toBe(0);
+    await dialog.getByText('Safari\'s sign-ins need Full Disk Access').waitFor();
+    await dialog.getByRole('button', { name: 'Import' }).click();
+    await dialog.getByText('Then open Ri again and come back here.').waitFor();
+    expect(await dialog.getByRole('button', { name: /Import|Try again/ }).count()).toBe(0);
     await dialog.getByRole('button', { name: 'Open System Settings' }).click();
     await expect.poll(() => log(page, 'disk-access')).toHaveLength(1);
 
-    await dialog.getByRole('radio', { name: 'Chrome, Client work' }).click();
+    await dialog.getByRole('radio', { name: 'Chrome' }).click();
     await dialog.getByRole('radio', { name: 'Only northwind.example' }).click();
+    await dialog.getByRole('button', { name: 'Import' }).click();
+    await dialog.getByText('macOS didn\'t let Ri use Chrome\'s data. Try again and choose Allow.').waitFor();
+    await dialog.getByRole('button', { name: 'Try again' }).click();
+    await dialog.getByText('Chrome has more than one profile. Which one do you want?').waitFor();
+    // Only those, by their own names.
+    expect(await dialog.getByRole('radiogroup', { name: 'From' }).getByRole('radio').count()).toBe(2);
+    // What they chose before is still chosen.
+    expect(await dialog.getByRole('radio', { name: 'Only northwind.example' }).isChecked()).toBe(true);
+    await dialog.getByRole('radio', { name: 'Client work' }).click();
     await dialog.getByRole('button', { name: 'Import' }).click();
     await dialog.getByText('Try again, and choose Allow when macOS asks.').waitFor();
     await dialog.getByRole('button', { name: 'Import' }).click();
     await dialog.waitFor({ state: 'detached' });
-    expect(await log(page, 'import')).toEqual(Array(2).fill({ type: 'import', source: 'c2', site: 'northwind.example' }));
+    expect(await log(page, 'import')).toEqual([{ type: 'import', source: 's' }, ...['chrome', 'chrome', 'c2', 'c2'].map(source => ({ type: 'import', source, site: 'northwind.example' }))]);
     await expect.poll(async () => (await log(page, 'run')).at(-1)).toEqual({ type: 'run', command: { kind: 'reload' } });
   });
 
