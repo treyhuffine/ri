@@ -8,17 +8,21 @@ export type WorkMode = 'light' | 'deep' | null;
 export type AgentTab = 'overview' | 'started' | 'files' | 'preview' | 'browser' | 'review' | 'setup';
 export const AGENT_TABS: readonly AgentTab[] = ['overview', 'started', 'files', 'preview', 'browser', 'review', 'setup'];
 
+/** Home's tabs, with the three-tab trial on (docs/home-tabs.md). */
+export type HomeTab = 'today' | 'board' | 'work';
+
 /**
- * What fills the main area: Home (the deck and chat panels), an agent's
+ * What fills the main area: Home (the deck and chat panels, or one of its
+ * three tabs, where Board can have a chat open over it), an agent's
  * view (a workspace, with an optional tools tab and a chat open beside its
  * main chat), an execution, or a skill's builder (docs/skills.md). The URL
- * carries it: nothing for Home, `?agent=<workspaceId>&tab=<tab>&chat=<chatId>`,
+ * carries it: nothing for Home, `?home=<tab>&chat=<chatId>` for its other tabs, `?agent=<workspaceId>&tab=<tab>&chat=<chatId>`,
  * `?session=<chatSessionId>`, or `?skill=<ref>`. A `message` names one
  * message in the chat on screen. Helpers live in `src/lib/client/active-view.ts`.
  */
 export type ActiveView =
   | { kind: 'apps'; route: string; query?: Record<string, string> }
-  | { kind: 'home' }
+  | { kind: 'home'; tab?: Exclude<HomeTab, 'today'>; chat?: string }
   | { kind: 'agent'; id: string; tab?: AgentTab; chat?: string; message?: string }
   | { kind: 'execution'; id: string; eventId?: string; history?: boolean }
   | { kind: 'skill'; ref: string };

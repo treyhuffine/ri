@@ -14,6 +14,7 @@ import { openBoard, useTaskBoardOpen } from '@/lib/client/task-board';
 import { openLauncher } from './launcher/launcher-store';
 import { openChatSearch } from './chat-search-store';
 import { HOTKEYS } from '@/constants/commands';
+import { useDashboard } from '@/contexts/dashboard-context';
 
 
 
@@ -54,19 +55,23 @@ export function useRailPlaces({
   const activeRuns = runs?.activeRuns ?? 0;
   const running = activeRuns > 0 ? `${activeRuns} run${activeRuns === 1 ? '' : 's'} active` : null;
   const apps = useAppPlaces();
+  const { homeTabs } = useDashboard();
+
+  // With Home's three tabs on, Board is always in the top bar.
+  const board: RailPlace[] = homeTabs ? [] : [{
+    id: 'board',
+    label: 'Board',
+    title: 'Board',
+    icon: SquareKanban,
+    onClick: () => openBoard(),
+    active: boardOpen,
+    // Agent Activity, then Tasks, the order of the Board's views.
+    shortcuts: [HOTKEYS.agentBoard.label, HOTKEYS.taskBoard.label],
+  }];
 
   return [
     ...apps,
-    {
-      id: 'board',
-      label: 'Board',
-      title: 'Board',
-      icon: SquareKanban,
-      onClick: () => openBoard(),
-      active: boardOpen,
-      // Agent Activity, then Tasks, the order of the Board's views.
-      shortcuts: [HOTKEYS.agentBoard.label, HOTKEYS.taskBoard.label],
-    },
+    ...board,
     {
       id: 'calendar',
       label: 'Calendar',

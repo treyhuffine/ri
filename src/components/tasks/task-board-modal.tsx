@@ -11,9 +11,8 @@ import { useDashboard } from '@/contexts/dashboard-context';
 import { viewKey } from '@/lib/client/active-view';
 import { closeCalendarModal } from '@/lib/client/calendar-modal';
 import { closeTaskBoard, openBoard, syncBoardFromUrl, useBoardState } from '@/lib/client/task-board';
-import { useWorkBoard } from '@/lib/client/work-board';
-import { WorkBoard } from '@/components/board/work-board';
 import { AgentActivityBoard } from '@/components/board/agent-activity-board';
+import { } from '@/components/shared/list-toolbar';
 import { useSearchParams } from 'next/navigation';
 import { cn } from '@/lib/utils';
 import { TaskKanban } from './task-kanban';
@@ -22,20 +21,13 @@ import { TeamBoard } from '@/components/team/team-board';
 import { Tip } from '@/components/ui/tip';
 import { HOTKEYS } from '@/constants/commands';
 
-/** What's typed in a field, so Esc never takes words with it. */
-function fieldText(field: HTMLElement): string {
-  return (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement ? field.value : field.textContent ?? '').trim();
-}
-
 /** One spacious Board over the current view. Task slideouts can stack above it.
  * The HUD stays above its desktop edge so window dragging cannot swallow controls. */
 export function TaskBoardModal() {
   const team = useOptionalHomeContext()?.home.kind === 'team';
-  const { open, view, focusBucket, chatId } = useBoardState();
-  // The Board you work from is a trial, and personal: a team's chats have no asks to sort by (docs/board-trial.md).
-  const { on: workBoard } = useWorkBoard();
+  const { open, view, focusBucket } = useBoardState();
   const params = useSearchParams();
-  const { activeView, closeAllSlideouts, openExecution } = useDashboard();
+  const { activeView, closeAllSlideouts, homeTabs, openExecution } = useDashboard();
   // Whatever had focus when the board opened (the rail's Board button). Radix
   // hands focus back to a `Dialog.Trigger`, and this board has none.
   const openerRef = useRef<HTMLElement | null>(null);
@@ -48,15 +40,14 @@ export function TaskBoardModal() {
     return () => window.removeEventListener('popstate', syncBoardFromUrl);
   }, []);
 
-  // The board follows the address. Going somewhere else leaves it out
-  // (`withoutBoard`), so "Start with agent" from a task opened here lands on
-  // the new execution instead of under the board, and Back brings it up again.
+  // Going somewhere else closes the board, so "Start with agent" from a task
+  // opened here lands on the new execution instead of under the board.
   const key = viewKey(activeView);
   const keyRef = useRef(key);
   useEffect(() => {
     if (keyRef.current === key) return;
     keyRef.current = key;
-    syncBoardFromUrl();
+    closeTaskBoard();
   }, [key]);
 
   // A slideout already open (the board opened from ⌘K over a task) would sit
@@ -94,12 +85,9 @@ export function TaskBoardModal() {
             // Esc in a text field (a column's add-task input) belongs to the
             // field. The next Esc closes the board.
             const target = e.target;
-            const field = target instanceof HTMLElement ? target.closest<HTMLElement>('input, textarea, [contenteditable="true"]') : null;
-            if (chatId && !(field && fieldText(field))) {
-              // One step back at a time: the chat over the board, then the board.
+            if (target instanceof HTMLElement && target.closest('input, textarea, [contenteditable="true"]')) {
               e.preventDefault();
-              document.querySelector<HTMLElement>('[data-board-chat] [aria-label="Close chat"]')?.click();
-            } else if (field) e.preventDefault();
+            }
           }}
         >
           <DialogDescription className="sr-only">
@@ -109,18 +97,19 @@ export function TaskBoardModal() {
             <DialogTitle className="mr-1 flex items-center gap-1.5">
               <SquareKanban className="size-4 text-muted-foreground" />Board
             </DialogTitle>
-            <SegmentedControl mode="choice" ariaLabel="Board view" value={view} onChange={(next) => openBoard({ view: next })}
+            {/* What agents are doing is a tab of Home's there, so this is the tasks alone. */}
+            {!(homeTabs && view === 'tasks') && <SegmentedControl mode="choice" ariaLabel="Board view" value={view} onChange={(next) => openBoard({ view: next })}
               options={[
                 { value: 'activity', label: 'Agent Activity', hint: 'What your agents are doing', shortcut: team ? undefined : HOTKEYS.agentBoard.label },
                 { value: 'tasks', label: 'Tasks', hint: 'Your tasks in columns by state', shortcut: team ? undefined : HOTKEYS.taskBoard.label },
-              ]} grow={false} />
+              ]} grow={false} />}
             <Tip label="Close Board" shortcut="Esc">
               <DialogPrimitive.Close className="ml-auto flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Close Board">
                 <X className="size-4" />
               </DialogPrimitive.Close>
             </Tip>
           </div>
-          {view === 'activity' ? (workBoard && !team ? <WorkBoard focusBucket={focusBucket} /> : <AgentActivityBoard focusBucket={focusBucket} />) : <div className="min-h-0 flex-1">
+          {view === 'activity' ? <AgentActivityBoard focusBucket={focusBucket} /> : <div className="min-h-0 flex-1">
             {team ? <TeamBoard fullPage /> : <TaskKanban leading={<span className="text-xs text-muted-foreground">Tasks by lifecycle</span>}
               onOpenAgent={(sessionId) => { closeTaskBoard(); openExecution(sessionId); }} />}
           </div>}

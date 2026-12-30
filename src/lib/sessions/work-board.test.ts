@@ -1,10 +1,10 @@
-/** Board's working view (docs/board-trial.md): which column a chat is in, the order of what needs you, and going through a column. */
+/** Home's Board (docs/home-tabs.md): which column a chat is in, the order of what needs you, and going through a column. */
 import { describe, expect, it } from 'vitest';
 import type { RailSession } from '@/lib/api/sessions';
 import { combineActivityBuckets } from './activity-buckets';
 import { bucketChats } from './chat-rollup';
 import type { ChatTurnStatus } from './turn-status';
-import { askSize, finishInRun, groupAsks, holdOpenCard, runPlace, startRun, visitRun, workColumns, type WorkColumnId, type WorkColumns } from './work-board';
+import { askSize, finishInRun, holdOpenCard, runPlace, startRun, visitRun, workColumns, type WorkColumnId, type WorkColumns } from './work-board';
 
 const READ = '2026-12-01T10:00:00Z';
 const LATER = '2026-12-01T11:00:00Z';
@@ -74,10 +74,7 @@ describe('Needs you, by how much of you it takes', () => {
       session('stopped'),
     ], { pending: ['stopped'] });
     expect(ids(columns).needsYou).toEqual(['stopped', 'quick-new', 'quick-old', 'some', 'long', 'unsized']);
-    expect(groupAsks(columns.needsYou).map(({ label, items }) => [label, items.length])).toEqual([
-      ['Stopped until you answer', 1], ['Quick for you', 2], ['A few minutes', 1], ['Needs your time', 1], ['Also waiting on you', 1],
-    ]);
-    expect(askSize({ pending: true, turnStatus: null })).toBe('blocked');
+    expect(columns.needsYou.map(askSize)).toEqual(['blocked', 'quick', 'quick', 'minutes', 'block', 'unsized']);
   });
 });
 

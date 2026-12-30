@@ -18,7 +18,7 @@ import { latestActivityAt } from '@/lib/utils/session-sort';
  * again whenever the chat has moved, which the rail already says, so nothing
  * polls.
  */
-export function useBoardCard(item: WorkItem) {
+export function useBoardCard(item: WorkItem, enabled: boolean) {
   const { row, chatId, turnStatus } = item;
   const moved = row.kind === 'agent'
     ? latestActivityAt(row.item.chat)
@@ -26,6 +26,7 @@ export function useBoardCard(item: WorkItem) {
   return useQuery({
     queryKey: [...trpc.sessions.boardCardGet.queryKey({ params: { id: chatId } }), moved],
     queryFn: ({ signal }) => sessionsApi.boardCard(chatId, { signal }),
+    enabled,
     placeholderData: keepPreviousData,
     staleTime: Infinity,
     gcTime: 5 * 60_000,

@@ -15,6 +15,7 @@ import { RotateCcw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useHomeStorageScope } from '@/components/home/home-context';
 import { homeStorageIdentity } from '@/lib/home/document-scope';
+import type { PanelId, PanelTab } from '@/types/dashboard';
 
 
 // Split-panel sizing lives entirely inside react-resizable-panels — it owns
@@ -45,7 +46,11 @@ const NOOP_STORAGE: LayoutStorage = {
   setItem: () => {},
 };
 
-export function PanelLayout() {
+/** A thin line between two panes, with a wider hit target on the ::after pseudo. */
+export const SPLIT_HANDLE = 'w-[3px] bg-border transition-colors hover:bg-primary/50 after:absolute after:inset-y-0 after:-left-1.5 after:-right-1.5 after:w-auto after:translate-x-0';
+
+/** Home's two panels. `only` names what each is for, where Home has tabs of its own (docs/home-tabs.md). */
+export function PanelLayout({ only }: { only?: Readonly<Record<PanelId, readonly PanelTab[]>> } = {}) {
   const { registerPanelLayoutReset, resetLayout, expandedPanel } = useDashboard();
   const groupRef = useGroupRef();
   // Lazy init so SSR sees the noop shim; client picks up real localStorage
@@ -84,15 +89,11 @@ export function PanelLayout() {
           maxSize={MAX_SIZE}
           className="flex flex-col min-w-0 min-h-0"
         >
-          <ContentPanel panelId="a" besideOf="b" />
+          <ContentPanel panelId="a" besideOf="b" only={only?.a} />
         </ResizablePanel>
 
         <ResizableHandle
-          className={cn(
-            'w-[3px] bg-border hover:bg-primary/50 transition-colors', expandedPanel && 'hidden',
-            // Wider hit target via the ::after pseudo, without making the visible bar wider.
-            'after:absolute after:inset-y-0 after:-left-1.5 after:-right-1.5 after:w-auto after:translate-x-0',
-          )}
+          className={cn(SPLIT_HANDLE, expandedPanel && 'hidden')}
         />
 
         <ResizablePanel
@@ -102,7 +103,7 @@ export function PanelLayout() {
           maxSize={MAX_SIZE}
           className="flex flex-col min-w-0 min-h-0"
         >
-          <ContentPanel panelId="b" besideOf="a" />
+          <ContentPanel panelId="b" besideOf="a" only={only?.b} />
         </ResizablePanel>
       </ResizablePanelGroup>
 

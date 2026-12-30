@@ -4,14 +4,13 @@ import { activityDestination, type ActivityBuckets, type ActivityItem } from './
 import type { ChatTurnStatus, TurnStatusEffort } from './turn-status';
 
 /**
- * The Board you work from (docs/board-trial.md): the same chats as the top
- * bar's lists, in columns by what they want from you rather than by whether
- * you've read them.
+ * Home's Board (docs/home-tabs.md): the same chats as the top bar's lists, in
+ * columns by what they want from you rather than by whether you've read them.
  *
  *   Needs you   a question it's stopped on, or an ask it ended its turn with
  *   Finished    a new reply that asks nothing
  *   Working     a turn running
- *   Quiet       nothing new and nothing asked. Hidden to start
+ *   Quiet       nothing new and nothing asked. Never drawn
  *
  * An ask stays in Needs you whether or not you've looked at it, and leaves
  * when it's answered or settled. Read and unread stay what they are everywhere
@@ -19,10 +18,11 @@ import type { ChatTurnStatus, TurnStatusEffort } from './turn-status';
  */
 export const WORK_COLUMNS = ['needsYou', 'finished', 'working', 'quiet'] as const;
 export type WorkColumnId = (typeof WORK_COLUMNS)[number];
-export const WORK_COLUMN_DEFAULTS: readonly WorkColumnId[] = ['needsYou', 'finished', 'working'];
+/** The columns drawn. A quiet chat wants nothing, and is in the rail. */
+export const BOARD_COLUMNS = ['needsYou', 'finished', 'working'] as const satisfies readonly WorkColumnId[];
+export type BoardColumnId = (typeof BOARD_COLUMNS)[number];
 
-/** Where the top bar's lists open on this board. */
-export const COLUMN_OF_BUCKET: Record<BucketId, WorkColumnId> = {
+const COLUMN_OF_BUCKET: Record<BucketId, WorkColumnId> = {
   needsApproval: 'needsYou', unread: 'finished', working: 'working', waiting: 'quiet',
 };
 
@@ -67,24 +67,22 @@ function workItem(row: ActivityItem, bucket: BucketId): { column: WorkColumnId; 
 export type AskSize = 'blocked' | TurnStatusEffort | 'unsized';
 
 /**
- * Needs you, by how much of you each one takes. What an agent is stopped on
- * comes first, then the quick ones: a few of those set the most agents going
- * again for the least of your time. Newest first within each.
+ * Needs you's order, by how much of you each one takes. What an agent is
+ * stopped on comes first, then the quick ones: a few of those set the most
+ * agents going again for the least of your time. Newest first within each.
  */
-export const ASK_SIZES: readonly { id: AskSize; label: string }[] = [
-  { id: 'blocked', label: 'Stopped until you answer' },
-  { id: 'quick', label: 'Quick for you' },
-  { id: 'minutes', label: 'A few minutes' },
-  { id: 'block', label: 'Needs your time' },
-  { id: 'unsized', label: 'Also waiting on you' },
-];
+const ASK_ORDER: readonly AskSize[] = ['blocked', 'quick', 'minutes', 'block', 'unsized'];
 
 export function askSize(item: Pick<WorkItem, 'pending' | 'turnStatus'>): AskSize {
   return item.pending ? 'blocked' : item.turnStatus?.effort ?? 'unsized';
 }
 
-export function groupAsks(items: readonly WorkItem[]) {
-  return ASK_SIZES.map((size) => ({ ...size, items: items.filter((item) => askSize(item) === size.id) })).filter((group) => group.items.length > 0);
+function byAskSize(items: readonly WorkItem[]): WorkItem[] {
+  const at = (item: WorkItem) => item.turnStatus?.at ?? '';
+  return ASK_ORDER.flatMap((size) => {
+    const asks = items.filter((item) => askSize(item) === size);
+    return size === 'blocked' ? asks : asks.sort((a, b) => at(b).localeCompare(at(a)));
+  });
 }
 
 /** Buckets come newest first, and each column keeps that, apart from Needs you's sizes. */
@@ -96,9 +94,8 @@ export function workColumns(buckets: ActivityBuckets): WorkColumns {
       columns[column].push(item);
     }
   }
-  const at = (item: WorkItem) => item.turnStatus?.at ?? '';
   // Asks come from several lists, so they're put in one order here.
-  columns.needsYou = groupAsks(columns.needsYou).flatMap((group) => (group.id === 'blocked' ? group.items : [...group.items].sort((a, b) => at(b).localeCompare(at(a)))));
+  columns.needsYou = byAskSize(columns.needsYou);
   return columns;
 }
 

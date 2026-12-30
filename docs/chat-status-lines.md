@@ -31,7 +31,7 @@ Only execution chats get the rule. Agents' main chats already show their last me
 
 A chat with several tabs shows the line of the tab its row opens (`rollUpChat` in `src/lib/sessions/chat-rollup.ts`), never the newest tab's over another one's question. Among unread tabs, one that needs you opens before a newer one that only reports.
 
-Recency stays the order in every list. Only Board groups asks by size ([board-trial.md](board-trial.md)), newest first within each. The size of your part and what it unblocks are on the row, so you weigh value yourself: agents can't know what matters most to you, and a score would guess.
+Recency stays the order in every list. Only Home's Board tab puts the quickest asks first ([home-tabs.md](home-tabs.md)), newest first within each size. The size of your part and what it unblocks are on the row, so you weigh value yourself: agents can't know what matters most to you, and a score would guess.
 
 ## How long it lasts
 
@@ -45,8 +45,8 @@ Stored on the chat as `chat_sessions.turn_status` (JSON, null until set, migrati
 
 A reply was the only thing that ended an ask, so one you had dealt with somewhere else (merged the pull request on GitHub, restarted the server) kept saying it needed you. Two more things settle one:
 
-- **The pull requests it asked you to merge are merged**, from Ri or anywhere else. Ri settles it when it merges the pull request itself or finds it merged on the chat's own branch (`settleMergedAsk`), or when Board reads the ones the line names (`sessions.askPullsGet`). Only for a line that asks for a merge and nothing else (`asksOnlyToMerge`), and only when every one it names is merged. "Merge #41, then restart" stays, since a missed ask costs more than one that lingers.
-- **Already done**, on Board. When every pull request the ask names is merged or closed, the card says so and offers this in words. Nothing is sent to the agent, and Undo takes it back.
+- **The pull requests it asked you to merge are merged**, from Ri or anywhere else. Ri settles it when it merges the pull request itself or finds it merged on the chat's own branch (`settleMergedAsk`), or when Home's Board tab reads the ones the line names (`sessions.askPullsGet`). Only for a line that asks for a merge and nothing else (`asksOnlyToMerge`), and only when every one it names is merged. "Merge #41, then restart" stays, since a missed ask costs more than one that lingers.
+- **Done**, on Home's Board tab. When every pull request the ask names is merged or closed, the card says so and shows the button. Nothing is sent to the agent, and Undo takes it back.
 
 Most asks name pull requests by number, often several, and often in other repositories than the chat's own branch. `askedPulls` matches those numbers (`#41`, `site#12`) to the ones the chat made or handed off (`pull_request_chats`), and one it can't place leaves the ask as it is. A board's cards share one request to GitHub (`pullStates`), an answer stands for 20 seconds, and a merge for good. Without GitHub the card shows the ask alone.
 

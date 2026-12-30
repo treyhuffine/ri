@@ -1,8 +1,9 @@
 /**
- * The Board you work from (docs/board-trial.md), in a real browser: the real
- * modal, columns, cards, hooks and toasts over a small synthetic Home. Only
- * the chat itself is a stand-in, a message box that tells the board it
- * answered the way the real one does.
+ * Home's tabs and its Board (docs/home-tabs.md), in a real browser: the real
+ * dashboard state, tabs, columns, cards, hooks and toasts over a small
+ * synthetic Home. Only the chat itself is a stand-in, a message box that tells
+ * the board it answered the way the real one does, and what's in the other
+ * two tabs.
  */
 import type { Plugin } from 'esbuild';
 import type { Page, Route } from 'playwright-core';
@@ -15,9 +16,8 @@ const STUBS = `
   import { useMemo, useState, useSyncExternalStore } from 'react';
   import { useQueryClient } from '@tanstack/react-query';
   import { useAnswerPlace } from '@/contexts/answered-context';
-  import { RAIL_KEY, useRailSessions } from '@/hooks/use-workspaces';
+  import { RAIL_KEY } from '@/hooks/use-workspaces';
   import { sessionsApi } from '@/lib/api/sessions';
-  import { withoutBoard } from '@/lib/client/task-board';
   const changed = () => window.dispatchEvent(new Event('address'));
   for (const name of ['pushState', 'replaceState']) { const real = history[name].bind(history); history[name] = (...args) => { real(...args); changed(); }; }
   window.addEventListener('popstate', changed);
@@ -25,22 +25,9 @@ const STUBS = `
   export const useSearchParams = () => { const search = useSearch(); return useMemo(() => new URLSearchParams(search), [search]); };
   export const usePathname = () => '/';
   export const useRouter = () => ({ push() {}, replace() {} });
-  const go = (id) => { const params = withoutBoard(new URLSearchParams(location.search)); params.delete('session'); if (id) params.set('session', id); history.pushState(null, '', '/?' + params); };
-  const nothing = () => {};
-  export const useDashboard = () => {
-    const session = new URLSearchParams(useSearch()).get('session');
-    const { data } = useRailSessions();
-    const live = useMemo(() => ({ streamingSessionIds: new Set(data?.runningSessionIds), pendingInputSessionIds: new Set(data?.pendingSessionIds), backgroundSessionIds: new Set() }), [data]);
-    return { ...live, activeView: session ? { kind: 'execution', id: session } : { kind: 'home' }, activeSessionId: session, activeExecutionId: null, setActiveExecutionId: nothing, setSessionStreaming: nothing,
-      closeAllSlideouts: nothing, openExecution: go, openAgent: () => go(null), goHome: () => go(null), openTask: nothing, openNote: nothing };
-  };
-  export const useOptionalDashboard = useDashboard;
-  export const useOptionalHomeContext = () => null;
-  export const useHomeStorageScope = () => null;
-  export const useHomeDocumentScope = () => null;
-  export const AgentActivityBoard = () => <p>The board as it was</p>;
-  export const TaskKanban = () => <p>Task columns</p>;
-  export const TeamBoard = () => null;
+  export const SPLIT_HANDLE = '';
+  export const PanelLayout = ({ only }) => <p>{only ? 'Chat and deck' : 'Home as it was'}</p>;
+  export const ContentPanel = ({ mobileTab, only }) => <p>Panel: {mobileTab ?? only.join(' or ')}</p>;
   export function AgentBesideChat({ chatId, onOpenFull }) {
     const place = useAnswerPlace();
     const qc = useQueryClient();
@@ -56,7 +43,7 @@ const STUBS = `
   }
 `;
 const stubs: Plugin = { name: 'stubs', setup(api) {
-  api.onResolve({ filter: /^(next\/navigation|@\/contexts\/dashboard-context|@\/components\/home\/home-context|@\/components\/agents\/agent-beside-chat|@\/components\/board\/agent-activity-board|@\/components\/team\/team-board|\.\/task-kanban)$/ }, () => ({ path: 'stubs', namespace: 'stubs' }));
+  api.onResolve({ filter: /^(next\/navigation|@\/components\/dashboard\/(content-panel|panel-layout)|@\/components\/agents\/agent-beside-chat)$/ }, () => ({ path: 'stubs', namespace: 'stubs' }));
   api.onLoad({ filter: /.*/, namespace: 'stubs' }, () => ({ contents: STUBS, loader: 'tsx', resolveDir: process.cwd() }));
 } };
 
@@ -68,19 +55,33 @@ beforeAll(async () => {
     import { TipProvider } from '@/components/ui/tip';
     import { Toaster } from '@/components/system/toast';
     import { ConfirmProvider } from '@/components/system/confirm-dialog';
-    import { WorkContext } from '@/contexts/work-context';
-    import { useDashboard } from '@/contexts/dashboard-context';
-    import { TaskBoardModal } from '@/components/tasks/task-board-modal';
-    import { openBoard } from '@/lib/client/task-board';
+    import { DashboardProvider, useDashboard } from '@/contexts/dashboard-context';
+    import { useRailContextHydrate } from '@/hooks/use-rail-context-hydrate';
+    import { useViewportTier } from '@/hooks/use-viewport-tier';
+    import { HomeTabScreen } from '@/components/dashboard/home-tabs';
+    import { HomeTabsNav } from '@/components/dashboard/home-tabs-nav';
+    import { MobileTabBar } from '@/components/mobile/mobile-tab-bar';
+    import { PanelLayout } from '@/components/dashboard/panel-layout';
     function Page() {
-      const dashboard = useDashboard();
-      return <WorkContext navigation={dashboard} activity={dashboard}><button onClick={() => openBoard({ view: 'activity' })}>Board</button><p>Page: {dashboard.activeSessionId ?? 'home'}</p><TaskBoardModal /></WorkContext>;
+      useRailContextHydrate();
+      const home = useDashboard();
+      const tier = useViewportTier();
+      const narrow = tier === 'desktop' ? undefined : tier;
+      window.home = home;
+      return <div className="flex h-dvh flex-col">
+        {home.homeTabs && !narrow && <header><HomeTabsNav /></header>}
+        <main className="flex min-h-0 flex-1 flex-col">
+          {home.activeSessionId ? <p>Page: {home.activeSessionId} <button onClick={home.goHome}>Close chat</button></p>
+            : tier && (home.homeTab ? <HomeTabScreen narrow={narrow} /> : <PanelLayout />)}
+        </main>
+        {narrow && <MobileTabBar />}
+      </div>;
     }
     const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
     // What the Home's live events do: read again what changed.
     window.homeChanged = () => client.invalidateQueries();
     createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}>
-      <TipProvider><ConfirmProvider><Page /></ConfirmProvider><Toaster position="bottom-left" /></TipProvider></QueryClientProvider>);
+      <TipProvider><ConfirmProvider><DashboardProvider><Page /></DashboardProvider></ConfirmProvider><Toaster position="bottom-left" /></TipProvider></QueryClientProvider>);
   `, [stubs], { css: true });
 }, BROWSER_SETUP_MS);
 afterAll(async () => { await fixture?.close(); });
@@ -112,7 +113,7 @@ beforeEach(() => {
     row('sync', 'Fix the sync', 1, ask('Open the PR, or test it first?', 1, { unblocks: 'testers can update' })),
     row('page', 'Landing page', 2, ask('Merge PR #12', 2)),
     row('plan', 'Price tiers', 3, ask('Read the plan and pick the prices', 3, { effort: 'block' })),
-    row('seeds', 'Seed order', 4),
+    row('seeds', 'Seed order', 4, { waitingOn: 'Which tomato goes in the second bed?' }),
     row('stock', 'Green stock', 5, { ...unread(5), turnStatus: { line: 'Two weeks of beans left', needsYou: false, effort: null, unblocks: null, at: day(5) } }),
     row('photos', 'Photo cleanup', 6, unread(6)),
     row('tests', 'Slow tests', 7),
@@ -127,15 +128,16 @@ beforeEach(() => {
   failSend = false;
   asked = { page: { pulls: [pull('acme/site', 12)], over: false } };
   cards = {
-    sync: { lastReply: 'Fixed on two commits. All six tests pass.', nextStep: null, decision: { question: 'Open the PR, or test it first?', options: [{ label: 'Open the PR', message: 'Open the PR now.', recommended: true }, { label: 'Test it first', message: 'Test it on a phone first.' }] }, pictures: [] },
-    stock: { lastReply: 'You have 138 kg left.', nextStep: { label: 'Order more', message: 'Order ten more bags.' }, decision: null, pictures: [] },
+    sync: { lastReply: 'Fixed on two commits. All six tests pass.', nextStep: null, decision: { question: 'Open the PR, or test it first?', options: [{ label: 'Open the PR', message: 'Open the PR now.', recommended: true }, { label: 'Test it first', message: 'Test it on a phone first.' }] } },
+    photos: { lastReply: 'Cleaned up two hundred.', nextStep: null, decision: null },
+    stock: { lastReply: 'You have 138 kg left.', nextStep: { label: 'Order more', message: 'Order ten more bags.' }, decision: null },
   };
 });
 
 const pull = (repo: string, number: number, state = 'OPEN') => ({ repo, number, url: `https://example.com/${repo}/pull/${number}`, state, checks: 'SUCCESS' });
 const find = (id: string) => rows.find((r) => r.id === id)!;
 /** A message reached a chat: its ask is answered, it's read, and its agent is on it. */
-function take(id: string) { Object.assign(find(id), { turnStatus: null, lastViewedAt: day(0) }); pending.delete(id); running.add(id); }
+function take(id: string) { Object.assign(find(id), { turnStatus: null, waitingOn: undefined, lastViewedAt: day(0) }); pending.delete(id); running.add(id); }
 
 async function home(route: Route) {
   const url = new URL(route.request().url());
@@ -146,7 +148,7 @@ async function home(route: Route) {
   switch (procedure) {
     case 'sessions.railGet': return reply({ sessions: rows, pendingSessionIds: [...pending], runningSessionIds: [...running], continuingSessionIds: [], backgroundSessionIds: [], backgroundChats: [], mainChats: [], homeChat: null, resultReviewAttention: [] });
     case 'workspaces.list': return reply([{ id: 'shop', name: 'Coffee shop', attachments: [], emoji: '☕', areaId: null }]);
-    case 'sessions.boardCardGet': return reply(cards[id] ?? { lastReply: null, nextStep: null, decision: null, pictures: [] });
+    case 'sessions.boardCardGet': return reply(cards[id] ?? { lastReply: null, nextStep: null, decision: null });
     case 'sessions.askPullsGet': return reply(asked[id] ?? { pulls: [], over: false });
     case 'sessions.runtimeStatusGet': return reply({ canAnswer: true, canApprove: true });
     case 'sessions.pendingInputGet': return reply(pending.has(id) ? [{ kind: 'question', requestId: 'q1', sessionId: id, toolUseId: 't1', originalInput: {}, createdAt: day(4), questions: [{ header: 'Tomatoes', question: 'Which tomato goes in the second bed?', options: [{ label: 'Sungold' }, { label: 'San Marzano' }] }] }] : []);
@@ -161,14 +163,14 @@ async function home(route: Route) {
       return reply({ turnStatus: chat.turnStatus });
     }
     case 'sessions.archivePost': rows = rows.filter((r) => r.id !== id); return reply({ id });
-    case 'areas.list': return reply([]);
+    case 'areas.list': case 'tasks.deadlines': return reply([]);
     case 'userState.list': return reply({});
     case 'sessions.get': return reply({ ...find(id), prNumber: find(id)?.prNumber ?? null });
     default: unknown.push(procedure); return reply(null);
   }
 }
 
-async function open(search = '?board=activity', { width = 1280, height = 1000, storage = {} as Record<string, string> } = {}): Promise<Page> {
+async function open(search = '?home=board', { width = 1280, height = 1000, storage = { 'ri.home.tabs': '1' } as Record<string, string> } = {}): Promise<Page> {
   const context = await fixture.browser.newContext({ viewport: { width, height } });
   await context.addInitScript((saved) => { for (const [key, value] of Object.entries({ 'ri.client.apiTransport': 'http', ...saved })) if (localStorage.getItem(key) === null) localStorage.setItem(key, value); }, storage);
   const page = await context.newPage();
@@ -181,63 +183,137 @@ async function open(search = '?board=activity', { width = 1280, height = 1000, s
 const column = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 const card = (page: Page, title: string) => page.getByRole('article', { name: `Coffee shop: ${title}`, exact: true });
 const titles = (page: Page, name: string) => column(page, name).getByRole('article').evaluateAll((all) => all.map((one) => one.getAttribute('aria-label')!.replace('Coffee shop: ', '')));
+/** Open the answer on a card: the first of the buttons that show when you point at it. */
+async function reply(page: Page, title: string) {
+  await card(page, title).hover();
+  await card(page, title).getByRole('button', { name: /^(Reply|Answer)$/ }).click();
+  return card(page, title).getByRole('textbox', { name: `Reply to ${title}` });
+}
+async function press(page: Page, title: string, name: string) {
+  await card(page, title).hover();
+  await card(page, title).getByRole('button', { name, exact: true }).click();
+}
 /** Answer the question an agent is stopped on, from its card. */
 async function answerSeeds(page: Page) {
+  await reply(page, 'Seed order');
   await card(page, 'Seed order').getByText('Sungold').click();
   await card(page, 'Seed order').getByRole('button', { name: 'Submit' }).click();
   await expect.poll(() => answered.length).toBe(1);
-  await page.evaluate(() => (window as unknown as { homeChanged: () => void }).homeChanged());
+  await changed(page);
   await column(page, 'Working').getByRole('article', { name: 'Coffee shop: Seed order' }).waitFor();
 }
+const changed = (page: Page) => page.evaluate(() => (window as unknown as { homeChanged: () => void }).homeChanged());
+const tab = (page: Page, name: string | RegExp) => page.getByRole('group', { name: 'Home' }).getByRole('button', { name });
 const chat = (page: Page, id: string) => page.getByRole('region', { name: `Chat ${id}`, exact: true });
 const address = (page: Page, name: string) => page.evaluate((key) => new URLSearchParams(location.search).get(key), name);
 const closed = async (page: Page) => { expect(errors).toEqual([]); expect(unknown).toEqual([]); await page.context().close(); };
 
-it('sorts chats by what they need from you, the quick ones first', async () => {
+it('keeps each card to what it asks, how big it is, and one line of why', async () => {
   const page = await open();
-  await card(page, 'Fix the sync').getByText('Fixed on two commits.').waitFor();
+  await card(page, 'Photo cleanup').getByText('Cleaned up two hundred').waitFor();
+  // The quick ones first, after what an agent is stopped on.
   expect(await titles(page, 'Needs you')).toEqual(['Seed order', 'Fix the sync', 'Landing page', 'Price tiers']);
-  expect(await column(page, 'Needs you').getByRole('heading', { level: 3 }).allTextContents()).toEqual(['Stopped until you answer1', 'Quick for you2', 'Needs your time1']);
   expect(await titles(page, 'Finished')).toEqual(['Green stock', 'Photo cleanup']);
   expect(await titles(page, 'Working')).toEqual(['Slow tests']);
-  expect(await column(page, 'Quiet').count()).toBe(0);
-  // Enough on the card to answer from.
-  const sync = await card(page, 'Fix the sync').innerText();
-  for (const words of ['Open the PR, or test it first?', 'Then: testers can update', 'Test it first']) expect(sync).toContain(words);
-  expect(sync.match(/Open the PR, or test it first\?/g)).toHaveLength(1);
-  await card(page, 'Landing page').getByRole('link', { name: '#12 · checks passed' }).waitFor();
-  // A working chat isn't waiting for a reply.
-  expect(await card(page, 'Slow tests').getByRole('textbox').count()).toBe(0);
+  const words = async (title: string) => (await card(page, title).innerText()).split('\n').filter(Boolean).slice(1);
+  expect(await words('Seed order')).toEqual(['Coffee shop', 'Stopped', 'Which tomato goes in the second bed?', 'Seed order']);
+  expect(await words('Fix the sync')).toEqual(['Coffee shop', 'Quick', 'Open the PR, or test it first?', 'Testers can update']);
+  expect(await words('Price tiers')).toEqual(['Coffee shop', 'Long', 'Read the plan and pick the prices']);
+  // A line says it all. Without one, the reply does.
+  expect(await words('Green stock')).toEqual(['Coffee shop', '5h', 'Two weeks of beans left']);
+  expect(await words('Photo cleanup')).toEqual(['Coffee shop', '6h', 'Photo cleanup', 'Cleaned up two hundred.']);
+  expect(await words('Slow tests')).toEqual(['Coffee shop', '7h', 'Slow tests']);
+  // Nothing to press until you point at one, and pointing at it moves nothing.
+  expect(await page.locator('[data-work-board] textarea').count()).toBe(0);
+  const actions = card(page, 'Fix the sync').getByRole('button', { name: 'Reply' }).locator('..');
+  const [opacity, height] = [() => actions.evaluate((box) => getComputedStyle(box).opacity), async () => (await card(page, 'Fix the sync').boundingBox())!.height];
+  const before = await height();
+  expect(await opacity()).toBe('0');
+  await card(page, 'Fix the sync').hover();
+  await expect.poll(opacity).toBe('1');
+  expect(await height()).toBe(before);
+  // A working chat isn't waiting for anything.
+  expect(await card(page, 'Slow tests').getByRole('button').count()).toBe(1);
   await closed(page);
 });
 
-it('says where the pull requests an ask names stand, and when they are all in', async () => {
+it('goes between its three tabs, and Back, reload and closing a chat come back to the one you were on', async () => {
+  const page = await open('');
+  await page.getByText('Chat and deck').waitFor();
+  await tab(page, 'Board, 4 need you').click();
+  await column(page, 'Needs you').waitFor();
+  expect(await address(page, 'home')).toBe('board');
+  await tab(page, 'My work').click();
+  await page.getByText('Panel: tasks').waitFor();
+  await page.getByText('Panel: notes').waitFor();
+  await page.reload();
+  await page.getByText('Panel: tasks').waitFor();
+  await page.goBack();
+  await column(page, 'Needs you').waitFor();
+  await page.goBack();
+  await page.getByText('Chat and deck').waitFor();
+
+  // A chat's own page has the tabs too, none of them pressed, and closing it goes back to Board.
+  await page.goForward();
+  await card(page, 'Landing page').getByRole('button', { name: 'Merge PR #12', exact: true }).click();
+  await page.getByRole('button', { name: 'Full view' }).click();
+  await page.getByText('Page: page').waitFor();
+  expect(await page.getByRole('group', { name: 'Home' }).locator('[aria-pressed="true"]').count()).toBe(0);
+  await page.getByRole('button', { name: 'Close chat' }).click();
+  await column(page, 'Needs you').waitFor();
+  expect(await address(page, 'chat')).toBeNull();
+  // Ri's own ways to something in Home go to its tab, as one step.
+  const length = await page.evaluate(() => history.length);
+  await page.evaluate(() => { const { home } = window as unknown as { home: { showPanelTab: (tab: string) => void } }; home.showPanelTab('stream'); });
+  await page.getByText('Panel: stream').waitFor();
+  await page.evaluate(() => { const { home } = window as unknown as { home: { openExecution: (id: string) => void; goHome: () => void; showPanelTab: (tab: string) => void } }; home.openExecution('page'); });
+  await page.getByText('Page: page').waitFor();
+  await page.evaluate(() => { const { home } = window as unknown as { home: { goHome: () => void; showPanelTab: (tab: string) => void } }; home.goHome(); home.showPanelTab('deck'); });
+  await page.getByText('Chat and deck').waitFor();
+  expect(await page.evaluate(() => history.length)).toBe(length + 3);
+  await closed(page);
+});
+
+it('says when everything an ask named is in, with one button to take it off', async () => {
   Object.assign(find('plan'), ask('Merge app#7 and site#12, then restart the shop', 3));
   asked.plan = { pulls: [pull('acme/app', 7, 'MERGED'), pull('acme/site', 12, 'MERGED')], over: true };
-  cards.plan = { lastReply: null, nextStep: null, decision: { question: 'Merge them?', options: [{ label: 'Merge both', message: 'Merge both.' }, { label: 'Undo the change', message: 'Undo it.' }] }, pictures: [] };
-  cards.page = { lastReply: null, nextStep: { label: 'Merge PR #12', message: 'Merge it.' }, decision: null, pictures: [] };
+  cards.plan = { lastReply: null, nextStep: null, decision: { question: 'Merge them?', options: [{ label: 'Merge both', message: 'Merge both.' }, { label: 'Undo the change', message: 'Undo it.' }] } };
+  cards.page = { lastReply: null, nextStep: { label: 'Merge PR #12', message: 'Merge it.' }, decision: null };
   const page = await open();
-  await card(page, 'Price tiers').getByRole('link', { name: 'app#7 · merged' }).waitFor();
+  await card(page, 'Price tiers').getByText('#7 and #12 merged').waitFor();
   // A button to merge goes once they're in, and stays while they're open.
+  await reply(page, 'Price tiers');
+  expect(await card(page, 'Price tiers').getByRole('link').allInnerTexts()).toEqual(['app#7 · merged', 'site#12 · merged']);
   await card(page, 'Price tiers').getByRole('button', { name: 'Undo the change' }).waitFor();
   expect(await card(page, 'Price tiers').getByRole('button', { name: 'Merge both' }).count()).toBe(0);
+  await reply(page, 'Landing page');
+  await card(page, 'Landing page').getByRole('link', { name: '#12 · checks passed' }).waitFor();
   await card(page, 'Landing page').getByRole('button', { name: 'Merge PR #12', exact: true }).last().waitFor();
-  expect(await card(page, 'Price tiers').getByRole('link').allInnerTexts()).toEqual(['app#7 · merged', 'site#12 · merged']);
-  // The one way to say so, now in words.
-  await card(page, 'Price tiers').getByRole('button', { name: 'Already done' }).click();
+  // Answering another put the first away, with its line back.
+  await card(page, 'Price tiers').getByText('#7 and #12 merged').waitFor();
+  await card(page, 'Price tiers').getByRole('button', { name: 'Done', exact: true }).last().click();
   await expect.poll(() => titles(page, 'Needs you')).toEqual(['Seed order', 'Fix the sync', 'Landing page']);
   expect(sent).toEqual([]);
   await closed(page);
 });
 
-it('answers on the card, without opening the chat', async () => {
+it('answers on one card at a time, without opening the chat', async () => {
   const page = await open();
-  const box = card(page, 'Landing page').getByRole('textbox', { name: 'Reply to Landing page' });
+  let box = await reply(page, 'Landing page');
+  await expect.poll(() => box.evaluate((field) => field === document.activeElement)).toBe(true);
+  // Opening another puts the first away, and its words are there when you come back.
+  await box.fill('Looks good.');
+  await reply(page, 'Fix the sync');
+  expect(await page.locator('[data-work-board] textarea').count()).toBe(1);
+  box = await reply(page, 'Landing page');
+  expect(await box.inputValue()).toBe('Looks good.');
   await box.fill('Looks good. Merge it.');
   await box.press('Enter');
   await column(page, 'Working').getByRole('article', { name: 'Coffee shop: Landing page' }).waitFor();
+  await reply(page, 'Fix the sync');
   await card(page, 'Fix the sync').getByRole('button', { name: 'Open the PR', exact: true }).click();
   await column(page, 'Working').getByRole('article', { name: 'Coffee shop: Fix the sync' }).waitFor();
+  await reply(page, 'Green stock');
   await card(page, 'Green stock').getByRole('button', { name: 'Order more' }).click();
   await column(page, 'Working').getByRole('article', { name: 'Coffee shop: Green stock' }).waitFor();
   expect(sent).toEqual([
@@ -248,20 +324,20 @@ it('answers on the card, without opening the chat', async () => {
   // A question it's stopped on, too.
   await answerSeeds(page);
   expect(answered).toEqual([{ allow: true, answers: { 'Which tomato goes in the second bed?': 'Sungold' } }]);
-  expect(await address(page, 'boardChat')).toBeNull();
+  expect(await address(page, 'chat')).toBeNull();
   await closed(page);
 });
 
 it('keeps your words when a reply fails, or the page reloads', async () => {
   const page = await open();
   failSend = true;
-  const box = card(page, 'Landing page').getByRole('textbox');
+  let box = await reply(page, 'Landing page');
   await box.fill('Merge it, and thank you');
   await box.press('Enter');
   await page.getByText("Couldn't send your reply").waitFor();
   expect(await box.inputValue()).toBe('Merge it, and thank you');
   await page.reload();
-  await box.waitFor();
+  box = await reply(page, 'Landing page');
   expect(await box.inputValue()).toBe('Merge it, and thank you');
   failSend = false;
   await box.press('Enter');
@@ -275,7 +351,7 @@ it('opens a chat over the board, brings up the next once you answer, and ends at
   await card(page, 'Fix the sync').getByRole('button', { name: 'Open the PR, or test it first?' }).click();
   await chat(page, 'sync').waitFor();
   await page.getByText('Needs you · 2 of 4').waitFor();
-  expect(await address(page, 'boardChat')).toBe('sync');
+  expect(await address(page, 'chat')).toBe('sync');
   // The question it skipped is answered on its card meanwhile, so it isn't brought up.
   await answerSeeds(page);
   await chat(page, 'sync').getByRole('textbox').fill('Open it');
@@ -296,26 +372,24 @@ it('opens a chat over the board, brings up the next once you answer, and ends at
   await chat(page, 'plan').getByRole('textbox').fill('Use the middle one');
   await chat(page, 'plan').getByRole('textbox').press('Enter');
   await page.getByText('That was the last one in Needs you').waitFor();
-  expect(await address(page, 'boardChat')).toBeNull();
-  expect(await address(page, 'board')).toBe('activity');
+  expect(await address(page, 'chat')).toBeNull();
+  expect(await address(page, 'home')).toBe('board');
   await column(page, 'Needs you').getByText('Nothing is waiting on you').waitFor();
   await closed(page);
 });
 
 it('takes an ask off without a reply, and puts it back', async () => {
   const page = await open();
-  await card(page, 'Landing page').getByRole('button', { name: 'Already done' }).click();
+  await press(page, 'Landing page', 'Done');
   await page.getByText('Taken off Needs you').waitFor();
   expect(await titles(page, 'Needs you')).not.toContain('Landing page');
-  // The toast sits over the board. Clicking it doesn't put the board away.
   await page.getByRole('button', { name: 'Undo' }).click();
   await column(page, 'Needs you').getByRole('article', { name: 'Coffee shop: Landing page' }).waitFor();
-  expect(await address(page, 'board')).toBe('activity');
   expect(sent).toEqual([]);
 
   // From the open chat it goes on to the next.
   await card(page, 'Fix the sync').getByRole('button', { name: 'Open the PR, or test it first?' }).click();
-  await page.locator('[data-board-chat]').getByRole('button', { name: 'Already done' }).click();
+  await page.locator('[data-board-chat]').getByRole('button', { name: 'Done' }).click();
   await chat(page, 'page').waitFor();
   await closed(page);
 });
@@ -325,7 +399,7 @@ it("keeps a finished chat's card in place while you read it, and takes it off af
   await card(page, 'Green stock').getByRole('button', { name: 'Two weeks of beans left' }).click();
   await chat(page, 'stock').waitFor();
   find('stock').lastViewedAt = day(0);
-  await page.evaluate(() => (window as unknown as { homeChanged: () => void }).homeChanged());
+  await changed(page);
   await page.getByText('Finished · 1 of 2').waitFor();
   expect(await titles(page, 'Finished')).toEqual(['Green stock', 'Photo cleanup']);
   await page.getByRole('button', { name: 'Next chat' }).click();
@@ -336,20 +410,24 @@ it("keeps a finished chat's card in place while you read it, and takes it off af
   await closed(page);
 });
 
-it('steps back with Esc one level at a time, and never over what you typed', async () => {
+it('puts away what is open with Esc, back to its card, and never over what you typed', async () => {
   const page = await open();
   await card(page, 'Landing page').getByRole('button', { name: 'Merge PR #12', exact: true }).click();
   const box = chat(page, 'page').getByRole('textbox');
   await box.fill('Half a thought');
   await box.press('Escape');
-  expect(await address(page, 'boardChat')).toBe('page');
+  expect(await address(page, 'chat')).toBe('page');
   await box.fill('');
   await box.press('Escape');
   await chat(page, 'page').waitFor({ state: 'detached' });
-  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('article')?.getAttribute('aria-label'))).toBe('Coffee shop: Landing page');
-  await page.keyboard.press('Escape');
-  await page.getByRole('dialog').waitFor({ state: 'detached' });
-  expect(await address(page, 'board')).toBeNull();
+  const focused = () => page.evaluate(() => document.activeElement?.closest('article')?.getAttribute('aria-label'));
+  await expect.poll(focused).toBe('Coffee shop: Landing page');
+
+  const answer = await reply(page, 'Fix the sync');
+  await answer.press('Escape');
+  await answer.waitFor({ state: 'detached' });
+  await expect.poll(focused).toBe('Coffee shop: Fix the sync');
+  expect(await address(page, 'home')).toBe('board');
   await closed(page);
 });
 
@@ -361,47 +439,73 @@ it('comes back with Back after the full view, and picks up at the same chat afte
   await page.getByText('Needs you · 3 of 4').waitFor();
   await page.getByRole('button', { name: 'Full view' }).click();
   await page.getByText('Page: page').waitFor();
-  await page.getByRole('dialog').waitFor({ state: 'detached' });
-  expect(await address(page, 'board')).toBeNull();
+  expect(await address(page, 'home')).toBeNull();
   await page.goBack();
   await chat(page, 'page').waitFor();
   await page.getByText('Needs you · 3 of 4').waitFor();
   await closed(page);
 });
 
-it('stays up when you archive the chat the page underneath is on', async () => {
-  const page = await open('?session=photos&board=activity');
-  await card(page, 'Photo cleanup').getByRole('button', { name: 'Archive' }).click();
-  await page.getByText('Page: home').waitFor({ state: 'attached' });
-  await expect.poll(() => titles(page, 'Finished')).toEqual(['Green stock']);
-  expect(await address(page, 'board')).toBe('activity');
+it('keeps chats gone quiet for a week behind one line, a column at a time', async () => {
+  const week = 24 * 9;
+  rows.push(row('ages', 'Old ask', week, ask('Pick a name', week)), row('gone', 'Old reply', week, unread(week)));
+  const page = await open();
+  await card(page, 'Landing page').waitFor();
+  expect(await titles(page, 'Needs you')).not.toContain('Old ask');
+  await column(page, 'Needs you').getByRole('button', { name: 'Show 1 older' }).click();
+  await card(page, 'Old ask').waitFor();
+  expect(await titles(page, 'Finished')).not.toContain('Old reply');
+  await column(page, 'Needs you').getByRole('button', { name: 'Hide older' }).click();
+  await card(page, 'Old ask').waitFor({ state: 'detached' });
   await closed(page);
 });
 
-it('is the board as it was when the trial is off', async () => {
-  const page = await open('?board=activity', { storage: { 'ri.board.work': '0' } });
-  await page.getByText('The board as it was').waitFor();
+it('is Home as it was until the trial is turned on', async () => {
+  const page = await open('?home=board', { storage: {} });
+  await page.getByText('Home as it was').waitFor();
+  expect(await page.getByRole('group', { name: 'Home' }).count()).toBe(0);
   expect(await column(page, 'Needs you').count()).toBe(0);
   await page.context().close();
+});
+
+it('has the same three tabs on a phone, a column at a time, with a chat over all of it', async () => {
+  const page = await open('', { width: 390, height: 844 });
+  await page.getByText('Panel: chat').waitFor();
+  await page.getByRole('group', { name: 'Today' }).getByRole('button', { name: 'Deck' }).click();
+  await page.getByText('Panel: deck').waitFor();
+  const bar = page.getByRole('navigation', { name: 'Home' });
+  expect(await bar.getByRole('button').allInnerTexts()).toEqual(['Today', '4\nBoard', '', 'My work', 'More']);
+  await bar.getByRole('button', { name: 'My work' }).click();
+  await page.getByText('Panel: tasks').waitFor();
+  await bar.getByRole('button', { name: 'Board, 4 waiting on you' }).click();
+  await card(page, 'Landing page').waitFor();
+  expect(await column(page, 'Finished').count()).toBe(0);
+  await page.getByRole('group', { name: 'Board' }).getByRole('button', { name: 'Finished' }).click();
+  await card(page, 'Green stock').getByRole('button', { name: 'Two weeks of beans left' }).click();
+  await chat(page, 'stock').waitFor();
+  await page.waitForTimeout(250);
+  const [panel, board] = await Promise.all([page.locator('[data-board-chat]'), page.locator('[data-work-board]')].map((box) => box.boundingBox()));
+  expect(panel).toEqual(board);
+  // Tapping the tab you're on puts the chat away.
+  await bar.getByRole('button', { name: 'Board, 4 waiting on you' }).click();
+  await chat(page, 'stock').waitFor({ state: 'detached' });
+  await closed(page);
 });
 
 it.each([['a phone', 390, 844], ['a desktop', 1280, 900]])('fits long names on %s without scrolling sideways', async (_name, width, height) => {
   find('sync').label = LONG;
   find('sync').workspaceName = LONG;
   find('sync').turnStatus = { ...find('sync').turnStatus!, line: LONG, unblocks: LONG };
-  cards.sync = { lastReply: LONG, nextStep: null, decision: { question: LONG, options: [{ label: LONG.slice(0, 60), message: 'Yes' }, { label: LONG.slice(1, 60), message: 'No' }] }, pictures: [] };
-  const page = await open('?board=activity', { width, height });
-  await page.getByRole('article', { name: LONG }).first().waitFor();
-  await page.waitForTimeout(300);
-  const wide = await page.evaluate(() => [...document.querySelectorAll('[data-board-card], [data-column] > div')].filter((box) => box.scrollWidth > box.clientWidth + 1).map((box) => `${box.tagName} ${box.scrollWidth}/${box.clientWidth}`));
-  expect(wide).toEqual([]);
-  if (width < 768) {
-    // One chat at a time on a phone: it covers the board.
-    await page.getByRole('button', { name: LONG }).first().click();
-    const [panel, board] = await Promise.all([page.locator('[data-board-chat]'), page.getByRole('dialog')].map((box) => box.boundingBox()));
-    await page.waitForTimeout(250);
-    expect(Math.round(panel!.width)).toBe(Math.round(board!.width));
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  }
+  cards.sync = { lastReply: LONG, nextStep: null, decision: { question: LONG, options: [{ label: LONG.slice(0, 60), message: 'Yes' }, { label: LONG.slice(1, 60), message: 'No' }] } };
+  const page = await open('?home=board', { width, height });
+  const long = page.getByRole('article', { name: LONG }).first();
+  await long.waitFor();
+  const wide = () => page.evaluate(() => [...document.querySelectorAll('[data-board-card], [data-column] > div')].filter((box) => box.scrollWidth > box.clientWidth + 1).map((box) => `${box.tagName} ${box.scrollWidth}/${box.clientWidth}`));
+  expect(await wide()).toEqual([]);
+  await long.hover();
+  await long.getByRole('button', { name: 'Reply' }).click();
+  await long.getByRole('textbox').waitFor();
+  expect(await wide()).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await closed(page);
 });

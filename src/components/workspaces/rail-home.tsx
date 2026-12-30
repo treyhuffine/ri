@@ -30,12 +30,13 @@ import { Users } from 'lucide-react';
  * there are the conversation, so this is how a message it sent first shows up.
  */
 export function RailHome({ collapsed, action }: { collapsed: boolean; action?: ReactNode }) {
-  const { activeView, goHome } = useDashboard();
+  const { activeView, goHome, homeTab, homeTabs, openHomeTab } = useDashboard();
   const name = useCoordinatorName();
   const team = useOptionalTeam();
   const nav = useTeamNav();
-  const home = team ? () => nav.show('chat') : goHome;
-  const isHome = activeView.kind === 'home';
+  // With Home's three tabs, this is the one its chat is on (docs/home-tabs.md).
+  const home = team ? () => nav.show('chat') : homeTabs ? () => openHomeTab('today') : goHome;
+  const isHome = homeTabs ? homeTab === 'today' : activeView.kind === 'home';
   const { data: rail } = useRailSessions();
   const homeChat = team ? null : rail?.homeChat;
   const unread = !isHome && !!homeChat && isSessionUnread(homeChat);

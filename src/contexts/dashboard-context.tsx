@@ -5,10 +5,10 @@ import { useRailCollapse } from '@/hooks/use-rail-collapse';
 import { createContext, useContext, useState, useCallback, useMemo, useRef, type ReactNode, useEffect } from 'react';
 import { useSearchParams, usePathname } from 'next/navigation';
 import { useQuickCaptureOpen, setQuickCaptureOpen, toggleQuickCapture } from '@/lib/client/quick-capture';
-import type { Theme, ThemePreference, WorkMode, ActiveView, AnyPanelTab, PanelId, MobileTab, Task, StreamEvent } from '@/types/dashboard';
+import type { Theme, ThemePreference, WorkMode, ActiveView, AnyPanelTab, HomeTab, PanelId, MobileTab, Task, StreamEvent } from '@/types/dashboard';
 import { hot } from '@/lib/_debug/hot-path';
 import { DEFAULT_HOME_PANELS, panelForTab } from '@/lib/client/home-panels';
-import { withoutBoard } from '@/lib/client/task-board';
+import { homeTabFor, isWorkList, useHomeTabs, type WorkList } from '@/lib/client/home-tabs';
 import {
   HOME_VIEW,
   activeSessionIdOf,
@@ -16,6 +16,8 @@ import {
   skillView,
   applyViewToSearchParams,
   executionView,
+  homeTabOf,
+  homeView,
   sameView,
   viewFromSearchParams,
   viewKey,
@@ -58,6 +60,12 @@ interface DashboardState {
   /** This browser's choice: Automatic, Light or Dark. */
   themePreference: ThemePreference;
   activeView: ActiveView;
+  /** Home is the three-tab trial (docs/home-tabs.md). Never in a team. */
+  homeTabs: boolean;
+  /** The Home tab on screen. Null outside Home, and with the trial off. */
+  homeTab: HomeTab | null;
+  /** What My work shows of its lists: the only one on a phone or tablet, the one beside Tasks where there's room. */
+  workList: WorkList;
   /** The execution chat on screen (`activeView.id` in the execution view), else null. */
   activeSessionId: string | null;
   // Execution that the active view's chat belongs to. The workspace tree
@@ -136,6 +144,11 @@ interface DashboardActions {
   openSkill: (ref: string, opts?: { replace?: boolean }) => void;
   /** Back to Home (the deck and chat panels). */
   goHome: () => void;
+  /** Go to one of Home's tabs (the three-tab trial). */
+  openHomeTab: (tab: HomeTab) => void;
+  /** Show a chat over Home's Board, or put it away. */
+  showBoardChat: (chatId: string | null) => void;
+  setWorkList: (list: WorkList) => void;
   setActiveExecutionId: (id: string | null) => void;
   setPanelTab: (panel: PanelId, tab: AnyPanelTab) => void;
   setExpandedPanel: (panel: PanelId | null) => void;
@@ -229,6 +242,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const storageKey = (key: string) => homeStorageIdentity(key, storageScope);
   const lastExecutionKey = storageKey('ri.execution.lastId');
   const executionRailKey = storageKey('ri.rail.execution.open');
+  const { on: homeTabsOn } = useHomeTabs();
+  const homeTabs = homeTabsOn && !team;
   const theme = useDocumentTheme();
   const { preference: themePreference, setPreference: setThemePreference } = useThemePreference();
   // ─── Active view (URL-canonical, local-mirror for snappy swaps) ──
@@ -262,6 +277,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     setActiveViewLocal((prev) => (sameView(prev, next) ? prev : next));
   }, [urlViewKey, team]);
   const activeSessionId = activeSessionIdOf(activeView);
+  const homeTab = homeTabs ? homeTabOf(activeView) : null;
+  const [workList, setWorkList] = useState<WorkList>('tasks');
   const [activeExecutionId, setActiveExecutionId] = useState<string | null>(null);
   const [panelATab, setPanelATab] = useState<AnyPanelTab>(() => team ? teamHomePanels(searchParams).a : DEFAULT_PANEL_A_TAB);
   const [panelBTab, setPanelBTab] = useState<AnyPanelTab>(() => team ? teamHomePanels(searchParams).b : DEFAULT_PANEL_B_TAB);
@@ -292,10 +309,18 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [mobileTab, setMobileTab] = useState<MobileTab>(() => mobileTabForView(urlView) ?? (team ? (searchParams.get('view') === 'notes' ? 'notes' : searchParams.get('view') === 'chat' ? 'chat' : 'tasks') : 'chat'));
   const activeViewKey = viewKey(activeView);
   const [tabFollowsView, setTabFollowsView] = useState(activeViewKey);
+  // With Home's tabs, a phone goes back to the tab a chat was opened from.
+  const [phoneReturnsTo, setPhoneReturnsTo] = useState<MobileTab | null>(() => (mobileTabForView(urlView) ? 'chat' : null));
   if (tabFollowsView !== activeViewKey) {
     setTabFollowsView(activeViewKey);
     const tab = mobileTabForView(activeView);
-    if (tab) setMobileTab(tab);
+    if (tab) {
+      if (mobileTab !== 'agents') setPhoneReturnsTo(mobileTab);
+      setMobileTab(tab);
+    } else if (homeTabs && mobileTab === 'agents' && phoneReturnsTo) {
+      setMobileTab(phoneReturnsTo);
+      setPhoneReturnsTo(null);
+    }
   }
   const teamDestination = team && activeView.kind === 'home' ? searchParams.get('view') ?? 'board' : null;
   useEffect(() => {
@@ -512,6 +537,62 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     setIsFocusMode(prev => !prev);
   }, []);
 
+  // Navigate: swap the surface this frame (urgent local update), then write
+  // the URL. `window.history.pushState` integrates with Next's router and
+  // creates a real history entry, so Back/Forward move between executions;
+  // the urgent mirror update keeps the swap snappy instead of waiting on the
+  // router transition. Other query params are preserved so future surfaces
+  // (?task=, ?note=) can compose. Switching tabs within one agent replaces
+  // the history entry rather than pushing one, so Back leaves the agent
+  // instead of stepping through every tab visited. So does going from chat to
+  // chat over Home's Board.
+  // `activeExecutionId` is intentionally NOT touched here — ExecutionView
+  // owns it (set from the loaded session, cleared on unmount), which keeps
+  // click-nav and Back/Forward symmetric (the latter never calls this).
+  const setActiveView = useCallback((view: ActiveView, opts: { replace?: boolean } = {}) => {
+    setActiveViewLocal(view);
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const current = team ? teamDashboardView(params) : viewFromSearchParams(params, window.location.pathname);
+    if (team) { params.delete('view'); params.delete('agentTab'); params.delete('panel'); params.delete('settings'); }
+    const tabOnly = (current.kind === 'agent' && view.kind === 'agent' && current.id === view.id)
+      || (current.kind === 'home' && view.kind === 'home' && !!view.tab && current.tab === view.tab);
+    const qs = applyViewToSearchParams(params, view, current).toString();
+    const space = currentSpaceId();
+    const targetPath = space ? spacePath(space) : view.kind === 'apps' ? `/apps${view.route ? '/' + view.route : ''}` : '/';
+    const url = qs ? `${targetPath}?${qs}` : targetPath;
+    if (tabOnly || opts.replace) window.history.replaceState(null, '', url);
+    else window.history.pushState(null, '', url);
+  }, [team]);
+
+  // ─── Home's tabs (docs/home-tabs.md) ─────────────────────
+  // Closing a chat goes back to the tab you were last on.
+  const lastHomeTab = useRef<HomeTab>('today');
+  useEffect(() => { if (homeTab) lastHomeTab.current = homeTab; }, [homeTab]);
+  // Set until the click that went Home is over: what it shows there takes that history entry, not one more.
+  const arriving = useRef(false);
+  const goHome = useCallback(() => {
+    if (!homeTabs) { setActiveView(HOME_VIEW); return; }
+    setActiveView(homeView(lastHomeTab.current));
+    arriving.current = true;
+    queueMicrotask(() => { arriving.current = false; });
+  }, [homeTabs, setActiveView]);
+  const showHomeTab = useCallback((tab: HomeTab) => {
+    if (homeTabOf(viewFromSearchParams(new URLSearchParams(window.location.search), window.location.pathname)) === tab) return;
+    setActiveView(homeView(tab), { replace: arriving.current });
+  }, [setActiveView]);
+  const openHomeTab = useCallback((tab: HomeTab) => {
+    setPhoneReturnsTo(null);
+    setMobileTab((shown) => (tab === 'today' && shown === 'deck' ? shown : 'chat'));
+    setActiveView(homeView(tab));
+  }, [setActiveView]);
+  const showBoardChat = useCallback((chatId: string | null) => setActiveView(homeView('board', chatId)), [setActiveView]);
+  // The phone's Chat and Deck are both in Today.
+  const pickMobileTab = useCallback((tab: MobileTab) => {
+    setMobileTab(tab);
+    if (homeTabs && (tab === 'chat' || tab === 'deck')) showHomeTab('today');
+  }, [homeTabs, showHomeTab]);
+
   // Picking a tab in a panel brings that tab forward, over a file it showed.
   const setPanelTab = useCallback((panel: PanelId, tab: AnyPanelTab) => {
     if (panel === 'a') setPanelATab(tab);
@@ -523,6 +604,10 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   // tab already showing under a file comes forward.
   const showPanelTab = useCallback((tab: AnyPanelTab) => {
     setExpandedPanel(null);
+    if (homeTabs) {
+      showHomeTab(homeTabFor(tab));
+      if (isWorkList(tab)) { setWorkList(tab); return; }
+    }
     const panel = panelForTab({ a: panelATab, b: panelBTab }, tab) ?? (panelATab === tab ? 'a' : 'b');
     if (panel === 'a') setPanelATab(tab);
     else setPanelBTab(tab);
@@ -530,12 +615,12 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     if (team && (tab === 'chat' || tab === 'tasks' || tab === 'notes')) {
       setActiveViewLocal(HOME_VIEW);
       setMobileTab(tab);
-      const params = withoutBoard(applyViewToSearchParams(new URLSearchParams(window.location.search), HOME_VIEW));
+      const params = applyViewToSearchParams(new URLSearchParams(window.location.search), HOME_VIEW);
       params.delete('agentTab');
       params.set('view', tab === 'tasks' ? 'board' : tab);
       window.history.pushState(null, '', `${window.location.pathname}?${params}`);
     }
-  }, [panelATab, panelBTab, setFileInFront, team]);
+  }, [panelATab, panelBTab, setFileInFront, team, homeTabs, showHomeTab]);
 
   const resetLayout = useCallback(() => {
     setPanelATab(team ? 'tasks' : DEFAULT_PANEL_A_TAB);
@@ -547,6 +632,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   }, [team]);
 
   const triggerVoiceChat = useCallback(() => {
+    if (homeTab) showHomeTab('today');
     const aHasChat = panelATab === 'chat';
     const bHasChat = panelBTab === 'chat';
 
@@ -565,7 +651,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     }
 
     setVoiceChatPanelTarget(target);
-  }, [panelATab, panelBTab, focusedPanel, setFileInFront]);
+  }, [panelATab, panelBTab, focusedPanel, setFileInFront, homeTab, showHomeTab]);
 
   const clearVoiceChatTrigger = useCallback(() => {
     setVoiceChatPanelTarget(null);
@@ -583,32 +669,6 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     setActiveDeckId(null);
   }, []);
 
-  // Navigate: swap the surface this frame (urgent local update), then write
-  // the URL. `window.history.pushState` integrates with Next's router and
-  // creates a real history entry, so Back/Forward move between executions;
-  // the urgent mirror update keeps the swap snappy instead of waiting on the
-  // router transition. Other query params are preserved so future surfaces
-  // (?task=, ?note=) can compose. Switching tabs within one agent replaces
-  // the history entry rather than pushing one, so Back leaves the agent
-  // instead of stepping through every tab visited. The Board stays with the
-  // address it was open at (`withoutBoard`).
-  // `activeExecutionId` is intentionally NOT touched here — ExecutionView
-  // owns it (set from the loaded session, cleared on unmount), which keeps
-  // click-nav and Back/Forward symmetric (the latter never calls this).
-  const setActiveView = useCallback((view: ActiveView, opts: { replace?: boolean } = {}) => {
-    setActiveViewLocal(view);
-    if (typeof window === 'undefined') return;
-    const params = withoutBoard(new URLSearchParams(window.location.search));
-    const current = team ? teamDashboardView(params) : viewFromSearchParams(params, window.location.pathname);
-    if (team) { params.delete('view'); params.delete('agentTab'); params.delete('panel'); params.delete('settings'); }
-    const tabOnly = current.kind === 'agent' && view.kind === 'agent' && current.id === view.id;
-    const qs = applyViewToSearchParams(params, view, current).toString();
-    const space = currentSpaceId();
-    const targetPath = space ? spacePath(space) : view.kind === 'apps' ? `/apps${view.route ? '/' + view.route : ''}` : '/';
-    const url = qs ? `${targetPath}?${qs}` : targetPath;
-    if (tabOnly || opts.replace) window.history.replaceState(null, '', url);
-    else window.history.pushState(null, '', url);
-  }, [team]);
   // A chat opened from a note or task, or from a toast over one, takes its place on screen.
   const openExecution = useCallback((sessionId: string) => {
     closeAllSlideouts();
@@ -622,7 +682,6 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     (ref: string, opts?: { replace?: boolean }) => setActiveView(skillView(ref), opts),
     [setActiveView],
   );
-  const goHome = useCallback(() => setActiveView(HOME_VIEW), [setActiveView]);
   const workNavigation = useMemo(() => ({
     openExecution,
     openLinkedChat: (id: string, eventId?: string) => {
@@ -636,10 +695,10 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       else {
         goHome();
         showPanelTab('chat');
-        setMobileTab('chat');
+        pickMobileTab('chat');
       }
     },
-  }), [openExecution, closeAllSlideouts, setActiveView, openAgent, openTask, openNote, goHome, showPanelTab]);
+  }), [openExecution, closeAllSlideouts, setActiveView, openAgent, openTask, openNote, goHome, showPanelTab, pickMobileTab]);
   const workActivity = useMemo(() => ({ activeSessionId, activeExecutionId, streamingSessionIds, backgroundSessionIds, pendingInputSessionIds, setActiveExecutionId, setSessionStreaming }), [activeSessionId, activeExecutionId, streamingSessionIds, backgroundSessionIds, pendingInputSessionIds, setActiveExecutionId, setSessionStreaming]);
 
   return (
@@ -647,6 +706,9 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       theme,
       themePreference,
       activeView,
+      homeTabs,
+      homeTab,
+      workList,
       activeSessionId,
       activeExecutionId,
       panelATab,
@@ -667,6 +729,9 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       openAgent,
       openSkill,
       goHome,
+      openHomeTab,
+      showBoardChat,
+      setWorkList,
       setActiveExecutionId,
       setPanelTab,
       showPanelTab,
@@ -703,7 +768,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       openDeck,
       clearActiveDeckId,
       mobileTab,
-      setMobileTab,
+      setMobileTab: pickMobileTab,
       mobileCreateOpen,
       setMobileCreateOpen,
       quickCaptureOpen,

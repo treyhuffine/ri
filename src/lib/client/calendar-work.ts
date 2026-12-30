@@ -20,16 +20,17 @@ export function parseCalendarWork(raw: unknown): boolean {
   return raw !== '0';
 }
 
-/** A switch that's on to start and remembered per browser, under `key`. */
-export function workSwitch(key: string) {
+/** A switch remembered per browser, under `key`. On to start unless `initially` says otherwise. */
+export function workSwitch(key: string, initially = true) {
   const changeEvent = `ri:${key}-changed`;
 
   function read(): boolean {
-    if (typeof window === 'undefined') return true;
+    if (typeof window === 'undefined') return initially;
     try {
-      return parseCalendarWork(window.localStorage.getItem(key));
+      const raw = window.localStorage.getItem(key);
+      return raw === null ? initially : parseCalendarWork(raw);
     } catch {
-      return true;
+      return initially;
     }
   }
 
@@ -55,7 +56,7 @@ export function workSwitch(key: string) {
   }
 
   function use(): { on: boolean; setOn: (on: boolean) => void } {
-    return { on: useSyncExternalStore(subscribe, read, () => true), setOn: set };
+    return { on: useSyncExternalStore(subscribe, read, () => initially), setOn: set };
   }
 
   return { set, use };

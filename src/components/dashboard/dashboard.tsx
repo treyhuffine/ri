@@ -7,6 +7,7 @@ import { HOTKEYS, matchesHotkey } from '@/constants/commands';
 import { TopHud } from './top-hud';
 import { PowerRail } from './power-rail';
 import { PanelLayout } from './panel-layout';
+import { HomeTabScreen } from './home-tabs';
 import { ExecutionView } from '@/components/executions/execution-view';
 import { DashboardAgentView } from '@/components/agents/dashboard-agent-view';
 import { AppsShell } from '@/components/apps/apps-shell';
@@ -51,8 +52,8 @@ import { MobileAgentsView } from '@/components/mobile/mobile-agents-view';
 import { TeamSearch } from '@/components/team/team-search';
 import { ScratchpadColumn, ScratchpadSheet, ScratchpadShortcut } from '@/components/scratchpad/scratchpad-host';
 import { DeckContainer } from '@/components/deck/deck-container';
-import { toggleBoard } from '@/lib/client/task-board';
-import { toggleCalendarModal } from '@/lib/client/calendar-modal';
+import { closeTaskBoard, toggleBoard } from '@/lib/client/task-board';
+import { closeCalendarModal, toggleCalendarModal } from '@/lib/client/calendar-modal';
 import { installShortcutHints, placeKeyBlocked } from '@/lib/client/place-keys';
 import { ShortcutBadges } from '@/components/shared/shortcut-badges';
 import { openLauncher } from '@/components/workspaces/launcher/launcher-store';
@@ -65,7 +66,7 @@ export function DashboardShell() {
   const {
     theme,
     activeView, showPanelTab, setMobileTab, setPanelTab,
-    goHome,
+    goHome, homeTabs, homeTab, openHomeTab,
     openExecution,
     openNoteId, openTaskId, openAreaId, areasListOpen,
     popSlideout, closeAllSlideouts, slideoutStack,
@@ -92,8 +93,10 @@ export function DashboardShell() {
   useHarnessCatalogRefresh();
   // Keep a ref so the keyboard handler can read the current rail context
   // without re-binding on every navigation.
-  const railViewRef = useRef(activeView.kind);
-  useEffect(() => { railViewRef.current = activeView.kind; }, [activeView.kind]);
+  // Home's tabs are full screens, so the rail starts folded there as it does in a chat.
+  const railView = homeTab ? 'execution' : activeView.kind;
+  const railViewRef = useRef(railView);
+  useEffect(() => { railViewRef.current = railView; }, [railView]);
 
   // Latest validated execution id — drives ⌘E "reopen" from the
   // dashboard. Kept in a ref so the global keydown handler can read
@@ -109,11 +112,13 @@ export function DashboardShell() {
   // the global preference on Home and agent views.
   useEffect(() => installShortcutHints(), []);
   useEffect(() => {
+    // Over a window, a note or the calendar, Board's tab is still behind it.
+    const goToBoard = () => { closeTaskBoard(); closeCalendarModal(); closeAllSlideouts(); openHomeTab('board'); };
     const handleKeyDown = (e: KeyboardEvent) => {
       const place = matchesHotkey(e, HOTKEYS.newChat) ? () => openLauncher({ workspaceId: null })
         : matchesHotkey(e, HOTKEYS.searchChats) ? openChatSearch
         : team ? null
-        : matchesHotkey(e, HOTKEYS.agentBoard) ? () => toggleBoard('activity')
+        : matchesHotkey(e, HOTKEYS.agentBoard) ? () => { if (homeTabs) goToBoard(); else toggleBoard('activity'); }
         : matchesHotkey(e, HOTKEYS.taskBoard) ? () => toggleBoard('tasks')
         : matchesHotkey(e, HOTKEYS.calendar) ? toggleCalendarModal
         : null;
@@ -160,7 +165,7 @@ export function DashboardShell() {
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [triggerVoiceChat, toggleQuickCapture, toggleRailCollapsed, toggleExecutionRailOpen, toggleAppsRailOpen, goHome, openExecution, isHome, team]);
+  }, [triggerVoiceChat, toggleQuickCapture, toggleRailCollapsed, toggleExecutionRailOpen, toggleAppsRailOpen, goHome, openExecution, isHome, team, homeTabs, openHomeTab, closeAllSlideouts]);
 
   const hasHistory = slideoutStack.length > 1;
   const tier = useViewportTier();
@@ -256,7 +261,7 @@ export function DashboardShell() {
         {/* Desktop layout: ≥lg */}
         {(tier === null || tier === 'desktop') && (
           <div className="hidden lg:flex flex-1 min-h-0 overflow-hidden">
-            <PowerRail compact={isExecutionView} />
+            <PowerRail compact={isExecutionView || homeTab !== null} />
             {activeView.kind === 'apps' ? (<AppsShell route={activeView.route}/>) : activeView.kind === 'execution' ? (
               <ExecutionView sessionId={activeView.id} />
             ) : activeView.kind === 'agent' ? (
@@ -264,7 +269,7 @@ export function DashboardShell() {
             ) : activeView.kind === 'skill' ? (
               <SkillView skillRef={activeView.ref} />
             ) : (
-              allAgents ? <MobileAgentsView /> : <PanelLayout />
+              allAgents ? <MobileAgentsView /> : homeTab ? <HomeTabScreen /> : <PanelLayout />
             )}
             {/* Working memory, or the deck, beside every screen (docs/scratchpad.md). */}
             {!team && <ScratchpadColumn deck={<DeckContainer />} />}

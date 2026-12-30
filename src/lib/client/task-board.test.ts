@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { boardFromSearch, openBoard, openTaskBoard, closeTaskBoard, clearBoardFocus, setBoardShowOlder, syncBoardFromUrl, toggleBoard, BOARD_VIEW_KEY, keepingBoard, showBoardChat, withoutBoard } from './task-board';
+import { boardFromSearch, openBoard, openTaskBoard, closeTaskBoard, clearBoardFocus, setBoardShowOlder, syncBoardFromUrl, toggleBoard, BOARD_VIEW_KEY } from './task-board';
 import { viewFromSearchParams, viewKey } from './active-view';
 
 const storage = new Map<string, string>();
@@ -40,7 +40,7 @@ describe('Board entry contract', () => {
     expect(url.search).toBe('?period=October');
   });
   it('preserves legacy Tasks links and validates activity focus', () => {
-    expect(boardFromSearch('?board=1')).toEqual({ open: true, view: 'tasks', focusBucket: null, showOlder: false, chatId: null });
+    expect(boardFromSearch('?board=1')).toEqual({ open: true, view: 'tasks', focusBucket: null, showOlder: false });
     expect(boardFromSearch('?board=activity&boardFocus=unread')?.focusBucket).toBe('unread');
     expect(boardFromSearch('?board=tasks&boardFocus=unread')?.focusBucket).toBeNull();
     expect(boardFromSearch('?board=activity&boardFocus=invalid')?.focusBucket).toBeNull();
@@ -65,7 +65,7 @@ describe('Board entry contract', () => {
     const before = view();
     openBoard({ focusBucket: 'waiting', showOlder: true });
     expect(view()).toBe(before);
-    expect(boardFromSearch(url.search)).toEqual({ open: true, view: 'activity', focusBucket: 'waiting', showOlder: true, chatId: null });
+    expect(boardFromSearch(url.search)).toEqual({ open: true, view: 'activity', focusBucket: 'waiting', showOlder: true });
     syncBoardFromUrl();
     clearBoardFocus();
     expect(url.searchParams.get('boardOlder')).toBe('1');
@@ -80,61 +80,6 @@ describe('Board entry contract', () => {
     expect(url.search).toBe('?period=October');
     openBoard();
     expect(url.searchParams.has('boardOlder')).toBe(false);
-  });
-});
-
-describe('a chat over the Board', () => {
-  const at = (name: string) => url.searchParams.get(name);
-
-  it('is in the address, so a reload brings it back, and goes with the Board', () => {
-    showBoardChat('chat-1');
-    expect(at('boardChat')).toBeNull();
-    openBoard({ view: 'activity' });
-    showBoardChat('chat-1');
-    expect(boardFromSearch(url.search)?.chatId).toBe('chat-1');
-    showBoardChat(null);
-    expect(at('boardChat')).toBeNull();
-    expect(at('board')).toBe('activity');
-    showBoardChat('chat-2');
-    openTaskBoard();
-    expect(at('boardChat')).toBeNull();
-    openBoard({ view: 'activity' });
-    showBoardChat('chat-3');
-    closeTaskBoard();
-    expect(url.search).toBe('?keep=yes');
-  });
-
-  /** Somewhere new, as the dashboard writes it: a new address without the Board. */
-  const goTo = (session: string) => {
-    const params = withoutBoard(new URLSearchParams(url.search));
-    params.set('session', session);
-    url = new URL(`http://localhost/?${params}`);
-    syncBoardFromUrl();
-  };
-  const isOpen = () => { const was = url.href; clearBoardFocus(); showBoardChat('probe'); const open = at('boardChat') === 'probe'; url = new URL(was); syncBoardFromUrl(); return open; };
-
-  it('leaves with the page, and Back brings both up again', () => {
-    openBoard({ view: 'activity' });
-    showBoardChat('chat-1');
-    const left = url.href;
-    goTo('chat-1');
-    expect(url.search).toBe('?keep=yes&session=chat-1');
-    expect(isOpen()).toBe(false);
-
-    url = new URL(left);
-    syncBoardFromUrl();
-    expect(at('board')).toBe('activity');
-    expect(at('boardChat')).toBe('chat-1');
-    expect(isOpen()).toBe(true);
-  });
-
-  it('stays for a page change made from the Board itself', () => {
-    openBoard({ view: 'activity' });
-    keepingBoard(() => goTo('agent-page'));
-    expect(at('board')).toBe('activity');
-    expect(at('session')).toBe('agent-page');
-    goTo('elsewhere');
-    expect(at('board')).toBeNull();
   });
 });
 

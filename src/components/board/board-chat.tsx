@@ -20,13 +20,13 @@ const MAX_WIDTH = 1100;
 const DEFAULT_WIDTH = 660;
 
 /**
- * A chat open over Board (docs/board-trial.md): the chat itself, live, at the
+ * A chat open over Board (docs/home-tabs.md): the chat itself, live, at the
  * right of the board it came from, which stays usable beside it. Previous and
  * next go through the column it was opened from, so a morning's answers are
  * one pass instead of a trip to each chat and back.
  *
- * It's inside the Board's window, not a window of its own, so a card can be
- * clicked while a chat is open. On a phone it covers the board.
+ * It's part of the page, not a window over it, so a card can be clicked while
+ * a chat is open. On a phone it covers the board.
  */
 export function BoardChat({ chatId, columnLabel, place, answerPlace, onGo, onShow, onFull, onClose, onSettle, onArchive, onLeft }: {
   chatId: string;
@@ -94,7 +94,7 @@ export function BoardChat({ chatId, columnLabel, place, answerPlace, onGo, onSho
           <span className="font-medium text-foreground">{columnLabel}</span>
           {place.position > 0 && <span className="tabular-nums"> · {place.position} of {place.total}</span>}
         </p>
-        {onSettle && <IconButton type="button" size="sm" label="Already done" tooltip="Already done. Takes it off Needs you without a reply" onClick={onSettle}><Check /></IconButton>}
+        {onSettle && <IconButton type="button" size="sm" label="Done" tooltip="Done already. Takes it off Needs you without a reply" onClick={onSettle}><Check /></IconButton>}
         {onArchive && <IconButton type="button" size="sm" label="Archive" onClick={onArchive}><Archive /></IconButton>}
         <IconButton type="button" size="sm" label="Close chat" tooltip="Back to the board" shortcut={touchFirst ? undefined : 'Esc'} onClick={onClose}><X /></IconButton>
       </div>

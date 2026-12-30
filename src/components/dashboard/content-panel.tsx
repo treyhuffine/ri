@@ -17,7 +17,7 @@ import { referencePull } from '@/lib/client/code-review';
 import { useState } from 'react';
 import { useDashboard } from '@/contexts/dashboard-context';
 import { cn } from '@/lib/utils';
-import type { PanelId, PanelTab, MorePanelTab } from '@/types/dashboard';
+import type { AnyPanelTab, PanelId, PanelTab, MorePanelTab } from '@/types/dashboard';
 import { TaskSurface } from '@/components/tasks/task-surface';
 import { NoteList } from '@/components/notes/note-list';
 import { StreamList } from '@/components/stream/stream-list';
@@ -93,6 +93,10 @@ interface ContentPanelProps {
   /** The other panel beside this one (Home's two-panel layout). Files opened
    *  from its chat show here as a tab, and this one's files show there. */
   besideOf?: PanelId;
+  /** The tabs this panel is for, where Home has tabs of its own (docs/home-tabs.md).
+   *  With one, the strip shows only while something else is in the panel: a
+   *  file from the chat, or a tool. */
+  only?: readonly PanelTab[];
 }
 
 /** The surface a Home panel's files open beside (`artifact-preview-store.ts`). */
@@ -102,7 +106,7 @@ const homeHost = (panel: PanelId) => `home:${panel}`;
 export const shownHomePanel = (panel: PanelId) => () =>
   [...document.querySelectorAll(`[data-home-panel="${panel}"]`)].find(({ clientWidth }) => clientWidth) ?? null;
 
-export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps) {
+export function ContentPanel({ panelId, mobileTab, besideOf, only }: ContentPanelProps) {
   const home = useHomeContext();
   const {
     panelATab, panelBTab,
@@ -113,10 +117,12 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
   } = useDashboard();
   const isDark = theme === 'dark';
   const team = home.home.kind === 'team';
-  const coreTabs = team ? CORE_TABS.filter(tab => ['chat', 'tasks', 'notes'].includes(tab.id)) : CORE_TABS;
   const moreTabs = team ? MORE_TABS.filter(tab => tab.id === 'areas') : MORE_TABS;
 
   const activeTab = mobileTab ?? (panelId === 'a' ? panelATab : panelBTab);
+  const coreTabs: readonly { id: AnyPanelTab; label: string }[] = team ? CORE_TABS.filter(tab => ['chat', 'tasks', 'notes'].includes(tab.id))
+    : only ? [...CORE_TABS, ...MORE_TABS].filter(tab => tab.id === activeTab || (only as readonly string[]).includes(tab.id))
+    : CORE_TABS;
 
   // A file opened from the chat in the other panel shows here, over this
   // panel's tab, as one more tab. Only while that chat is on screen: move
@@ -154,6 +160,7 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
     else setPanelTab(to, 'chat');
     return shownHomePanel(to);
   };
+  const stripShown = !mobileTab && (coreTabs.length > 1 || fileHere);
   const deadlineHint = `${deadlineCount} task${deadlineCount === 1 ? '' : 's'} due today or overdue`;
 
   return (
@@ -170,8 +177,8 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
         className="flex flex-col h-full min-w-0 bg-background"
         onMouseDown={() => setFocusedPanel(panelId)}
       >
-        {/* Tab bar — hidden on mobile when mobileTab is set */}
-        {!mobileTab && (
+        {/* Tab bar — hidden when mobileTab is set, and when this panel has one thing to show */}
+        {stripShown && (
           <div
             data-slot="pane-tabs"
             className={cn(
@@ -235,7 +242,7 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
             )}
 
             {/* More button */}
-            <Popover open={moreOpen} onOpenChange={setMoreOpen}><div className="relative">
+            {!only && <Popover open={moreOpen} onOpenChange={setMoreOpen}><div className="relative">
               <PopoverTrigger asChild><ChipButton
                 variant="ghost"
                 pressed={isMoreTab && !fileShown}
@@ -279,7 +286,7 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
                   )}
                 </PopoverContent>
               )}
-            </div></Popover>
+            </div></Popover>}
           </div>
         )}
 

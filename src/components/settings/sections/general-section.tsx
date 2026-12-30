@@ -36,7 +36,7 @@ import { useAgentChatPlace, type AgentChatPlace } from '@/lib/client/agent-chat-
 import { useRailStyle, type RailStyle } from '@/lib/client/rail-style';
 import { ChatStatusLinesSetting } from '../chat-status-lines-setting';
 import { TopBarWorkSetting } from '../top-bar-work-setting';
-import { BoardWorkSetting } from '../board-work-setting';
+import { HomeTabsSetting } from '../home-tabs-setting';
 import { useInactivity, useSetInactiveAfterDays } from '@/hooks/use-inactivity';
 import { DEFAULT_INACTIVE_AFTER_DAYS, formatInactiveAfter, INACTIVE_AFTER_PRESETS } from '@/lib/sessions/inactive';
 
@@ -149,8 +149,8 @@ export function GeneralSection() {
       <ResultPilotSettings />
       <WorkResultGuidanceField />
       <ThemeSettings />
+      <HomeTabsSetting />
       <TopBarWorkSetting />
-      <BoardWorkSetting />
 
       {/* Timezone */}
       <section className="space-y-2">

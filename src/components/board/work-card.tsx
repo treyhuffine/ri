@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type KeyboardEvent } from 'react';
-import { Archive, ArrowRight, ArrowUp, Check, GitMerge, GitPullRequest, Loader2 } from 'lucide-react';
+import { Archive, ArrowRight, ArrowUp, Check, GitMerge, GitPullRequest, Loader2, Reply, X } from 'lucide-react';
 import { AgentIcon } from '@/components/agents/agent-icon';
 import { PendingInputArea } from '@/components/chat-ui/pending-input-area';
 import { Button } from '@/components/system/button';
@@ -10,16 +10,14 @@ import { IconButton } from '@/components/system/icon-button';
 import { InlineAction } from '@/components/system/inline-action';
 import { TextArea } from '@/components/system/text-area';
 import { Tip } from '@/components/ui/tip';
-import { StartedFromLine } from '@/components/workspaces/started-mark';
 import { matchesSendKey } from '@/constants/commands';
 import { useAskPulls, useBoardCard, useCardDraft, useCardReply } from '@/hooks/use-board-card';
 import { usePendingInput } from '@/hooks/use-execution';
 import { useTouchFirst } from '@/hooks/use-touch-first';
 import type { AskPulls, BoardCard } from '@/lib/api/sessions';
-import { attachmentUrl } from '@/lib/attachments/view';
 import { chatTitle, placeholderTitleClass } from '@/lib/sessions/chat-title';
 import { asksOnlyToMerge } from '@/lib/sessions/turn-status';
-import type { WorkColumnId, WorkItem } from '@/lib/sessions/work-board';
+import { askSize, type AskSize, type BoardColumnId, type WorkItem } from '@/lib/sessions/work-board';
 import { formatCompactRelative } from '@/lib/utils/relative-time';
 import { latestActivityAt } from '@/lib/utils/session-sort';
 import { cn } from '@/lib/utils';
@@ -40,19 +38,32 @@ export function workItemIdentity({ row }: WorkItem) {
   };
 }
 
+/** How much of you an ask takes, as one word: the column already says it's for you. */
+const SIZE_LABEL: Record<Exclude<AskSize, 'unsized'>, string> = { blocked: 'Stopped', quick: 'Quick', minutes: 'Few min', block: 'Long' };
+
 /**
- * One chat on the Board you work from (docs/board-trial.md), with enough on
- * it to answer from: what it asks or says, what answering sets going, the
- * start of its last reply, its next step or options as buttons, and a box to
- * reply in. The rest of the card opens the chat over the board.
+ * Pointing at a card, or tabbing into it, swaps the word at its right for its
+ * controls. They keep their place in the tab order at no width, and only the
+ * agent's name gives them room, so nothing else on the card moves.
  */
-export function WorkCard({ item, column, open, showFrom = true, onOpen, onSent, onSettle, onRead, onArchive }: {
+const GIVES_WAY = 'pointer-fine:group-hover/card:hidden pointer-fine:group-has-[:focus-visible]/card:hidden';
+const CONTROLS = 'relative z-10 -mr-1.5 flex w-0 shrink-0 items-center overflow-hidden opacity-0 group-hover/card:w-auto group-hover/card:opacity-100 group-has-[:focus-visible]/card:w-auto group-has-[:focus-visible]/card:opacity-100 pointer-coarse:hidden';
+
+/**
+ * One chat on Home's Board (docs/home-tabs.md). At rest it's three lines to
+ * read: whose it is and how big, what it asks or says, and one line of why. A
+ * click opens the chat over the board. Reply, Done and Archive show when you
+ * point at it, and Reply opens the answer here, on this card alone.
+ */
+export function WorkCard({ item, column, open, replying, onOpen, onReplying, onSent, onSettle, onRead, onArchive }: {
   item: WorkItem;
-  column: WorkColumnId;
+  column: BoardColumnId;
   /** Its chat is open over the board. */
   open: boolean;
-  showFrom?: boolean;
+  /** Its answer is open on the card. One card at a time has it. */
+  replying: boolean;
   onOpen: () => void;
+  onReplying: (on: boolean) => void;
   /** Its reply was sent from here. */
   onSent: () => void;
   onSettle: () => void;
@@ -61,75 +72,82 @@ export function WorkCard({ item, column, open, showFrom = true, onOpen, onSent, 
 }) {
   const { agent, icon, title, titleKind, at, waitingOn } = workItemIdentity(item);
   const { turnStatus, pending, chatId } = item;
-  const { data } = useBoardCard(item);
+  const idle = column !== 'working';
+  const { data } = useBoardCard(item, idle);
   const reply = useCardReply(chatId);
   const [sent, setSent] = useState(false);
+  const controls = idle && !sent && !replying;
   const send = async (text: string) => {
     await reply.mutateAsync(text);
     setSent(true);
     onSent();
   };
 
-  const line = pending ? null : turnStatus?.line ?? null;
-  const headline = line ?? title;
   const asks = column === 'needsYou' && !pending;
-  const ago = formatCompactRelative(at);
-  const startedBy = item.row.kind === 'execution' ? item.row.session.startedBy : null;
-  const canReply = column !== 'working' && !pending;
   const { data: pulls } = useAskPulls(item, asks);
+  const line = pending ? waitingOn : turnStatus?.line ?? null;
+  const size = column === 'needsYou' ? askSize(item) : 'unsized';
+  const why = sent ? "Sent. It's on it."
+    : pending ? line && title
+    : asks ? (pulls?.over ? inWords(pulls.pulls) : turnStatus?.unblocks ?? data?.lastReply)
+    // What finished says it in its line. Without one, its reply does.
+    : idle && !line ? data?.lastReply : null;
 
   return (
-    <Card as="article" padding="md" shadow selected={open} data-board-card={item.key} aria-label={`${agent}: ${title}`}
-      className="relative flex w-full min-w-0 flex-col gap-1.5 wrap-anywhere">
-      <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+    <Card as="article" selected={open} data-board-card={item.key} aria-label={`${agent}: ${title}`} className="group/card relative flex w-full min-w-0 flex-col gap-0.5 wrap-anywhere">
+      <div className="relative flex h-5 min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
         <AgentIcon workspace={icon} size="xs" />
-        <span className={cn('truncate', line ? 'max-w-[45%] shrink-0' : 'flex-1')}>{agent}</span>
-        {line && <><span aria-hidden className="shrink-0 opacity-50">·</span>
-          <Tip label={title} onlyWhenTextHidden><span className={cn('min-w-0 flex-1 truncate', placeholderTitleClass(titleKind))}>{title}</span></Tip></>}
-        {at && ago && <time dateTime={at} className="shrink-0 text-[11px] tabular-nums">{ago}</time>}
+        <span className="min-w-0 flex-1 truncate">{agent}</span>
+        {size === 'unsized'
+          ? at && <time dateTime={at} className={cn('shrink-0 tabular-nums', controls && GIVES_WAY)}>{formatCompactRelative(at)}</time>
+          : <span data-ask-size={size} className={cn('shrink-0', size === 'blocked' && 'font-medium text-amber-700 dark:text-amber-400', controls && GIVES_WAY)}>{SIZE_LABEL[size]}</span>}
+        {controls && (
+          <div className={CONTROLS}>
+            <IconButton type="button" size="sm" label={pending ? 'Answer' : 'Reply'} onClick={() => onReplying(true)}><Reply /></IconButton>
+            {asks && <IconButton type="button" size="sm" label="Done" tooltip="Done already. Takes it off Needs you without a reply" onClick={onSettle}><Check /></IconButton>}
+            {column === 'finished' && <IconButton type="button" size="sm" label="Mark as read" onClick={onRead}><Check /></IconButton>}
+            {onArchive && !pending && <IconButton type="button" size="sm" label="Archive" onClick={onArchive}><Archive /></IconButton>}
+          </div>
+        )}
       </div>
-      {/* The words are the button, and it covers the card. The controls below sit above it.
+      {/* The words are the button, and it covers the card. The controls sit above it.
           The clamp is on the words inside: on the button, its round corners would cut into them. */}
-      <InlineAction type="button" purpose="heading" onClick={onOpen} aria-pressed={open} data-board-open
+      <InlineAction type="button" purpose="label" onClick={onOpen} aria-pressed={open} data-board-open
         className={cn('w-fit text-left after:absolute after:inset-0', !line && placeholderTitleClass(titleKind))}>
-        <span className="line-clamp-4">{headline}</span>
+        <span className="line-clamp-2">{line ?? title}</span>
       </InlineAction>
-      {showFrom && startedBy && <StartedFromLine startedBy={startedBy} className="text-xs" />}
-      {asks && turnStatus?.unblocks && (
-        <p className="line-clamp-2 text-xs leading-snug text-muted-foreground"><span className="font-medium text-foreground/80">Then:</span> {turnStatus.unblocks}</p>
-      )}
-      {!pending && data?.lastReply && (
-        <p className={cn('text-xs leading-relaxed text-muted-foreground', asks ? 'line-clamp-3' : 'line-clamp-2')}>{data.lastReply}</p>
-      )}
-      {!pending && !!data?.pictures.length && <Pictures files={data.pictures} />}
-      {asks && !!pulls?.pulls.length && (
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">
-          <Pulls pulls={pulls.pulls} />
-          {pulls.over && <Button type="button" size="sm" variant="secondary" onClick={onSettle} className="relative z-10"><Check />Already done</Button>}
+      {why && !replying && (
+        <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+          <p role={sent ? 'status' : undefined} className="min-w-0 flex-1 truncate first-letter:uppercase">{why}</p>
+          {asks && pulls?.over && !sent && <Button type="button" size="sm" variant="secondary" onClick={onSettle} className="relative z-10">Done</Button>}
         </div>
       )}
-      {pending && <Waiting chatId={chatId} fallback={waitingOn} />}
-      {canReply && (sent
-        ? <p role="status" className="flex items-center gap-1.5 pt-0.5 text-xs text-muted-foreground"><Check className="size-3.5" />Sent. It&apos;s on it.</p>
-        : <div className="relative z-10 mt-0.5 flex flex-col gap-1.5">
-          {data && <Answers card={data} asked={asks && !!line} merged={!!pulls?.over} disabled={reply.isPending} onSend={(text) => void send(text).catch(() => {})} />}
-          <div className="flex items-end gap-1">
-            <ReplyBox chatId={chatId} name={title} pending={reply.isPending} onSend={send} />
-            {asks
-              ? !pulls?.over && <IconButton type="button" size="sm" label="Already done" tooltip="Already done. Takes it off Needs you without a reply" onClick={onSettle}><Check /></IconButton>
-              : column === 'finished' && <IconButton type="button" size="sm" label="Mark as read" onClick={onRead}><Check /></IconButton>}
-            {onArchive && <IconButton type="button" size="sm" label="Archive" onClick={onArchive}><Archive /></IconButton>}
-          </div>
-        </div>)}
+      {replying && (
+        <div className="relative z-10 mt-1.5 flex flex-col gap-2">
+          {pending ? <Waiting chatId={chatId} /> : <>
+            {asks && !!pulls?.pulls.length && <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1"><Pulls pulls={pulls.pulls} /></div>}
+            {data && <Answers card={data} asked={asks && !!line} merged={!!pulls?.over} disabled={reply.isPending} onSend={(text) => void send(text).catch(() => {})} />}
+            <ReplyBox chatId={chatId} name={title} pending={reply.isPending} onSend={send} onCancel={() => onReplying(false)} />
+          </>}
+        </div>
+      )}
     </Card>
   );
 }
 
+/** "#12 and #14 merged", once everything an ask named is in or closed. */
+function inWords(pulls: AskPulls['pulls']): string {
+  const names = (state: 'MERGED' | 'CLOSED') => {
+    const numbers = pulls.filter((pull) => pull.state === state).map((pull) => `#${pull.number}`);
+    return numbers.length ? `${new Intl.ListFormat('en').format(numbers)} ${state.toLowerCase()}` : null;
+  };
+  return [names('MERGED'), names('CLOSED')].filter(Boolean).join(', ');
+}
+
 /** What the agent is stopped on, answered right here with the chat's own card. */
-function Waiting({ chatId, fallback }: { chatId: string; fallback: string | null }) {
+function Waiting({ chatId }: { chatId: string }) {
   const { data } = usePendingInput(chatId);
-  if (!data?.length) return fallback ? <p className="line-clamp-4 text-xs leading-relaxed text-muted-foreground">{fallback}</p> : null;
-  return <div className="relative z-10 mt-0.5"><PendingInputArea sessionId={chatId} flush /></div>;
+  return data?.length ? <PendingInputArea sessionId={chatId} flush /> : null;
 }
 
 /**
@@ -169,7 +187,7 @@ function Answers({ card, asked, merged, disabled, onSend }: { card: BoardCard; a
 }
 
 /** One line until you type in it. Enter sends, as in the chat. */
-function ReplyBox({ chatId, name, pending, onSend }: { chatId: string; name: string; pending: boolean; onSend: (text: string) => Promise<void> }) {
+function ReplyBox({ chatId, name, pending, onSend, onCancel }: { chatId: string; name: string; pending: boolean; onSend: (text: string) => Promise<void>; onCancel: () => void }) {
   const [text, setText] = useCardDraft(chatId);
   const touchFirst = useTouchFirst();
   const ready = !!text.trim() && !pending;
@@ -179,8 +197,8 @@ function ReplyBox({ chatId, name, pending, onSend }: { chatId: string; name: str
     onSend(text.trim()).then(() => setText(''), () => {});
   };
   return (
-    <div className="flex min-w-0 flex-1 items-end gap-1">
-      <TextArea aria-label={`Reply to ${name}`} placeholder="Reply" rows={1} autoSize maxRows={6} size="sm" value={text} readOnly={pending}
+    <div className="flex min-w-0 items-end gap-1">
+      <TextArea aria-label={`Reply to ${name}`} placeholder="Reply" rows={1} autoSize maxRows={6} size="sm" value={text} readOnly={pending} autoFocus
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e: KeyboardEvent<HTMLTextAreaElement>) => {
           if (!matchesSendKey(e.nativeEvent, touchFirst)) return;
@@ -188,24 +206,9 @@ function ReplyBox({ chatId, name, pending, onSend }: { chatId: string; name: str
           submit();
         }}
         className="min-w-0 flex-1" />
-      {(text.trim() || pending) && (
-        <IconButton type="button" size="sm" variant="primary" label="Send reply" disabled={!ready} onClick={submit}>
-          {pending ? <Loader2 className="animate-spin" /> : <ArrowUp />}
-        </IconButton>
-      )}
-    </div>
-  );
-}
-
-/** What the handoff shows, small. The chat opens them. One size, so a card keeps its height as they load. */
-function Pictures({ files }: { files: BoardCard['pictures'] }) {
-  return (
-    <div className="flex gap-1.5">
-      {files.map((file) => (
-        // eslint-disable-next-line @next/next/no-img-element -- served from the attachment store with auth
-        <img key={file.fileName} src={attachmentUrl(file.fileName)} alt={file.originalName} loading="lazy"
-          className="aspect-[8/5] h-16 min-w-0 shrink rounded border border-border bg-muted object-cover object-top" />
-      ))}
+      {text.trim() || pending
+        ? <IconButton type="button" size="sm" variant="primary" label="Send reply" disabled={!ready} onClick={submit}>{pending ? <Loader2 className="animate-spin" /> : <ArrowUp />}</IconButton>
+        : <IconButton type="button" size="sm" label="Cancel" shortcut="Esc" onClick={onCancel}><X /></IconButton>}
     </div>
   );
 }

@@ -46,7 +46,7 @@ import { cn } from '@/lib/utils';
  * changes) stay in the full view, one click away on Full view. The git
  * chip comes along, since it's where the work ends up.
  *
- * Board shows chats this way too, over the board (docs/board-trial.md). There
+ * Board shows chats this way too, over the board (docs/home-tabs.md). There
  * it's in no agent's view, so it always names the chat's agent, and it opens
  * with the caret in the composer, since you came to answer.
  *

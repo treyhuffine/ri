@@ -53,6 +53,8 @@ beforeAll(async () => {
       '@/components/team/team-context': `export const useOptionalTeam=()=>null;export const useTeamNav=()=>({show:()=>{}});`,
       '@/hooks/use-agents-tab-work': `export const useAgentsTabWork=()=>({counts:{blocked:0,working:0,unread:0}});`,
       './space-selector': `export const useConnectedTeams=()=>({data:[]});`,
+      '@/hooks/use-activity-buckets': `export const useActivityBuckets=()=>({});`,
+      '@/components/dashboard/home-tabs': `export const HomeTabScreen=()=>null;`,
       '@/hooks/use-latest-execution': `export const useLatestExecutionId=()=>null;`,
       './rail-status-pills': `export const RailStatusPills=()=>null;`,
       './rate-limits-pill': `export const RateLimitsPill=()=>null;`,

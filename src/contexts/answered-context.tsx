@@ -5,7 +5,7 @@ import type { SentFrom } from '@/lib/sessions/sent-from';
 
 /**
  * A place that shows chats and goes on once you've answered one: the chat
- * open over Board, which brings up the next (docs/board-trial.md). It hears
+ * open over Board, which brings up the next (docs/home-tabs.md). It hears
  * of every way of answering (a message, a handoff's button, a question or a
  * permission) from the hooks that send them, once the Home has it, so no
  * surface inside the chat has to know where it's shown.

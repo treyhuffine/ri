@@ -13,9 +13,12 @@
 import { useEffect } from 'react';
 import { useHostInfo } from '@/hooks/use-host-info';
 import { Tip } from '@/components/ui/tip';
+import { useHomeTabs } from '@/lib/client/home-tabs';
+import { cn } from '@/lib/utils';
 
 export function HomeEnvironmentMarker() {
   const { data } = useHostInfo();
+  const { on: homeTabs } = useHomeTabs();
   const marked = data?.environment === 'development';
   const label = 'Dev';
 
@@ -38,7 +41,8 @@ export function HomeEnvironmentMarker() {
   if (!marked) return null;
   const description = `Development home: ${data?.appRoot}. Its data is separate from your real one.`;
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-0 z-[100] flex justify-center" aria-label={description} role="note">
+    // Home's tabs have the middle of the top bar, so the tag moves beside them.
+    <div className={cn('pointer-events-none fixed inset-x-0 top-0 z-[100] flex justify-center', homeTabs && 'md:justify-start md:pl-[20%]')} aria-label={description} role="note">
       <div className="absolute inset-x-0 top-0 h-[3px] bg-amber-500" />
       <Tip label={description}>
         <div

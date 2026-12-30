@@ -57,10 +57,10 @@ export function RailStrip({ places, onToggle }: { places: readonly RailPlace[]; 
  * The Agents button and its flyout. Rows list executions by name with their
  * status, no chat preview on hover. The badge counts what needs you
  * (approvals and unread, agents included), the same rows the header's pills
- * count.
+ * count. With Home's tabs on, the Board tab above has that count.
  */
 export function AgentsFlyout() {
-  const { activeView } = useDashboard();
+  const { activeView, homeTabs } = useDashboard();
   const buckets = useSessionBuckets();
   const agents = useAgentAttention();
   const needsYou = agents.length + buckets.needsApproval.length + buckets.unread.length;
@@ -74,7 +74,7 @@ export function AgentsFlyout() {
       contentLabel="Agents"
       active={inWork}
       badge={
-        needsYou > 0 ? (
+        needsYou > 0 && !homeTabs ? (
           <span
             aria-hidden
             // eslint-disable-next-line ui-system/hand-drawn-pills -- a count on an icon's corner, round in every button shape like the phone tab bar's

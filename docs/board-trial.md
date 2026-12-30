@@ -2,59 +2,7 @@
 
 One Board destination surveys two different kinds of work: immediate conversation activity and durable task outcomes. Their statuses remain separate.
 
-Since 2026-12-29 its agents view is a place to work from (the next section), which is a trial of its own. With it off, the agents view is the one described from [the first trial](#the-first-trial) on. The Tasks view is the same either way.
-
-## The Board you work from
-
-**Status:** trial, on by default, in this browser. **Settings**, **General**, **Board**, **Work from Board** turns it off (`ri.board.work`).
-
-The first Board was a map: each card named a chat, and a click left the Board for it. Answering five chats meant five round trips, finding your place each time. Most answers to finished work are a sentence, so the trip cost more than the answer. This Board brings the answer to the card, and the chat to the Board.
-
-### Columns
-
-By what a chat wants from you, not by whether you've read it (`src/lib/sessions/work-board.ts`):
-
-| Column | What's in it |
-| --- | --- |
-| **Needs you** | A question or permission an agent is stopped on, or a status line that asks ([chat-status-lines.md](chat-status-lines.md)). Grouped by how much of you each takes: Stopped until you answer, Quick for you, A few minutes, Needs your time. |
-| **Finished** | A new reply that asks nothing. |
-| **Working** | A turn running. Nothing to do here, so no reply box. |
-| **Quiet** | Nothing new and nothing asked. Hidden to start. |
-
-An ask stays in Needs you after you've looked at it, and leaves when it's answered or settled. That's only this board's reading of the ask: read and unread stay what they are everywhere else, which is why this doesn't bring back the "keeps saying Unread" problem that doc describes. Agents say how big each ask is, so the sizes group and never score. There are no limits on how many chats may wait or run.
-
-### The card
-
-Enough to answer from without opening the chat: what it asks or says, in its agent's words, what answering sets going, the start of its last reply, its handoff's pictures, and its next step or options as buttons that send the reply the agent wrote. An ask that names pull requests shows where each stands on GitHub: its checks, or merged or closed. One stopped on a question shows the chat's own question card. Every card that waits has a reply box, since most answers aren't one of the buttons. Words stay in the box until the Home has them, and a card off the screen or behind a reload keeps its draft (this tab's `sessionStorage`).
-
-What isn't in the chat's list row comes from `sessions.boardCardGet`, asked for once per card as it nears the screen, and again when the chat has moved. Every read in it seeks an index: `lastAgentReply` looks at the newest 20 messages of one chat.
-
-### The chat over the board
-
-Clicking a card slides its chat over the board (all of it on a phone). It's the same chat as beside an agent (`AgentBesideChat`), whole. `?boardChat=<id>` names it, so a reload keeps it.
-
-Once you answer, the next one in the column comes up, and after the last the chat closes. A run keeps the order it had when the first card opened (`BoardRun`), since reading a finished chat takes it out of Finished and a list that reshuffled under you would skip some. One answered on its card or somewhere else in the meantime isn't brought up. ⌥J and ⌥K move through the column without answering. A message to a chat in Working or Quiet stays on that chat. Hooks tell the board that something was answered (`useAnswerPlace`), whichever way it was, so nothing inside the chat knows where it's shown.
-
-Esc steps back one level, the chat and then the board, and never takes typed words with it. **Full view** opens the chat's own page. The Board belongs to the address it was open at, so Back brings it up again as it was, and going anywhere new leaves it (`withoutBoard`). Archiving a chat from the Board keeps the Board up even when the page underneath was on that chat (`keepingBoard`).
-
-### Asks that are already done
-
-An ask used to outlive its answer whenever you did the thing somewhere else. Two ways it settles now, both described in [chat-status-lines.md](chat-status-lines.md#asks-that-are-already-done): merging what it asked you to merge, and **Already done** on the card. An ask for a merge and something more stays when the merge is in, since only you know about the rest, and the card says the merge is in beside the button. Its buttons that only say to merge go.
-
-### Judging the trial
-
-Messages sent here carry where they were written (`raw.sentFrom`, `board_card` or `board_chat`). After a week or so of use, compare:
-
-- how many answers were given on a card, in a chat over the board, and in a chat's own page
-- whether chats that had waited longest get answered, or still only the newest few
-
-Keep it if people answer from it. If cards are mostly opened to be read, put more on the card or go back.
-
-### Reverting
-
-Turn it off in Settings, or remove `src/components/board/work-*.tsx`, `board-chat.tsx`, `src/lib/sessions/work-board.ts` and the switch. No migration came with it.
-
-## The first trial
+Its agents view is also being tried as a tab of Home you can answer from, off by default: [home-tabs.md](home-tabs.md).
 
 Implementation checklist:
 
@@ -71,7 +19,7 @@ Implementation checklist:
 
 The power rail and command palette open **Board**, initially on **Agent Activity** and subsequently on the last view selected in this browser. The Tasks panel's Board button explicitly opens **Tasks** in that same dialog. Team boards stay task-only and keep their existing four-column default.
 
-Links name the view: `?board=activity` or `?board=tasks`. Legacy `?board=1` links continue to open Tasks. The selected view is reflected in the URL using replacement history, so reload restores it without adding a browser-history entry for each toggle. Closing removes only Board parameters. Navigating to a conversation closes the Board, even if that conversation was already underneath it, and Back brings it up again.
+Links name the view: `?board=activity` or `?board=tasks`. Legacy `?board=1` links continue to open Tasks. The selected view is reflected in the URL using replacement history, so reload restores it without adding a browser-history entry for each toggle. Closing removes only Board parameters. Navigating to a conversation closes the Board, even if that conversation was already underneath it.
 
 Each view has a **Columns** menu with checkable entries and Show all columns. Tasks initially shows Consider, Todo and In progress. Done and Archived start hidden. Agent Activity initially shows all four existing status buckets. Explicit choices, including no visible columns, survive close/reopen and reload. An all-hidden board offers Show all columns. Visibility does not change any status or the HUD's global counts.
 
@@ -81,9 +29,7 @@ Preferences are local to the browser, following the rail's existing client prefe
 | --- | --- |
 | `ri.board.view` | Last selected Board view |
 | `ri.board.columns.tasks` | Personal task columns, shared by task-context and rail entry |
-| `ri.board.columns.activity` | Agent Activity columns, with the work trial off |
-| `ri.board.work` | Whether Agent Activity is the Board you work from |
-| `ri.board.columns.work` | Its columns |
+| `ri.board.columns.activity` | Agent Activity columns |
 | `ri.board.columns.team-tasks` | Separate task-only team presentation |
 
 A status popover's expand button opens Agent Activity with `boardFocus=<bucket>`. It temporarily reveals and focuses that column, even if saved as hidden. Simply expanding, navigating or closing never saves a changed column selection. A deliberate edit in Columns adopts the displayed selection and clears temporary focus.
@@ -98,8 +44,6 @@ Cards use labels, identities, timestamps and existing main-chat previews. A star
 
 ## Verification
 
-- `src/lib/sessions/work-board.test.ts`: which column a chat lands in, the order of asks, and going through a column
-- `src/components/board/work-board.browser.test.tsx`: the Board you work from in a real browser: answering on a card and over the board, the next chat, Undo, Esc, Back, reload, archiving, long names at phone and desktop width, and the first Board with the trial off
 - `src/lib/client/task-board.test.ts`: remembered entry, legacy and explicit links, HUD focus URL and cleanup
 - `src/hooks/use-board-columns.test.ts`: defaults, corrupt/stale storage, explicit empty selection and temporary reveals
 - `src/lib/sessions/activity-buckets.test.ts`: shared population/count parity, classification priority, inactive/import exclusions, ordering, deduplication and navigation
