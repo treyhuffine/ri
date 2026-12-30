@@ -82,6 +82,7 @@ Nothing is migrated and no chat is rewritten. `[[task:<id>]]` stays valid foreve
 - The mirror rewrites a note when the note changes, so a link written before a shared copy arrived says "Ball Coach task <id>" until then, and one pointing at a copy that's renamed goes stale until then.
 - A chat makes one request per team chip, with no batching.
 - A `ref` typed by hand or written by an agent into a team's body shows as a chip there, but isn't counted as a backlink at the team. A pasted one is.
+- Copy link on a shared copy in My Ri gives the copy's local ID. It works all over My Ri, and pasted into the team's own text it reads "Task unavailable" there. The team's view gives the form that works in both.
 - A chip trusts what its team says about a record. Team members are trusted with the team's server.
 - A team record whose ID also exists in this Home, which only a copied Home could have, reads as gone and can't be linked from My Ri. Keeping private IDs from leaving comes first.
 

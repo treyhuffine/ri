@@ -27,12 +27,18 @@ export interface StartExecutionArgs {
    * the caller doesn't have to stay mounted to chain it — the launcher closes
    * immediately, and the rail's ➕ never had a prompt to begin with.
    */
-  message?: { content: string; attachments?: Attachment[] } | null;
+  message?: { content: string; attachments?: Attachment[]; eventId?: string } | null;
   /** "Start with agent": the task this workstream is associated with. The server
    *  records the association and atomically Starts the task (Consider/Todo -> In progress). */
   taskId?: string | null;
   /** Run on this device. Omitted: the agent's default (P3.1). */
   deviceId?: string | null;
+  /**
+   * The chat's id, for a caller that stays on screen and can try again. The
+   * same id (and `message.eventId`) finds the chat and message a first try
+   * made, where a new one would start a second chat.
+   */
+  sessionId?: string;
 }
 
 export interface StartedExecution {
@@ -62,7 +68,7 @@ export interface StartedExecution {
  * `qc` is the app-wide singleton, so cache seeding and invalidation still land.
  */
 export function startExecution(qc: QueryClient, args: StartExecutionArgs): StartedExecution {
-  const sessionId = uuidv7();
+  const sessionId = args.sessionId ?? uuidv7();
   markLaunchPending(sessionId);
 
   const done = (async () => {
@@ -100,7 +106,7 @@ export function startExecution(qc: QueryClient, args: StartExecutionArgs): Start
 
       if (content) {
         await sessionsApi.sendMessage(sessionId, content, {
-          eventId: uuidv7(),
+          eventId: args.message?.eventId ?? uuidv7(),
           attachments: args.message?.attachments,
         });
       }

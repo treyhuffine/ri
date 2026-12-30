@@ -16,7 +16,8 @@ import { Dialog } from '@/components/system/dialog';
 import { messageDraft } from '@/components/chat-ui/forks/edited-draft';
 import { renderEntityLinkMarkdown, type EntityLinkKind } from '@/components/editor/entity-link-marker';
 import { composerSendRoute } from '@/components/executions/composer-send-route';
-import { useOptionalWorkNavigation } from '@/contexts/work-context';
+import { whenAt } from '@/components/chat-ui/queue/send-later-time';
+import { useOptionalWorkActivity, useOptionalWorkNavigation } from '@/contexts/work-context';
 import { limitWaitUntil, messageQueueKey } from '@/hooks/use-message-queue';
 import { useTouchFirst } from '@/hooks/use-touch-first';
 import { sessionsApi } from '@/lib/api/sessions';
@@ -40,24 +41,25 @@ export function recordMessage(record: Pick<ShareableRecord, 'kind' | 'id'>, word
 /**
  * Send it as that chat's own message box would: into an idle chat now, behind
  * the turn in one that's working or waiting out a usage limit, and into the
- * turn of one that works for hours. Says whether it waits.
+ * turn of one that works for hours. Says what it waits for, if it waits.
  */
-async function sendToOpenChat(chat: ChatTarget, record: ShareableRecord, content: string, messageId: string): Promise<'sent' | 'waiting'> {
+async function sendToOpenChat(chat: ChatTarget, record: ShareableRecord, content: string, messageId: string): Promise<{ waits: false } | { waits: true; limitUntil: string | null }> {
   const [runtime, queue] = await Promise.all([
     sessionsApi.runtimeStatus(chat.id),
     trpcClient.messageQueue.list.query({ sessionId: chat.id }),
   ]);
   const waitUntil = limitWaitUntil(queue);
+  const limited = !!waitUntil && Date.parse(waitUntil) > Date.now();
   const route = composerSendRoute({
     working: runtime.running,
-    limited: !!waitUntil && Date.parse(waitUntil) > Date.now(),
+    limited,
     queueAvailable: true,
     takesMessagesMidTurn: harnessDefinition(chat.harness ?? DEFAULT_HARNESS).maximumCapabilities.concurrentSend,
     persistent: runtime.running && worksForHours(await sessionsApi.get(chat.id)),
   }, 'auto');
   if (route === 'send') {
     await sessionsApi.sendMessage(chat.id, content, { eventId: messageId });
-    return 'sent';
+    return { waits: false };
   }
   await trpcClient.messageQueue.add.mutate({
     sessionId: chat.id,
@@ -66,21 +68,24 @@ async function sendToOpenChat(chat: ChatTarget, record: ShareableRecord, content
     // Edit in that chat's queue puts the record back as its chip.
     draft: messageDraft(content, [], new Map([[`${record.kind}:${record.id}`, { title: record.title }]])),
   });
-  return 'waiting';
+  return { waits: true, limitUntil: limited ? waitUntil : null };
 }
 
 export function SendRecordToChat({ record, onClose }: { record: ShareableRecord; onClose: () => void }) {
   const qc = useQueryClient();
   const navigation = useOptionalWorkNavigation();
+  const onScreenId = useOptionalWorkActivity()?.activeSessionId;
   const touch = useTouchFirst();
   const sending = useRef(false);
   // A menu item opened this, so there's no trigger to give focus back to: the menu's button has it now.
   const [opener] = useState(() => document.activeElement instanceof HTMLElement ? document.activeElement : null);
-  // One id per message to a chat, so pressing Send again after a lost answer sends it once.
-  const attempt = useRef<{ key: string; id: string } | null>(null);
-  const messageId = (key: string) => {
-    if (attempt.current?.key !== key) attempt.current = { key, id: uuidv7() };
-    return attempt.current.id;
+  // One id per new chat and per message to a chat, so pressing Send again after
+  // a failure or a lost answer reaches the same chat and sends the message once.
+  const ids = useRef(new Map<string, string>());
+  const idFor = (key: string) => {
+    const id = ids.current.get(key) ?? uuidv7();
+    ids.current.set(key, id);
+    return id;
   };
 
   const open = (chat: { id: string; type?: string; workspaceId?: string | null }) => {
@@ -93,23 +98,24 @@ export function SendRecordToChat({ record, onClose }: { record: ShareableRecord;
     const content = recordMessage(record, words);
     if ('launch' in to) {
       const { workspaceId, provider, model, modelVariant, effort, serviceTier, ultracode } = to.launch;
-      const { sessionId, done } = startExecution(qc, {
-        workspaceId, harness: provider, model, modelVariant, effort, serviceTier, ultracode,
+      const sessionId = idFor(JSON.stringify(to.launch));
+      const { done } = startExecution(qc, {
+        sessionId, workspaceId, harness: provider, model, modelVariant, effort, serviceTier, ultracode,
         // With no words of its own, the chat goes by what it was given.
         label: words.trim() ? null : record.title?.trim() || null,
-        message: { content },
+        message: { content, eventId: idFor(`${sessionId}\n${content}`) },
       });
       // It said why. The window stays, with the words still in it.
       if (!await done) return false;
       toast.success('New chat started', { action: { label: 'Open chat', onClick: () => open({ id: sessionId }) } });
     } else {
       const chat = to.target;
-      const outcome = await sendToOpenChat(chat, record, content, messageId(`${chat.id}\n${content}`));
+      const outcome = await sendToOpenChat(chat, record, content, idFor(`${chat.id}\n${content}`));
       const action = { label: 'Open chat', onClick: () => open(chat) };
       const name = targetTitle(chat).text;
-      if (outcome === 'sent') toast.success(`Sent to ${name}`, { action });
-      else toast.success(`Waiting in ${name}`, { description: 'It goes when that chat is free.', action });
-      void qc.invalidateQueries({ queryKey: outcome === 'sent' ? ['session', chat.id] : messageQueueKey(chat.id) });
+      if (!outcome.waits) toast.success(`Sent to ${name}`, { action });
+      else toast.success(`Waiting in ${name}`, { description: outcome.limitUntil ? `It goes when the usage limit resets, ${whenAt(outcome.limitUntil)}.` : 'It goes when that chat is free.', action });
+      void qc.invalidateQueries({ queryKey: outcome.waits ? messageQueueKey(chat.id) : ['session', chat.id] });
     }
     void qc.invalidateQueries({ queryKey: trpc.entities.sessionsGet.queryKey({ query: { type: record.kind, id: record.id } }) });
     return true;
@@ -120,6 +126,7 @@ export function SendRecordToChat({ record, onClose }: { record: ShareableRecord;
       description={`The agent gets this ${record.kind} with your message. You stay where you are.`}
       wordsLabel="Your message, optional"
       placeholder={record.kind === 'note' ? 'For example, turn this into a plan.' : 'For example, what would it take to finish this?'}
+      onScreenId={onScreenId}
       size={touch ? 'touch' : undefined}
       returnFocus={opener}
       onClose={onClose}

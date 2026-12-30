@@ -31,6 +31,7 @@ import { EntityLinkNode } from './entity-link-node'
 import { FileLinkNode } from './file-link-node'
 import { EntityLinkMenuExtension } from './entity-link-menu/extension'
 import { useEntityLinkHome } from './entity-link-scope'
+import { useOptionalHomeContext } from '@/components/home/home-context'
 import { pastedEntityLinks } from './pasted-entity-links'
 import { useCallback, useEffect, useRef } from 'react'
 import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
@@ -125,6 +126,9 @@ export function RichEditor({
   const prevContentRef = useRef(content)
 
   const linkHome = useEntityLinkHome()
+  const thisHome = useOptionalHomeContext()?.home.id
+  // The Home this text belongs to: a shared body's team, or the Home it's open in.
+  const textHome = linkHome ?? thisHome
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [
@@ -260,7 +264,7 @@ export function RichEditor({
           // A task or note link becomes its chip now, not when the text is next opened.
           // Formatted text keeps its formatting, and code keeps what was pasted.
           if (cb?.getData('text/html') || editor.isActive('codeBlock') || editor.isActive('code')) return false
-          const content = pastedEntityLinks(cb?.getData('text/plain') ?? '', linkHome)
+          const content = pastedEntityLinks(cb?.getData('text/plain') ?? '', textHome)
           if (!content) return false
           event.preventDefault()
           return editor.chain().focus().insertContent(content).run()

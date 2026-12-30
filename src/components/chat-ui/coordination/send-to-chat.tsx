@@ -25,6 +25,7 @@ import { useHarnessModels } from '@/hooks/use-harness-models';
 import { ModelControl, type LaunchHarnessSelection } from '@/components/workspaces/launcher/model-controls';
 import { apiErrorText } from '@/lib/api/client';
 import { trpcClient } from '@/lib/trpc/client';
+import { HOTKEYS, matchesHotkey } from '@/constants/commands';
 import { lastingEffort } from '@/lib/harness/options';
 import { DEFAULT_HARNESS } from '@/lib/harness/registry';
 import { toast } from 'sonner';
@@ -79,12 +80,14 @@ function SendToChatDialog({ eventId, sessionId, size, onClose, onSendingChange }
  * screen. A chat message and a note or task (`send-record-to-chat.tsx`) both
  * go through it, and each says what sending means. `send` returns false, having
  * said why, or throws, and the window stays open with everything as it was.
+ * `onScreenId` is a chat open behind the window, listed first.
  */
-export function SendToChatWindow({ description, wordsLabel, placeholder, excludeSessionId, size, returnFocus, onClose, onSendingChange, send: deliver }: {
+export function SendToChatWindow({ description, wordsLabel, placeholder, excludeSessionId, onScreenId, size, returnFocus, onClose, onSendingChange, send: deliver }: {
   description: string;
   wordsLabel: string;
   placeholder: string;
   excludeSessionId?: string;
+  onScreenId?: string | null;
   size?: ButtonSize;
   /** Where focus goes when it closes, for one no button of its own opened. */
   returnFocus?: HTMLElement | null;
@@ -110,18 +113,31 @@ export function SendToChatWindow({ description, wordsLabel, placeholder, exclude
   const { models } = useHarnessModels(harness);
   const selectedModel = models.find(option => option.id === model) ?? null;
   const { data: agents = [] } = useWorkspaces({ status: 'active' });
-  const { data: chats = [], isLoading } = useQuery({ queryKey: ['coordination-targets', deferredSearch, workspaceId, excludeSessionId ?? ''], queryFn: () => trpcClient.coordination.targets.query({ search: deferredSearch, ...(workspaceId ? { workspaceId } : {}), ...(excludeSessionId ? { excludeSessionId } : {}) }) });
+  const { data: found = [], isLoading } = useQuery({ queryKey: ['coordination-targets', deferredSearch, workspaceId, excludeSessionId ?? ''], queryFn: () => trpcClient.coordination.targets.query({ search: deferredSearch, ...(workspaceId ? { workspaceId } : {}), ...(excludeSessionId ? { excludeSessionId } : {}) }) });
   const send = useMutation({ mutationFn: (to: ChatDestination) => deliver(to, words),
     meta: { carriesInput: true }, onMutate: () => onSendingChange(true), onSettled: () => onSendingChange(false), onSuccess: (went) => { if (went) onClose(); }, onError: error => toast.error(apiErrorText(error)) });
   const destination: ChatDestination | null = newChat
     ? workspaceId ? { launch: { workspaceId, ...(selection ? { provider: harness, ...(model ? { model } : {}), modelVariant: variant, effort: lastingEffort(effort), serviceTier, ultracode } : {}) } } : null
     : target ? { target } : null;
+  const onScreen = found.find(chat => chat.id === onScreenId);
+  const chats = onScreen ? [onScreen, ...found.filter(chat => chat !== onScreen)] : found;
+  const submit = () => { if (destination && !send.isPending) send.mutate(destination); };
   // Center with auto margins, keeping transforms off the containing block
   // so in-tree model popovers can escape the dialog scroll container.
-  return <DialogContent onCloseAutoFocus={returnFocus ? (event) => { event.preventDefault(); returnFocus.focus({ preventScroll: true }); } : undefined} className="min-w-0 max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] overflow-x-hidden overflow-y-auto sm:max-w-lg" style={{ inset: '0', margin: 'auto', height: 'fit-content', translate: 'none', transform: 'none', animation: 'none' }}><DialogHeader><DialogTitle>Send to chat</DialogTitle><DialogDescription>{description}</DialogDescription></DialogHeader>
+  return <DialogContent
+    // What's behind has its own ⌘Enter, and would open its full page over these words.
+    onKeyDown={(event) => {
+      if (!matchesHotkey(event.nativeEvent, HOTKEYS.sendMessageAnywhere)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      submit();
+    }}
+    // On a phone the keyboard would cover the chats to pick from.
+    onOpenAutoFocus={size === 'touch' ? (event) => { event.preventDefault(); if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus(); } : undefined}
+    onCloseAutoFocus={returnFocus ? (event) => { event.preventDefault(); returnFocus.focus({ preventScroll: true }); } : undefined} className="min-w-0 max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] overflow-x-hidden overflow-y-auto sm:max-w-lg" style={{ inset: '0', margin: 'auto', height: 'fit-content', translate: 'none', transform: 'none', animation: 'none' }}><DialogHeader><DialogTitle>Send to chat</DialogTitle><DialogDescription>{description}</DialogDescription></DialogHeader>
     <div className="min-w-0 space-y-3">
       <Field
-        autoFocus
+        autoFocus={size !== 'touch'}
         aria-label="Search chats"
         placeholder="Search chats"
         value={search}
@@ -153,7 +169,7 @@ export function SendToChatWindow({ description, wordsLabel, placeholder, exclude
         <label className="flex items-center gap-2 text-xs"><RadioGroupItem value="new" />New chat</label>
       </RadioGroup>
       {newChat ? <div className="space-y-2 rounded-lg border p-3"><p className="text-xs text-muted-foreground">{workspaceId ? 'Start a new chat in the selected agent.' : 'Choose an agent above for the new chat.'}</p><div ref={modelRow} className="flex flex-wrap gap-2"><ModelControl rowRef={modelRow} size={size === 'touch' ? 'touch' : 'compact'} selection={{ harness, model }} label={selectedModel?.label ?? (model || 'Default model')} variant={variant} effort={effort} serviceTier={serviceTier} ultracode={ultracode} onChange={setSelection} onEffortChange={next => setSelection({ harness, model, variant, effort: next, serviceTier, ultracode })} /></div></div>
-        : <div className="min-w-0 max-h-56 overflow-x-hidden overflow-y-auto rounded-lg border" aria-label="Chats by recent activity">{isLoading ? <p className="p-3 text-xs text-muted-foreground">Loading chats…</p> : chats.length === 0 ? <p className="p-3 text-xs text-muted-foreground">No matching chats.</p> : chats.map(chat => <MenuAction key={chat.id} type="button" aria-pressed={target?.id === chat.id} onClick={() => setTarget(chat)} className="block w-full text-left"><TargetTitle chat={chat} /><span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{chat.agentName ?? APP_NAME} · {new Date(chat.lastActivityAt ?? chat.updatedAt).toLocaleString()}</span></MenuAction>)}</div>}
+        : <div className="min-w-0 max-h-56 overflow-x-hidden overflow-y-auto rounded-lg border" aria-label="Chats by recent activity">{isLoading ? <p className="p-3 text-xs text-muted-foreground">Loading chats…</p> : chats.length === 0 ? <p className="p-3 text-xs text-muted-foreground">No matching chats.</p> : chats.map(chat => <MenuAction key={chat.id} type="button" aria-pressed={target?.id === chat.id} onClick={() => setTarget(chat)} className="block w-full text-left"><TargetTitle chat={chat} /><span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{chat.agentName ?? APP_NAME} · {chat === onScreen ? 'Open now' : new Date(chat.lastActivityAt ?? chat.updatedAt).toLocaleString()}</span></MenuAction>)}</div>}
       <TextArea
         value={words}
         onChange={(event) => setWords(event.target.value)}
@@ -171,7 +187,7 @@ export function SendToChatWindow({ description, wordsLabel, placeholder, exclude
       >Cancel</Button><Button
         type="button"
         disabled={send.isPending || !destination}
-        onClick={() => { if (destination) send.mutate(destination); }}
+        onClick={submit}
         variant="primary"
         size={size === 'touch' ? 'touch' : 'md'}
       >{send.isPending ? 'Sending…' : 'Send to chat'}</Button></div>
