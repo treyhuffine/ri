@@ -247,6 +247,14 @@ Checked with the network blocked and every install offline, on a throwaway Ri ho
 - **Bloom** v0.1.0, added from Discover with its catalog entry pointed at a local clone (its tree checksum matched), installed with every step passing. Ri's dialog opened by itself when the install finished, with Bloom's own words for each choice, and Allow connected Ri with no browser: no request ever reached Ri's OAuth callback. Its status read "Running on … · v0.1.0", and Open app showed Bloom's own screens in Ri. Remove uninstalled it.
 - **Ri's** typecheck and its app and toolchain tests passed.
 
+On December 29, Ri moved to the kit at `a749ef5`, core 0.2.18, with one new migration (`core-0011`, photo pieces). It brings what an app needs to use Ri's voice and photos (`docs/connected-mcp-apps.md`), and what the kit fixed since 0.2.3:
+- **Voice.** `client.dictate()` asks Ri to listen and answers with the words. `client.can.dictate` says whether the host can.
+- **Photos.** `client.save()` with photos works inside Ri, sent in pieces under the limit on a view's calls, and `readPhoto` gets a photo's text through `ri__read_image`.
+- **What covers the screen.** `--app-inset-*` keep an app's own controls clear of a phone's keyboard and the host's.
+- **Connecting.** An app asks to connect to Ri once, its screens load again when that's done, and Connect again keeps the old connection until a new one is approved.
+
+Checked: a new app from the carried kit vendored this core, installed, typechecked, passed its test and built. An app made with it was installed in a dev Ri and used from its screens, talking and photos included. Its service was then removed and installed again from another folder on another port, with its data kept.
+
 ## The catalog
 
 Ri offers recommended apps the way it used to offer its bundled ones, without carrying their code (shared spec §2, "The catalog"). Only first-party apps for now.

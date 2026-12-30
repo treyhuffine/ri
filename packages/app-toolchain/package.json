@@ -9,6 +9,6 @@
   ],
   "dependencies": {
     "pnpm": "10.30.1",
-    "@app-builder/core": "file:kit/kit-0.2.3-b38d37324558.tgz"
+    "@app-builder/core": "file:kit/kit-0.2.18-a749ef5f9444.tgz"
   }
 }
