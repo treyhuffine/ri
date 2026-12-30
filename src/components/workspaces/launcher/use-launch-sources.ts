@@ -390,22 +390,9 @@ export function useLaunchSources({
     const externalItems: LaunchSourceItem[] = [];
     if (workspaceCwd) {
       for (const project of discovery.data?.projects ?? []) {
-        // KNOWN GAP (deliberate, 2026-07-29): exact-path match only, so this
-        // offers transcripts recorded at the repo root and nothing else.
-        // Sessions an agent ran inside a *worktree* — this app's own
-        // `.work/worktrees/<slug>/…`, or a third-party tool's like Conductor's
-        // `conductor/workspaces/<repo>/<name>` — are never listed here even
-        // though discovery returns them.
-        //
-        // Not fixed because the obvious approaches don't survive contact:
-        // worktree directories are deleted when their execution is archived,
-        // so git can't resolve them after the fact; and `prRepository` (the one
-        // durable repo id in a Claude transcript) appears in ~4% of files.
-        // The workable shape is "rank, don't filter" — surface everything with
-        // paths we can attribute first, rest below with their path shown —
-        // which also needs `ensureImportWorkspace` widened, since it uses this
-        // same equality to decide where an import lands and would otherwise
-        // mint a new workspace named after the worktree.
+        // A project is a repository with all its worktrees that are still on
+        // disk (`project-folder.ts`). One that was deleted can't be traced back
+        // to its repository, so its chats are only in Settings, Imports.
         if (project.cwd !== workspaceCwd) continue;
         for (const session of project.sessions) {
           if (session.imported) continue;

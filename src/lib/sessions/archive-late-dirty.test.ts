@@ -39,7 +39,7 @@ it('a dirty refusal discovered after the close keeps queued member work', async 
   git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'fixture');
   const worktree = path.join(fixture.home.root, 'worktree'); git('worktree', 'add', '-b', 'late-dirty', worktree);
   q.updateWorkspace(fixture.workspace.id, { isGit: true });
-  const { session: chat, execution } = q.createExecutionWithChat({ workspaceId: fixture.workspace.id, harness: 'claude', label: 'Late dirty', worktreePath: worktree, surfaceKind: q.TEAM_CHAT_SURFACE, createdByMemberId: fixture.owner.member.id });
+  const { session: chat, execution } = q.createExecutionWithChat({ workspaceId: fixture.workspace.id, harness: 'claude', label: 'Late dirty', worktreePath: worktree, setupStartedAt: new Date().toISOString(), surfaceKind: q.TEAM_CHAT_SURFACE, createdByMemberId: fixture.owner.member.id });
   q.createPlacement({ executionId: execution.id, deviceId: q.getHome()!.hostDeviceId, startReason: 'created', worktreePath: worktree });
   const started = Promise.withResolvers<void>();
   // A running agent mid-edit: the tool call's write completes as the harness is stopped.

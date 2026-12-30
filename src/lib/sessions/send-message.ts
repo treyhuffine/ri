@@ -20,7 +20,6 @@ import {
   queueConversationHumanMessage,
   recordSkillUse,
   shareScratchpadWithMessage,
-  skipOnboardingStepOnScreen,
 } from '@/lib/db/queries';
 import * as executor from '@/lib/executor/adapter';
 import { healthCheckSession, recordSendRefused } from '@/lib/executor/health';
@@ -220,18 +219,6 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
     // deliver it.
     if (!isRetry) releaseMessage = executor.beginMessagePreparation(row.id);
     if (!isRetry && titleOnItsWay(session)) endTitleWait = () => titleSettled(id);
-
-    // A person who writes in the chat instead of answering the first-run
-    // question on screen there has passed it over: it's skipped, and the rest
-    // come back on their next new chat (docs/main-chat-onboarding.md). Only
-    // their own message counts, never one another chat sent.
-    if (!isRetry && !senderSessionId) {
-      try {
-        skipOnboardingStepOnScreen(id);
-      } catch (err) {
-        console.warn(`[send message] skipOnboardingStepOnScreen failed:`, err);
-      }
-    }
 
     // Materialize entity references (task/note/scratchpad) into chat_refs
     // so reverse-lookup UIs ("which sessions reference this note?") and

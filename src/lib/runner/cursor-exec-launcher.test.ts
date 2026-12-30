@@ -75,7 +75,7 @@ beforeEach(async () => {
   const workspaceId = q.createWorkspace({ name: 'Personal', cwd: repo, isGit: true, baseBranch: 'main', filesToCopy: [], collapsed: false, skipLiveConfirm: false, browserEnabled: false }).id;
   const created = q.createExecutionWithChat({ workspaceId, harness: 'cursor', label: 'Cursor work' });
   chatId = created.session.id;
-  q.updateExecution(created.execution.id, { worktreePath: worktree, branchName: 'feature', baseSha: git(worktree, 'rev-parse', 'HEAD') });
+  q.updateExecution(created.execution.id, { setupStartedAt: new Date().toISOString(), worktreePath: worktree, branchName: 'feature', baseSha: git(worktree, 'rev-parse', 'HEAD') });
 });
 afterEach(async () => {
   for (const pid of [...pidsOf('turn.pids'), ...pidsOf('tool.pids')]) { try { process.kill(-pid, 'SIGKILL'); } catch { /* */ } try { process.kill(pid, 'SIGKILL'); } catch { /* */ } }

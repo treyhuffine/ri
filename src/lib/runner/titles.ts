@@ -10,7 +10,7 @@ import type { RunnerSignal, SessionSpec, TitleRequest } from './types';
 
 const FALLBACK_ARGS: Record<import('@/lib/harness/registry').HarnessId, string[]> = {
   claude: ['--tools', '', '--disable-slash-commands'],
-  codex: ['--skip-git-repo-check', '-c', 'features.shell_tool=false', '-c', 'features.unified_exec=false', '-c', 'features.multi_agent=false', '-c', 'features.code_mode=false', '-c', 'features.apps=false', '-c', 'web_search="disabled"'],
+  codex: ['-c', 'features.shell_tool=false', '-c', 'features.unified_exec=false', '-c', 'features.multi_agent=false', '-c', 'features.code_mode=false', '-c', 'features.apps=false', '-c', 'web_search="disabled"'],
   cursor: [], opencode: [], antigravity: [],
 };
 

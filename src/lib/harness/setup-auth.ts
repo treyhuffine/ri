@@ -1,8 +1,14 @@
 import type { HarnessAuthentication } from './authentication';
 import type { HarnessId } from './registry';
 
-/** A key overrides a Claude subscription. Codex uses its active subscription first. */
+/**
+ * Asked once, at setup, when a key would pay where someone expects their plan
+ * to. A key overrides a Claude subscription. Codex uses its active
+ * subscription first. OpenCode has no plan of its own: it runs on what they
+ * connected in it, so choosing it is the choice.
+ */
 export function needsApiKeyConsent(harness: HarnessId, report: HarnessAuthentication): boolean {
+  if (harness === 'opencode') return false;
   return report.hasApiKey && !(harness === 'codex' && report.hasSubscription);
 }
 

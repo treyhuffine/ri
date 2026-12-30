@@ -10,7 +10,7 @@ import { useConfirm } from '@/components/system/confirm-dialog';
 import { Switch } from '@/components/ui/switch';
 import { APP_SHORT_ID } from '@/constants/app';
 import { usePreviewSettings } from '@/hooks/use-preview';
-import { apiErrorBody, apiErrorStatus, apiErrorText } from '@/lib/api/client';
+import { beamdErrorCode, beamdErrorMessage } from '@/lib/api/beamd-error';
 import { settingsApi, type PairBaseUrls } from '@/lib/api/settings';
 import { tunnelHostPreview } from '@/lib/auth/tunnel-host';
 import { isValidPreviewLabel, MAX_LABEL_LENGTH } from '@/lib/preview/preview-name';
@@ -34,8 +34,8 @@ import { closeSettings, setSettingsSection, useSettingsStore } from './settings-
 import { Tip } from '@/components/ui/tip';
 
 /**
- * Settings, Devices opened from the first run's "Set up phone access": land on
- * the remote address, and say how to get back to pairing the phone.
+ * Settings, Devices opened from the setup card's phone line for an address of
+ * their own: land on the remote address, and say how to get back to it.
  */
 export const PHONE_SETUP_ANCHOR = 'phone-access';
 
@@ -618,21 +618,4 @@ export function RemoteBaseUrlSection() {
       )}
     </div>
   );
-}
-
-/** Stable error code from an API error body, for branching on failure kind. */
-function beamdErrorCode(err: unknown): string | null {
-  if (apiErrorStatus(err) !== undefined && apiErrorBody(err) && typeof apiErrorBody(err) === 'object') {
-    const body = apiErrorBody(err) as { error?: unknown };
-    if (typeof body.error === 'string') return body.error;
-  }
-  return null;
-}
-
-function beamdErrorMessage(err: unknown): string {
-  if (apiErrorStatus(err) !== undefined && apiErrorBody(err) && typeof apiErrorBody(err) === 'object') {
-    const body = apiErrorBody(err) as { message?: unknown };
-    if (typeof body.message === 'string' && body.message.trim()) return body.message;
-  }
-  return err instanceof Error ? apiErrorText(err) : 'Beamd could not create a remote URL.';
 }

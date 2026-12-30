@@ -65,8 +65,8 @@ It changes only when someone means it to:
   When what's picked there isn't the default, the menu offers to make it the default and says what
   new chats start on now (`useMakeDefault`). The default is also marked "Default" in the list.
   Nothing shows outside the menu, so it never asks.
-- **First-run setup**: the harness the main chat's first run sets up, its model and the usual
-  effort. One line in the conversation says what that is, with Change (`DefaultModelLine`,
+- **First-run setup**: the harness the setup card finds or the person signs in to, its model and the
+  usual effort. The card's Runs on line says what that is, with Change (`harness-row.tsx`,
   docs/main-chat-onboarding.md).
 
 All three go through `PUT /api/harness/default` (`harness.defaultPut`), which checks the pick
@@ -86,5 +86,4 @@ since nothing else can resolve the id.
 
 A home that never chose (null) runs on Codex and its default model, resolved at read time. The
 Default model section says so. Starting a chat doesn't fill it in. First-run setup preserves a
-saved harness, model and effort, even when setup is unfinished and resumed in a browser without
-its earlier progress.
+saved harness, model and effort, even when setup is unfinished and picked up again in another browser.

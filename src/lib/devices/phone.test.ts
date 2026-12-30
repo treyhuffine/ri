@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DeviceView } from '@/lib/api/devices';
-import { hasPairedPhone, securePhoneAddress } from './phone';
+import { hasPairedPhone, pairedPhone, securePhoneAddress } from './phone';
 
 const key = (over: Partial<DeviceView['keys'][number]> = {}) => ({
   id: 'key', name: 'Key', prefix: 'ri_', suffix: 'abcd', env: 'live', createdAt: '2026-11-26T00:00:00.000Z',
@@ -22,6 +22,18 @@ describe('hasPairedPhone', () => {
     expect(hasPairedPhone([device({ status: 'revoked' as DeviceView['status'] })])).toBe(false);
     expect(hasPairedPhone([device({ kind: 'computer' }), device({ kind: 'tablet' })])).toBe(false);
     expect(hasPairedPhone([device({ isHome: true })])).toBe(false);
+  });
+});
+
+describe('pairedPhone', () => {
+  it('is the one used last, by a key that still works', () => {
+    const used = (id: string, ...keys: Array<Partial<DeviceView['keys'][number]>>) => device({ id, keys: keys.map(key) });
+    expect(pairedPhone([
+      used('old', { lastUsedAt: '2026-11-20T00:00:00.000Z' }),
+      used('latest', { lastUsedAt: '2026-11-21T00:00:00.000Z' }, { lastUsedAt: '2026-11-25T00:00:00.000Z' }),
+      used('lost', { lastUsedAt: '2026-11-24T00:00:00.000Z' }, { lastUsedAt: '2026-11-28T00:00:00.000Z', revokedAt: '2026-11-28T01:00:00.000Z' }),
+    ])?.id).toBe('latest');
+    expect(pairedPhone([])).toBeNull();
   });
 });
 

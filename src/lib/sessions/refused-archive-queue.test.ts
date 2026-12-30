@@ -40,7 +40,7 @@ it('a queued turn behind a background task runs after a dirty archive refusal', 
   const worktree = path.join(fixture.home.root, 'worktree'); git('worktree', 'add', '-b', 'bg-dirty', worktree);
   fs.writeFileSync(path.join(worktree, 'file.txt'), 'uncommitted');
   q.updateWorkspace(fixture.workspace.id, { isGit: true });
-  const { session: chat, execution } = q.createExecutionWithChat({ workspaceId: fixture.workspace.id, harness: 'claude', label: 'Bg dirty', worktreePath: worktree, surfaceKind: q.TEAM_CHAT_SURFACE, createdByMemberId: fixture.owner.member.id });
+  const { session: chat, execution } = q.createExecutionWithChat({ workspaceId: fixture.workspace.id, harness: 'claude', label: 'Bg dirty', worktreePath: worktree, setupStartedAt: new Date().toISOString(), surfaceKind: q.TEAM_CHAT_SURFACE, createdByMemberId: fixture.owner.member.id });
   q.createPlacement({ executionId: execution.id, deviceId: q.getHome()!.hostDeviceId, startReason: 'created', worktreePath: worktree });
   fake.onTurn(async turn => {
     await turn.say('Done');

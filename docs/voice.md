@@ -54,7 +54,9 @@ model, the microphone in a message box and Quick Capture's Speak open a card
 with two choices, English and 25 languages. Picking one downloads the model and
 chooses it, and the microphone takes the card's place when it's in. Settings
 has the same downloads, and the first one is chosen there too, unless the
-person speaks to Groq or their browser.
+person speaks to Groq or their browser. The first-run setup card offers the same
+two on its Voice line, with the same words and rules (`voice-models.ts`,
+docs/main-chat-onboarding.md).
 
 - **Ready is said once, when it's true.** How far a download is comes in the
   same answer as whether the model can be used (`setup` in

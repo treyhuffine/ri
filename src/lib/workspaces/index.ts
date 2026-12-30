@@ -632,7 +632,7 @@ export async function openWorktreeHandle(
   let handle: import('@agentex/workspace').Workspace;
   try {
     if (session.worktreePath === ws.cwd) return await openSourceCheckout(ws, session.baseSha);
-    handle = await lib.workspace.open(session.worktreePath, { source: ws.cwd });
+    handle = await openWorktreeOrTheirs(session.worktreePath, ws, session.baseSha);
   } catch (err) {
     if (err instanceof lib.WorkspaceNotFoundError) return null;
     throw err;
@@ -665,6 +665,26 @@ export async function openWorktreeHandle(
     }
   }
   return handle;
+}
+
+/**
+ * A worktree Ri made, whose base agentex wrote down, or one the person made
+ * themselves, which has none: an imported chat stays in the worktree it ran in
+ * (`createImportSkeleton`). That one opens on the agent's base branch, as the
+ * agent's own checkout does.
+ */
+async function openWorktreeOrTheirs(
+  worktreePath: string,
+  ws: Pick<WorkspaceRecord, 'cwd' | 'baseBranch' | 'remoteName'>,
+  baseSha?: string | null,
+): Promise<import('@agentex/workspace').Workspace> {
+  const lib = await loadLib();
+  try {
+    return await lib.workspace.open(worktreePath, { source: ws.cwd });
+  } catch (err) {
+    if (!(err instanceof Error) || !err.message.includes('no base metadata')) throw err;
+    return openSourceCheckout(ws, baseSha, worktreePath);
+  }
 }
 
 /** Git's well-known empty tree: the base of a repo with no commits yet. */
@@ -726,24 +746,27 @@ export async function openFolderHandle(cwd: string): Promise<import('@agentex/wo
  * doesn't. Without a merge-base it falls back to `fallbackSha` (an execution's
  * recorded start), then HEAD, then the empty tree.
  *
+ * `folder` is a worktree of that checkout the person made, opened the same way.
+ *
  * Throws `WorkspaceNotFoundError` when the folder is gone.
  */
 async function openSourceCheckout(
   ws: Pick<WorkspaceRecord, 'cwd' | 'baseBranch' | 'remoteName'>,
   fallbackSha?: string | null,
+  folder: string = ws.cwd,
 ): Promise<import('@agentex/workspace').Workspace> {
   const lib = await loadLib();
   const { remote, branch } = await splitBaseRef(ws, ws.baseBranch ?? 'main');
   const tracking = `${remote}/${branch}`;
-  const base = (await gitOut(ws.cwd, ['rev-parse', '--verify', '--quiet', `refs/remotes/${tracking}`]))
+  const base = (await gitOut(folder, ['rev-parse', '--verify', '--quiet', `refs/remotes/${tracking}`]))
     ? tracking
     : branch;
   const baseSha =
-    (await gitOut(ws.cwd, ['merge-base', 'HEAD', base]))
+    (await gitOut(folder, ['merge-base', 'HEAD', base]))
     ?? fallbackSha
-    ?? (await gitOut(ws.cwd, ['rev-parse', '--verify', '--quiet', 'HEAD']))
+    ?? (await gitOut(folder, ['rev-parse', '--verify', '--quiet', 'HEAD']))
     ?? EMPTY_TREE_SHA;
-  return lib.workspace.open(ws.cwd, { source: ws.cwd, baseBranch: base, baseSha });
+  return lib.workspace.open(folder, { source: ws.cwd, baseBranch: base, baseSha });
 }
 
 /**

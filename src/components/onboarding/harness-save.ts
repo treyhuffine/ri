@@ -9,7 +9,7 @@ import type { HarnessId } from '@/lib/harness/registry';
  * "Make default" does (`setDefaultSelection`). Returns the tuple it saved, so
  * the caller can start the main chat over on it when it changed. Ri's skills
  * aren't tied to the harness: they went in for every harness as the
- * conversation opened (`agent-skill-install.ts`).
+ * setup card first showed (`agent-skill-install.ts`).
  */
 export async function saveHarnessSetup(input: {
   harness: HarnessId;

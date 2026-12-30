@@ -21,7 +21,7 @@ beforeEach(async () => {
   const workspaceId = q.createWorkspace({ name: 'Personal', cwd: repo, isGit: true, baseBranch: 'main', filesToCopy: [], collapsed: false, skipLiveConfirm: false, browserEnabled: false }).id;
   const created = q.createExecutionWithChat({ workspaceId, harness: 'claude', label: 'Personal work' });
   chatId = created.session.id;
-  q.updateExecution(created.execution.id, { worktreePath: worktree, branchName: 'feature', baseSha: git(worktree, 'rev-parse', 'HEAD') });
+  q.updateExecution(created.execution.id, { setupStartedAt: new Date().toISOString(), worktreePath: worktree, branchName: 'feature', baseSha: git(worktree, 'rev-parse', 'HEAD') });
   fake = installFakeHarness('claude'); fake.withProcess = true;
 });
 afterEach(async () => {

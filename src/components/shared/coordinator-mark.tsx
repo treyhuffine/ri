@@ -33,7 +33,7 @@ const LOGO_MASK: CSSProperties = {
 /**
  * The coordinator's face, wherever the user sees it: the rail's home row
  * (alone when the rail is collapsed, as on tablets), the main chat's header, its
- * messages in the first-run conversation, and the editor's preview. What it
+ * messages on the first-run setup card, and the editor's preview. What it
  * draws, in order (src/lib/coordinator/look.ts):
  *
  *   1. its image, uploaded or made in the app,

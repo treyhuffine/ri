@@ -407,7 +407,7 @@ export function IntegrationsSection({ active = true, navigation }: {
   };
 
   // `openSettings('plugins', { anchor: 'integrations:<id>' })` lands on that
-  // provider's page (the main chat's first run links each app here). Once per
+  // provider's page (the setup card links each app here). Once per
   // anchor, after the catalog has loaded, so Back still reaches the catalog.
   const { anchor, requestId } = useSettingsStore();
   const appProviderId = navigation?.page.kind === 'provider' ? navigation.page.id : undefined;
