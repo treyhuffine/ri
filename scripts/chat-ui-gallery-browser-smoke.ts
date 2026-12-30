@@ -101,7 +101,7 @@ async function main() {
       await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       return frame;
     }
-    /** A handoff's replies start in the message box, its review and go step reach the fixture, and a decision's option sends. */
+    /** A handoff's replies start in the message box, its go step reaches the fixture, a decision's option sends, a review shows and opens in place, and one asked for comes back to the chat. */
     async function exerciseHandoffs() {
       let frame = await select('handoffs');
       let card = frame.locator('[data-handoff="card"]').last();
@@ -111,27 +111,33 @@ async function main() {
       await checks.click();
       await card.getByText('What the agent checked', { exact: true }).waitFor();
       await checks.click();
-      await card.getByRole('button', { name: 'Have another agent review the code', exact: true }).click();
-      await waitForText(frame, 'Example review requested. No agent was started');
+      await card.getByRole('button', { name: 'Merge PR #81', exact: true }).click();
+      await waitForText(frame, 'Example message received');
+      frame = await select('handoffs', 'reviewing');
+      card = frame.locator('[data-handoff="card"]').last();
       await card.getByText('Another agent is reviewing it', { exact: true }).waitFor();
       await card.getByRole('button', { name: 'Cancel', exact: true }).click();
       await waitForText(frame, 'Example review cancelled');
-      await card.getByRole('button', { name: 'Merge PR #81', exact: true }).click();
-      await waitForText(frame, 'Example message received');
-      // The review button and the go step stay apart at phone width.
-      const width = page.viewportSize();
-      await page.setViewportSize({ width: 390, height: 1050 });
-      frame = await select('handoffs');
+      frame = await select('handoffs', 'reviewed');
       card = frame.locator('[data-handoff="card"]').last();
-      const review = await card.getByRole('button', { name: 'Have another agent review the code', exact: true }).boundingBox();
-      const go = await card.getByRole('button', { name: 'Merge PR #81', exact: true }).boundingBox();
-      assert(review && go, 'Handoff review and go step are visible');
-      assert(review.y + review.height <= go.y, 'Review stacks above the next step on a phone');
-      if (width) await page.setViewportSize(width);
+      await card.getByRole('button', { name: 'Read findings', exact: true }).click();
+      await card.getByText('The new menu has no label for a screen reader.').waitFor();
+      await card.getByRole('button', { name: 'Ask to address it', exact: true }).click();
+      await frame.getByText('Address the findings in the review of your handoff.', { exact: false }).waitFor();
+      frame = await select('handoffs', 'returned');
+      const returned = frame.locator('[data-review="returned"]');
+      await returned.getByText('Claude Code · opus · high effort', { exact: true }).waitFor();
+      await returned.getByRole('button', { name: 'Read findings', exact: true }).click();
+      await returned.getByText('The new menu has no label for a screen reader.').waitFor();
+      // Its agent has them already, so the handoff only shows them.
+      card = frame.locator('[data-handoff="card"]').last();
+      await card.getByRole('button', { name: 'Read findings', exact: true }).waitFor();
+      assert.equal(await card.getByRole('button', { name: 'Ask to address it', exact: true }).count(), 0);
+      frame = await select('handoffs', 'review-failed');
+      await frame.locator('[data-review="returned"]').getByText('The review stopped when Ri restarted', { exact: true }).waitFor();
       frame = await select('handoffs', 'decision');
       card = frame.locator('[data-handoff="card"]').last();
       await card.getByRole('heading', { name: 'Your decision' }).waitFor();
-      await card.locator('footer').getByRole('button', { name: 'Have another agent review the code' }).waitFor();
       await card.getByRole('button', { name: /^Merge now/ }).click();
       await waitForText(frame, 'Example message received');
     }

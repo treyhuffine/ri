@@ -607,7 +607,11 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     if (tabOnly || opts.replace) window.history.replaceState(null, '', url);
     else window.history.pushState(null, '', url);
   }, [team]);
-  const openExecution = useCallback((sessionId: string) => setActiveView(executionView(sessionId)), [setActiveView]);
+  // A chat opened from a note or task, or from a toast over one, takes its place on screen.
+  const openExecution = useCallback((sessionId: string) => {
+    closeAllSlideouts();
+    setActiveView(executionView(sessionId));
+  }, [closeAllSlideouts, setActiveView]);
   const openAgent = useCallback(
     (workspaceId: string, tab?: AgentTab) => setActiveView(agentView(workspaceId, tab)),
     [setActiveView],
@@ -619,9 +623,13 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const goHome = useCallback(() => setActiveView(HOME_VIEW), [setActiveView]);
   const workNavigation = useMemo(() => ({
     openExecution,
-    openLinkedChat: (id: string, eventId?: string) => setActiveView(executionView(id, eventId, true)),
+    openLinkedChat: (id: string, eventId?: string) => {
+      closeAllSlideouts();
+      setActiveView(executionView(id, eventId, true));
+    },
     openAgent, openTask, openNote, goHome,
     openCurrentChat: (id: string | null) => {
+      closeAllSlideouts();
       if (id) openAgent(id);
       else {
         goHome();
@@ -629,7 +637,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         setMobileTab('chat');
       }
     },
-  }), [openExecution, setActiveView, openAgent, openTask, openNote, goHome, showPanelTab]);
+  }), [openExecution, closeAllSlideouts, setActiveView, openAgent, openTask, openNote, goHome, showPanelTab]);
   const workActivity = useMemo(() => ({ activeSessionId, activeExecutionId, streamingSessionIds, backgroundSessionIds, pendingInputSessionIds, setActiveExecutionId, setSessionStreaming }), [activeSessionId, activeExecutionId, streamingSessionIds, backgroundSessionIds, pendingInputSessionIds, setActiveExecutionId, setSessionStreaming]);
 
   return (

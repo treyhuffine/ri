@@ -1,6 +1,6 @@
 ---
 title: Your phone and other devices
-description: Reach your Ri from your phone, a browser or another computer, and run agents on more than one computer.
+description: Reach your Ri from your phone, a browser, or another computer, and run agents on more than one computer.
 ---
 
 Your Ri lives on one computer, but you can check on it from anywhere. Your phone, a browser on any computer, or another computer with the desktop app all show the same Ri, always in sync. Nothing is copied to them: they're windows onto the computer that runs your Ri.
@@ -42,13 +42,13 @@ Open your HTTPS address on your phone and pair it. Then:
 
 An app on an iPhone's home screen keeps its own sign-in, apart from Safari's. If Ri asks for a pairing link when you open it there, make another one and paste it.
 
-Ri then opens like an app, with **Chat**, **Agents**, **Deck** and **More** along the bottom and a plus button for quick capture. You can talk to your main chat, check on every agent, answer their questions, capture a thought, and start a new chat on any of your computers. Your phone doesn't run agents itself.
+Ri then opens like an app, with **Chat**, **Agents**, **Deck**, and **More** along the bottom and a plus button for quick capture. You can talk to your main chat, check on every agent, answer their questions, capture a thought, and start a new chat on any of your computers. Your phone doesn't run agents itself.
 
 ## Use Ri on another computer
 
 Install the [desktop app](/docs/getting-started/install) on the other computer and choose **Connect to Ri**. Paste a pairing link made for a computer, from **Settings**, under **Devices**, on your Ri. It must be the HTTPS address. From a terminal, `ri connect` with the link does the same, then opens Ri in that computer's browser, already signed in. A link made for a phone or a tablet is refused, and still works on the device it was made for. If a computer's link is refused, update Ri on that computer first, since older versions can't read it.
 
-Connecting doesn't create a second Ri. Your tasks, notes and chats stay on the computer that runs your Ri.
+Connecting doesn't create a second Ri. Your tasks, notes, and chats stay on the computer that runs your Ri.
 
 ## Give a script its own key
 
@@ -78,7 +78,7 @@ Tick the agents you want and choose **Set up**. Ri does them one after another. 
 
 When an agent is set up on more than one computer, a new chat starts on your Home unless you say otherwise. To change that, use **New chats start on** under your computers in **Settings**, under **Devices**. A new chat from the desktop, your phone's plus button, or another agent then starts on that computer, as long as the agent is set up there. An agent that isn't stays where it was.
 
-Two things still come first. An agent can have a computer of its own, saved with **Make this the default** in **Run on**. And **Run on** picks a different computer for one chat, without changing anything else. Your schedules, heartbeat and main chat keep running on your Home, which stays on.
+Two things still come first. An agent can have a computer of its own, saved with **Make this the default** in **Run on**. And **Run on** picks a different computer for one chat, without changing anything else. Your schedules, heartbeat, and main chat keep running on your Home, which stays on.
 
 ## See which computers are online
 
@@ -94,6 +94,6 @@ A computer that stops answering turns gray within about a minute, even if it nev
 
 A computer can end up in **Devices** twice, for example when you bring in a Ri it used to run on its own, or connect it again with a new link. The old entry keeps that computer's agents and chats, and says **No longer signs in**.
 
-Choose **Same computer as…** on it and pick the computer it really is. Ri shows what moves first: the agents, the chats and anything still waiting for the old entry. The agents and chats move to that computer, and the old entry leaves the list. Anything that was waiting for the old entry is cancelled instead of sent, so nothing old runs by surprise. If the old entry was sent something and never confirmed it, Ri says so, because it may have run.
+Choose **Same computer as…** on it and pick the computer it really is. Ri shows what moves first: the agents, the chats, and anything still waiting for the old entry. The agents and chats move to that computer, and the old entry leaves the list. Anything that was waiting for the old entry is cancelled instead of sent, so nothing old runs by surprise. If the old entry was sent something and never confirmed it, Ri says so, because it may have run.
 
 Each chat carries on in the folder it was already using on that computer, with its files and terminal. Archiving one of these chats leaves that folder on the computer, so nothing in it is lost. If a chat's files or terminal don't open, update Ri on that computer.

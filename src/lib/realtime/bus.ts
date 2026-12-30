@@ -43,6 +43,8 @@ export type SessionStreamMessage =
   | { kind: 'title_changed' }
   /** Something the chat's own row says changed: its goal, or its level (docs/goals.md). */
   | { kind: 'session_changed' }
+  /** A review of this chat's work by another agent started or ended. */
+  | { kind: 'review_changed' }
   | { kind: 'chat_event'; event: ChatEventRecord }
   | { kind: 'runtime'; running: boolean }
   | { kind: 'background_tasks'; active: boolean; taskIds: string[] }
@@ -165,6 +167,12 @@ export function publishRuntime(sessionId: string, running: boolean): void {
 /** A chat's goal or level changed, so a screen showing it reads the chat again. */
 export function publishSessionChanged(sessionId: string): void {
   publish(sessionChannel(sessionId), { kind: 'session_changed' });
+}
+
+/** A review of a chat's work started or ended: its card, and the chat's state in every list. */
+export function publishReviewChanged(sessionId: string): void {
+  publish(sessionChannel(sessionId), { kind: 'review_changed' });
+  publishGlobal({ kind: 'session_updated', sessionId, reason: 'outcome' });
 }
 
 /** A chat's work finished and closed its checklist (sessions/plan-close.ts). */

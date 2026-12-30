@@ -5,7 +5,7 @@ description: One list that you and your agents share, with notes beside it, so n
 
 Your tasks and notes are the same list for you and your agents. You add a task from your phone, an agent picks it up, and your main chat sees both. Because agents do the upkeep, the list stays true without a weekly review.
 
-Something to do is a task. Something to keep, like an idea, a link or a reference, is a note.
+Something to do is a task. Something to keep, like an idea, a link, or a reference, is a note.
 
 ## Tasks
 
@@ -41,7 +41,7 @@ Notes hold everything that isn't a task: meeting notes, research, ideas, links. 
 
 ## Areas
 
-Areas group your tasks, notes and agents by part of your life, like Work, Home or Health, so you can look at one at a time. Find them on your Home under **More**, in **Areas**.
+Areas group your tasks, notes, and agents by part of your life, like Work, Home, or Health, so you can look at one at a time. Find them on your Home under **More**, in **Areas**.
 
 ## Links between things
 
@@ -49,17 +49,25 @@ Type `@` in a task or note to link another task or note. The link shows as a chi
 
 You can add images and files to a task or note too.
 
+## Send a note or task to a chat
+
+When a note is what an agent needs next, send it from where you're reading it. Open the note's **More actions** menu and choose **Send to chat**. Pick a chat, or choose **New chat** and an agent, add a message if you like, and send. You stay in the note. **Open chat** in the confirmation takes you there. If that chat is working, your message waits its turn like any other.
+
+The agent gets the note itself with your message, up to its first 20,000 characters. Tasks have the same menu.
+
+To write with the conversation in front of you, type `@` in that chat instead and pick the note. Or choose **Copy link** in the note's menu and paste it into any chat, task, or note. It turns into the same chip `@` gives you. The link works inside Ri, not in a web browser.
+
 ## Archive and delete
 
 Agents never delete anything. They archive, and archiving can be undone. You can archive or delete a task or note from its **More actions** menu. Delete is permanent, so archive when in doubt.
 
 ## Search
 
-Search (⌘K or Ctrl+K) finds any task, note, decision or capture from a few of its words, so you don't have to remember where you put something. The filters across the top narrow it to one kind: **All**, **Tasks**, **Notes**, **Decisions**, **Stream**, **Apps** once you have one, and **Commands**. Press Tab to move to the next filter, or click one. Typing `task:` or `>` picks Tasks or Commands too.
+Search (⌘K or Ctrl+K) finds any task, note, decision, or capture from a few of its words, so you don't have to remember where you put something. The filters across the top narrow it to one kind: **All**, **Tasks**, **Notes**, **Decisions**, **Stream**, **Apps** once you have one, and **Commands**. Press Tab to move to the next filter, or click one. Typing `task:` or `>` picks Tasks or Commands too.
 
 What you named a thing is how you look for it, so titles count most. A task or note titled exactly what you typed comes first, then titles that start with it, then titles that hold every word. Records with the words only in their body come after. Open work comes before done or archived work that matches as well. Words can be partial or in any order, so "blocker launch" finds "Launch blockers".
 
-Each result shows its day. To look only at recent things, open **Any time** beside the filters and pick **Past week**, **Past month** or **Past year**. You see what was made or edited in that time, best match first. Opening a task or note doesn't count as editing it. Pick a time without typing anything to see what's new. Typing `week:`, `month:` or `year:` works too, and Backspace at the start of the box takes it off.
+Each result shows its day. To look only at recent things, open **Any time** beside the filters and pick **Past week**, **Past month**, or **Past year**. You see what was made or edited in that time, best match first. Opening a task or note doesn't count as editing it. Pick a time without typing anything to see what's new. Typing `week:`, `month:` or `year:` works too, and Backspace at the start of the box takes it off.
 
 In a team, search has **Chats** in place of **Stream**.
 

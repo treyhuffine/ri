@@ -1,6 +1,6 @@
 ---
 title: Install Ri
-description: Get Ri on your Mac, Windows or Linux computer, or on a server that stays on.
+description: Get Ri on your Mac, Windows, or Linux computer, or on a server that stays on.
 ---
 
 Ri runs on one computer. That computer holds your data and runs your agents, and your phone and other computers connect to it. The computer you use every day is fine to start with. A computer that stays on, like a Mac mini or a server, keeps your agents working while your laptop sleeps, and you can [move your Home](/docs/guides/data-and-backups) there later.
@@ -35,7 +35,7 @@ On a Mac and on Linux, Ri keeps running after you close the window, and after yo
 
 ### Windows is a preview
 
-On Windows, Ri runs only while the app is open. Closing the window stops your Ri and its agents. Ri doesn't start when you log in and doesn't update itself. To update, close Ri and run the newer installer. Your tasks, notes and chats stay on the computer.
+On Windows, Ri runs only while the app is open. Closing the window stops your Ri and its agents. Ri doesn't start when you log in and doesn't update itself. To update, close Ri and run the newer installer. Your tasks, notes, and chats stay on the computer.
 
 ## On a server
 

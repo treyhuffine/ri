@@ -292,6 +292,8 @@ export function useSessionStream(sessionId: string | null): void {
       },
       // Its goal or level changed (docs/goals.md).
       session_changed: () => void queryClient.invalidateQueries({ queryKey: ['session', sessionId], exact: true }),
+      // Another agent started or ended a review of this chat's work, shown on its handoff.
+      review_changed: () => void queryClient.invalidateQueries({ queryKey: ['results'] }),
       chat_event: handleChatEvent,
       // The work finished and closed its checklist (sessions/plan-close.ts).
       plan_closed: () => void queryClient.invalidateQueries({ queryKey: planKey }),

@@ -20,6 +20,7 @@ import type { ForkedFrom } from '@/lib/forks/types';
 import type { ChatLimitState } from '@/lib/sessions/chat-limit-state';
 import type { HarnessId } from '@/lib/harness/registry';
 import type { ExplicitHarnessSelection } from '@/lib/harness/options';
+import type { ReturnedReview } from '@/lib/work-results/review-words';
 
 // ─── Attachments ──────────────────────────────────────────────
 // Generic file reference stored on any entity that can carry uploads.
@@ -2179,6 +2180,8 @@ export interface WorkResultReviewProvenance {
   reusedReviewId?: string;
   /** Server-owned opt-in policy identity, retained independently of the authoring chat. */
   automaticWorkspaceId?: string;
+  /** The assignment from another chat the asking chat was working on, which stays open until this comes back. */
+  assignmentId?: string;
   automaticRequestId?: string;
   limitations?: string[];
 }
@@ -3098,6 +3101,8 @@ export interface AgentCoordinationPayload {
   checkIn?: { runId: string; at: string };
   /** Word from a pull request watch (docs/pull-request-watch.md). It goes to the agent right away or not at all. */
   pullWatch?: { watchId: string };
+  /** A review this chat asked for, come back (`noteReviewOnChat`). `content` is what it found. */
+  review?: ReturnedReview;
   launch?: { workspaceId: string; executionId?: string; provider?: HarnessId; model?: string; modelVariant?: string | null; effort?: typeof chatSessions.$inferSelect.effort; serviceTier?: string | null; ultracode?: boolean; permissionMode?: (typeof PERMISSION_MODES)[number]; taskId?: string; deviceId?: string; label?: string };
 }
 

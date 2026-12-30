@@ -23,7 +23,7 @@ it('returns focus and pointer input after selecting or dismissing the agent devi
     const record=(kind,value)=>window.actions.push({kind,value});
     export const trpcClient=new Proxy({}, {get:()=>new Proxy({}, {get:()=>({query:async()=>({}),mutate:async()=>({})})})});
     export const useWorkspaces=()=>({data:[workspace],isLoading:false});
-    export const useRailSessions=()=>({data:{resultReviewAttention:[],pendingSessionIds:[]}});
+    export const useRailSessions=()=>({data:{pendingSessionIds:[]}});
     export const useNeedsReviewSessions=()=>({data:[]});
     export const useWorkspaceSessions=()=>({data:[]});
     export const useUpdateWorkspace=()=>({mutate:()=>{}});

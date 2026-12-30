@@ -46,7 +46,7 @@ beforeAll(async () => {
     const now=new Date().toISOString();const old='2026-01-01T00:00:00Z';
     const session=(id,label,extra={})=>({id,label,status:'active',surfaceKind:null,startedAt:now,lastActivityAt:now,lastOutcomeEventAt:null,unreadMarkerAt:null,lastViewedAt:null,workspaceName:'Builder',workspaceAttachments:[],workspaceEmoji:null,workspaceAreaId:null,...extra});
     const oldStamps={startedAt:old,lastActivityAt:old};
-    const rail={sessions:[session('approval','Ship the board',{waitingOn:'May I publish this?'}),session('reply','Review the work',{lastOutcomeEventAt:now}),session('work','Building now'),session('quiet','Quiet conversation'),session('inactive','Old work',oldStamps),session('import','Settled import',{surfaceKind:'imported_agent'})],mainChats:[{id:'main',workspaceId:'builder',lastOutcomeEventAt:now,unreadMarkerAt:null,lastViewedAt:null,preview:'Ready for review',waitingOn:'Which option do you prefer?'}],resultReviewAttention:[],pendingSessionIds:['approval','main']};
+    const rail={sessions:[session('approval','Ship the board',{waitingOn:'May I publish this?'}),session('reply','Review the work',{lastOutcomeEventAt:now}),session('work','Building now'),session('quiet','Quiet conversation'),session('inactive','Old work',oldStamps),session('import','Settled import',{surfaceKind:'imported_agent'})],mainChats:[{id:'main',workspaceId:'builder',lastOutcomeEventAt:now,unreadMarkerAt:null,lastViewedAt:null,preview:'Ready for review',waitingOn:'Which option do you prefer?'}],pendingSessionIds:['approval','main']};
     if(new URLSearchParams(location.search).has('olderOnly')){
       rail.sessions=[session('inactive','Old work',oldStamps),session('old-unread','Old unread reply',{...oldStamps,lastOutcomeEventAt:old}),session('approval','Old approval',oldStamps),session('work','Still working',oldStamps),session('import','Settled import',{...oldStamps,surfaceKind:'imported_agent'}),session('returned','Answer already returned',{...oldStamps,answerReturnedAt:old}),session('archived','Archived work',{...oldStamps,status:'archived'})];
       rail.mainChats=[];
@@ -61,6 +61,8 @@ beforeAll(async () => {
     const afterDays=resolveInactiveAfterDays(threshold===null?null:Number(threshold));
     export const useInactivity=()=>({afterDays,isInactive:s=>isSessionInactive(s,afterDays,Date.now(),streaming.has(s.id))});
     export const TeamLabel=()=>null;
+    // Send to chat and Copy link have their own test (record-share.browser.test.ts).
+    export const useRecordShare=()=>({items:null,onCloseAutoFocus(){},window:null});
     const teamIdentity=()=>({home:new URLSearchParams(location.search).get('home')??'team-a',viewer:new URLSearchParams(location.search).get('viewer')??'owner'});
     export const useHomeContext=()=>({home:{id:teamIdentity().home,kind:'team'},viewer:{id:teamIdentity().viewer},capabilities:{privatePlanning:false,administerMembers:teamIdentity().viewer==='owner'}});
     export const useOptionalHomeContext=()=>new URLSearchParams(location.search).has('teamBoard')?useHomeContext():null;
@@ -91,7 +93,7 @@ beforeAll(async () => {
     define: { 'process.env.NODE_ENV': '"development"', 'process.env': '{}' },
     plugins: [{ name: 'fixture-data', setup(api) {
       api.onResolve({filter:/\/team-context$/},()=>({path:'data',namespace:'fixture'}));
-      api.onResolve({ filter: /^(@\/contexts\/dashboard-context|next\/navigation|@\/hooks\/use-workspaces|@\/hooks\/use-inactivity|@\/components\/spaces\/team-label|@\/components\/team\/team-context|@\/components\/home\/home-context)$/ }, () => ({ path: 'data', namespace: 'fixture' }));
+      api.onResolve({ filter: /^(@\/contexts\/dashboard-context|next\/navigation|@\/hooks\/use-workspaces|@\/hooks\/use-inactivity|@\/components\/entities\/record-share|@\/components\/spaces\/team-label|@\/components\/team\/team-context|@\/components\/home\/home-context)$/ }, () => ({ path: 'data', namespace: 'fixture' }));
       api.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: fixture, loader: 'js', resolveDir: process.cwd() }));
     } }],
   });

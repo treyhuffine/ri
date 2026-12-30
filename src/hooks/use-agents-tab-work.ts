@@ -5,13 +5,12 @@ import { useWorkActivity } from '@/contexts/work-context';
 import { agentAttentionItems, type AgentAttentionItem } from '@/hooks/use-agent-attention';
 import { useInactivity } from '@/hooks/use-inactivity';
 import { useNeedsReviewSessions, useRailSessions, useWorkspaces } from '@/hooks/use-workspaces';
-import type { RailResponse, RailSession } from '@/lib/api/sessions';
+import type { RailSession } from '@/lib/api/sessions';
 import { bucketChats, foldTabsIntoChats } from '@/lib/sessions/chat-rollup';
 import { partitionListedChats } from '@/lib/sessions/inactive';
 
 type UnreadChat = NonNullable<ReturnType<typeof useNeedsReviewSessions>['data']>[number];
 type FoldedChat = ReturnType<typeof foldTabsIntoChats<UnreadChat>>[number];
-type ReviewAttention = NonNullable<RailResponse['resultReviewAttention']>[number];
 
 export interface AgentsTabWork {
   /** Agents whose own chat wants you: waiting on you first, then new replies. */
@@ -23,11 +22,8 @@ export interface AgentsTabWork {
   unreadInactive: FoldedChat[];
   /** Chats with a turn running right now, newest first. */
   working: RailSession[];
-  /** AI reviews that need your answer or failed, and ones still running. */
-  reviewsWaiting: ReviewAttention[];
-  reviewsWorking: ReviewAttention[];
   counts: {
-    /** Everything blocked on you: agents and chats waiting, reviews waiting on an answer. */
+    /** Everything blocked on you: agents and chats waiting. */
     blocked: number;
     /** The Unread tab: every row in it but the inactive ones. */
     unread: number;
@@ -48,7 +44,8 @@ export interface AgentsTabWork {
  * (it'll be unread soon), unless it's blocked. Inactive unread chats fold, the
  * one rule every list hides by.
  *
- * Working is every chat whose turn is running now. A turn blocked on you is
+ * Working is every chat whose turn is running now, or whose work another
+ * agent is reviewing. A turn blocked on you is
  * under Unread instead, so each chat is in one place. Background tasks (a dev
  * server left running) aren't the agent working, so they stay out, as on the
  * header's Working pill.
@@ -77,27 +74,17 @@ export function useAgentsTabWork(): AgentsTabWork {
     )).filter((s) => !s.executionId || !asking.has(s.executionId));
     const { active: unread, inactive: unreadInactive } = partitionListedChats(waiting, rail?.sessions ?? [], isInactive);
 
-    const pending = new Set(rail?.pendingSessionIds ?? []);
-    const reviews = rail?.resultReviewAttention ?? [];
-    const reviewsWaiting = reviews.filter((r) => pending.has(r.sessionId) || r.status === 'failed');
-    const reviewsWorking = reviews.filter(
-      (r) => !pending.has(r.sessionId) && (r.status === 'queued' || r.status === 'running'),
-    );
-
     const agentsBlocked = agents.filter((a) => a.activity === 'waiting').length;
-    const reviewsBlocked = reviewsWaiting.filter((r) => pending.has(r.sessionId)).length;
     return {
       agents,
       blocked,
       unread,
       unreadInactive,
       working,
-      reviewsWaiting,
-      reviewsWorking,
       counts: {
-        blocked: agentsBlocked + blocked.length + reviewsBlocked,
-        unread: agents.length + blocked.length + unread.length + reviewsWaiting.length,
-        working: working.length + reviewsWorking.length,
+        blocked: agentsBlocked + blocked.length,
+        unread: agents.length + blocked.length + unread.length,
+        working: working.length,
       },
     };
   }, [rail, candidates, workspaces, streamingSessionIds, pendingInputSessionIds, isInactive]);

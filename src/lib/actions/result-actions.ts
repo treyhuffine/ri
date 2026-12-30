@@ -121,7 +121,7 @@ export const resultActions = [
     handler: (context, input) => listWorkResults({ taskId: input.task_id, executionId: input.execution_id, sourceChatSessionId: input.source_chat_session_id, limit: input.limit, offset: input.offset, includeSuperseded: input.include_superseded }, context.actor?.sessionId ? workResultActorFromContext(context).userId : 'local'),
   }),
   defineAction({
-    name: 'request_result_review', description: 'On an explicit human request, independently inspect an exact saved result in a background harness. Compatible existing evidence can be reused. A deliberate rerun uses a new request_id and rerun=true. Does not accept, complete or repair work.',
+    name: 'request_result_review', description: 'On an explicit human request, independently inspect an exact saved result in a background harness. When the answer says the findings come back to this chat, end your turn instead of polling. Compatible existing evidence can be reused. A deliberate rerun uses a new request_id and rerun=true. Does not accept, complete or repair work.',
     params: { request_id: z.string().min(1).max(200), result_id: z.string().min(1), focus: z.string().optional(), ...reviewSelectionShape, rerun: z.boolean().optional() },
     mutating: true,
     handler: async (context, input) => {

@@ -1,8 +1,7 @@
 'use client';
 
 import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { ArrowRight, Check, ChevronDown, ChevronUp, Download, ExternalLink, GitPullRequest, Globe, HelpCircle, Loader2, Monitor, ScanSearch, Signpost, Square, User } from 'lucide-react';
-import { HomeLink } from '@/components/home/home-link';
+import { ArrowRight, Check, ChevronDown, ChevronUp, Download, ExternalLink, GitPullRequest, Globe, HelpCircle, Loader2, Monitor, Signpost, Square, User } from 'lucide-react';
 import { Button } from '@/components/system/button';
 import { ChoiceRow } from '@/components/system/choice-row';
 import { StatusBadge } from '@/components/system/status-badge';
@@ -14,7 +13,7 @@ import { composerTarget, composerWithin } from '@/components/chat/editor/compose
 import { changeAttributes, changeUrl } from '@/lib/client/pull-navigation';
 import { useSendMessage } from '@/hooks/use-execution';
 import { useSessionPr } from '@/hooks/use-execution-actions';
-import { useCancelResultReview, useRequestResultReview } from '@/hooks/use-results';
+import { useCancelResultReview } from '@/hooks/use-results';
 import { attachmentUrl } from '@/lib/attachments/view';
 import { currentSpaceId } from '@/lib/spaces/document';
 import { useSessionCookieReady } from '@/hooks/use-session-cookie-ready';
@@ -23,9 +22,10 @@ import { useDocumentTheme } from '@/lib/client/theme';
 import { clientIsHost } from '@/lib/api/fs';
 import type { AiReviewDetail } from '@/lib/api/results';
 import type { Attachment, WorkResultLink, WorkResultRecord, WorkResultWalkthrough } from '@/db/types';
-import { callFeedbackText, handoffOpenLinks, handoffReviewLabel, isLocalAddress, prNumberFromUrl, resultLinkUrl, resultReviewLabel, reviewReportExcerpt, sameUrl, splitHandoffFiles, stepFeedbackText } from './presentation';
-import { clearResultRequestKey, resultRequestKey } from './request-key';
+import { reviewerName } from '@/lib/work-results/review-words';
+import { callFeedbackText, currentReview, handoffOpenLinks, isLocalAddress, prNumberFromUrl, resultLinkUrl, resultReviewLabel, reviewActive, sameUrl, splitHandoffFiles, stepFeedbackText } from './presentation';
 import { ResultPreview } from './result-artifacts';
+import { ReviewLine } from './review-line';
 import { ReviewerAttention } from './result-ai-review';
 
 /** Whether this page runs on the computer the work runs on, where a local address opens. Read after mount. */
@@ -283,53 +283,25 @@ export function DetailBlock({ label, children }: { label: string; children: Reac
   );
 }
 
-type ReviewProps = { result: WorkResultRecord; reviews: AiReviewDetail[] };
-
-function reviewActive(reviews: AiReviewDetail[]) {
-  const newest = reviews[0];
-  return !!newest && (newest.status === 'queued' || newest.status === 'running');
-}
-
-/** Ask another agent to look at the work. Hidden while one is already looking. */
-export function HandoffReviewButton({ result, reviews }: ReviewProps) {
-  const request = useRequestResultReview(result.id);
-  const rerun = reviews.some((review) => !!review.report);
-  if (reviewActive(reviews)) return null;
-  const start = async () => {
-    const intent = { resultId: result.id, rerun };
-    try {
-      await request.mutateAsync({ requestId: resultRequestKey('ai-review', intent), rerun });
-      clearResultRequestKey('ai-review', intent);
-    } catch { /* The hook shows the error and keeps the retry identity. */ }
-  };
-  return (
-    <Tip label="A separate agent that didn't do this work reads it against your request, read-only, and reports what it finds">
-      <Button size="sm" disabled={request.isPending} onClick={() => void start()}>
-        {request.isPending ? <Loader2 className="animate-spin" /> : <ScanSearch />}
-        {rerun ? 'Review it again' : handoffReviewLabel(result)}
-      </Button>
-    </Tip>
-  );
-}
-
-/** How the newest review by another agent is going, or what it found. */
-export function HandoffReviewStatus({ result, reviews, canAsk }: ReviewProps & { canAsk: boolean }) {
+/**
+ * How the current review by another agent is going, or what it found.
+ * `chatId` is the chat its findings can be sent to. Its agent already has
+ * those of a review it asked for, so only the others offer that.
+ */
+export function HandoffReviewStatus({ result, reviews, chatId }: { result: WorkResultRecord; reviews: AiReviewDetail[]; chatId: string | null }) {
   const cancel = useCancelResultReview(result.id);
   const row = useRef<HTMLDivElement>(null);
-  const latest = reviews[0];
-  if (!latest) return null;
-  const active = reviewActive(reviews);
-  const excerpt = latest.report ? reviewReportExcerpt(latest.report.body) : '';
+  const current = currentReview(reviews);
+  if (!current) return null;
+  const active = reviewActive(current);
+  const told = reviews.some((review) => review.actorSessionId === chatId && (review.id === current.id || review.provenance.reusedReviewId === current.id));
   return (
     <div ref={row} data-handoff="section" className="flex flex-wrap items-center gap-2 border-t py-3 text-[13px] text-muted-foreground">
-      <span className="flex min-w-0 max-w-full items-start gap-1.5">
-        {active ? <Loader2 size={14} className="shrink-0 animate-spin" /> : latest.report ? <Check size={14} className="shrink-0 text-emerald-600 dark:text-emerald-400" /> : null}
-        <span className="min-w-0 wrap-anywhere">{resultReviewLabel(latest, result, false)}{excerpt ? `: ${excerpt}` : ''}</span>
-      </span>
-      {latest.report && <Button asChild size="xs"><HomeLink href={`/results/${latest.report.id}`}>Open its review</HomeLink></Button>}
-      {latest.report && canAsk && <Button size="xs" onClick={() => insertIntoChatComposer(row.current, 'Address the findings in the review of your handoff. ')}>Ask to address it</Button>}
-      {active && <Button size="xs" disabled={cancel.isPending} onClick={() => cancel.mutate(latest.id)}><Square size={10} />Cancel</Button>}
-      {active && latest.reviewerSessionId && <div className="basis-full"><ReviewerAttention sessionId={latest.reviewerSessionId} /></div>}
+      <ReviewLine state={active ? 'active' : current.report ? 'done' : 'none'} label={resultReviewLabel(current, result, false)} by={reviewerName(current)} report={current.report}>
+        {current.report && chatId && !told && <Button size="xs" onClick={() => insertIntoChatComposer(row.current, 'Address the findings in the review of your handoff. ')}>Ask to address it</Button>}
+        {active && <Button size="xs" disabled={cancel.isPending} onClick={() => cancel.mutate(current.id)}><Square size={10} />Cancel</Button>}
+      </ReviewLine>
+      {active && current.reviewerSessionId && <div className="basis-full"><ReviewerAttention sessionId={current.reviewerSessionId} /></div>}
     </div>
   );
 }
