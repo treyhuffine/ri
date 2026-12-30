@@ -84,8 +84,18 @@ export interface BrowserChoicesProps {
   onManage: (() => void) | null;
 }
 
+/** For a choice that opens something to type in. A menu that's closing takes the keyboard back for a moment, and what was typed by then would be replaced, so it waits for the menu to go. */
+export function useAfterMenu() {
+  const next = useRef<(() => void) | null>(null);
+  return {
+    then: (run: () => void) => () => { next.current = run; },
+    onCloseAutoFocus: (event: Event) => { event.preventDefault(); next.current?.(); next.current = null; },
+  };
+}
+
 /** Whose browser this is, and whose accounts it's signed in to. */
 export function BrowserSwitcher({ name, ...choices }: { name: string } & BrowserChoicesProps) {
+  const { then, onCloseAutoFocus } = useAfterMenu();
   const showing = choices.browsers.find(({ profile }) => profile === choices.profile);
   const label = showing?.signedInAs ? `${name} · ${showing.signedInAs}` : name;
   return (
@@ -93,7 +103,7 @@ export function BrowserSwitcher({ name, ...choices }: { name: string } & Browser
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" className="min-w-0 max-w-48" aria-label={`Browser: ${label}`}>{showing?.kind === 'incognito' && <HatGlasses aria-hidden />}<span className="truncate">{label}</span><ChevronDown /></Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-auto min-w-52 max-w-72" onCloseAutoFocus={event => event.preventDefault()}><BrowserChoices {...choices} /></DropdownMenuContent>
+      <DropdownMenuContent align="end" className="w-auto min-w-52 max-w-72" onCloseAutoFocus={onCloseAutoFocus}><BrowserChoices {...choices} onNew={then(choices.onNew)} /></DropdownMenuContent>
     </DropdownMenu>
   );
 }
