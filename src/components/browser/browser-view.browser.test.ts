@@ -376,11 +376,15 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
     const switcher = (name: string) => page.getByRole('button', { name: `Browser: ${name}`, exact: true });
     await switcher('Your browser').click();
     expect(await menu()).toEqual(['Your browser', 'Incognito', 'New profile…']);
+    await page.evaluate(() => { const left: string[] = []; Object.assign(window, { left }); document.addEventListener('focusout', event => { if (event.target instanceof HTMLInputElement) left.push(event.target.value); }, true); });
     await page.getByRole('menuitem', { name: 'New profile…' }).click();
     // Ready for a name, with the keyboard on it.
     const name = page.getByRole('textbox', { name: 'Name' });
     await expect.poll(() => name.evaluate(field => field === document.activeElement)).toBe(true);
     await page.keyboard.type('incognito');
+    // And it stays there. The menu that opened it took it back once, and the next letter replaced what was typed.
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => (window as unknown as { left: string[] }).left)).toEqual([]);
     await page.keyboard.press('Enter');
     await page.getByText('You already have a profile called incognito.').waitFor();
     view.complaints.splice(0);
