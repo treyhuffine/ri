@@ -15,7 +15,8 @@ beforeAll(async () => {
     '@/hooks/use-tasks': `
       import{useSyncExternalStore}from'react';let tasks=['One','Two'].map(title=>({id:title,title,status:'todo',areaId:'work'}));let changed;
       window.taskArrives=(title,areaId='work')=>{tasks=[...tasks,{id:title,title,status:'todo',areaId}];changed()};
-      export const useTasks=()=>({data:useSyncExternalStore(fn=>{changed=fn;return()=>{}},()=>tasks)});
+      window.asked=[];
+      export const useTasks=(filter)=>{window.asked.push(filter);return{data:useSyncExternalStore(fn=>{changed=fn;return()=>{}},()=>tasks)}};
       export const useCompleteTask=()=>({});`,
     '@/lib/trpc/client': `
       const deck={id:'d1',updatedAt:'1',createdAt:'2026-01-05 08:00:00',items:['One','Two'].map(taskId=>({taskId,rationale:''})),alternatives:[],changes:[]};
@@ -95,4 +96,8 @@ it('keeps the cards a filter hides where they are in a reorder', () => deck(asyn
   await page.getByRole('button', { name: 'Reverse' }).click();
   await shows(page, ['Two', 'One']);
   await expect.poll(() => page.evaluate('window.saved()')).toEqual(['Two', 'Hidden', 'One']);
+}));
+
+it('knows every active task, however many there are, so a save never drops a card it could not draw', () => deck(async (page) => {
+  expect(await page.evaluate('window.asked[0]')).toEqual({ status: 'active' });
 }));

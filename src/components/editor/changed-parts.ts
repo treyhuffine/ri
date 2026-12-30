@@ -44,7 +44,7 @@ export function changedParts(old: Node, next: Node): ChangedPart[] {
       if (nextA - i === nextB - j) for (; i < nextA; i += 1, j += 1) changed(olds[i], news[j]);
       else {
         const to = nextA > i ? olds[nextA - 1].end : from, end = nextB > j ? news[nextB - 1].end : start;
-        parts.push({ from, to, slice: next.slice(start, end) });
+        inside(old.slice(from, to).content, next.slice(start, end).content, from, start);
       }
       if (nextA < olds.length) { changed(olds[nextA], news[nextB]); from = olds[nextA].end; start = news[nextB].end; }
       i = nextA + 1; j = nextB + 1;
@@ -54,13 +54,17 @@ export function changedParts(old: Node, next: Node): ChangedPart[] {
   function changed({ node: a, from: at }: Placed, { node: b, from: into }: Placed) {
     if (a.isBlock && !a.isTextblock && !a.isLeaf && a.sameMarkup(b)) { compare(a.content, b.content, at + 1, into + 1); return; }
     if (!a.sameMarkup(b) || a.isLeaf) { parts.push({ from: at, to: at + a.nodeSize, slice: next.slice(into, into + b.nodeSize) }); return; }
-    // The same paragraph with other words: only the words that differ.
-    const start = a.content.findDiffStart(b.content);
-    const ends = a.content.findDiffEnd(b.content);
+    inside(a.content, b.content, at + 1, into + 1);
+  }
+
+  /** Only the words that differ, from where the two stop being the same up to where they are again. */
+  function inside(a: Fragment, b: Fragment, at: number, into: number) {
+    const start = a.findDiffStart(b);
+    const ends = a.findDiffEnd(b);
     if (start === null || !ends) return;
     // Repeated text can match from both sides. Keep the two ends past the start.
     const overlap = Math.max(0, start - Math.min(ends.a, ends.b));
-    parts.push({ from: at + 1 + start, to: at + 1 + ends.a + overlap, slice: next.slice(into + 1 + start, into + 1 + ends.b + overlap) });
+    parts.push({ from: at + start, to: at + ends.a + overlap, slice: next.slice(into + start, into + ends.b + overlap) });
   }
 }
 

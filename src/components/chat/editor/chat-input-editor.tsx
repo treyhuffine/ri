@@ -70,7 +70,7 @@ import {
   scopedDraftKey, decodeChatDraft, draftIdentity, encodeChatDraft, restoreChatDraft,
   DRAFT_STORAGE_PREFIX,
 } from './draft-storage';
-import { mergeDraft } from './draft-merge';
+import { forgetUndo, mergeDraft } from './draft-merge';
 import { pastedLines } from '@/lib/entity-refs/pasted-links';
 import { recallStep, textToDocJSON, type RecallDirection } from './history-recall';
 import { skillMarker } from '@/lib/agent-skills/parse-invocation';
@@ -332,7 +332,17 @@ export interface ChatInputEditorProps {
    * paging and merges live messages. Omit (or pass empty) to disable recall.
    */
   history?: string[];
+  /**
+   * Keep an emptied box as an empty draft instead of removing it, for a box
+   * that is open only while it has a draft: a message being changed.
+   */
+  keepEmptyDraft?: boolean;
 }
+
+/** On a change this box made because another window did. */
+const FROM_OTHER_WINDOW = 'fromOtherWindow';
+
+const EMPTY_DRAFT: ProseMirrorJSONNode = { type: 'doc', content: [{ type: 'paragraph' }] };
 
 // ─── Tunables ──────────────────────────────────────────────────
 //
@@ -340,9 +350,6 @@ export interface ChatInputEditorProps {
 // dumped raw into the textarea. Tuned to match what most AI chat apps
 // do — long enough that small snippets stay inline, short enough that
 // a stack trace or log dump becomes a chip.
-
-/** On a change this box made because another window did. */
-const FROM_OTHER_WINDOW = 'fromOtherWindow';
 
 const PASTE_AS_FILE_CHAR_THRESHOLD = 1500;
 const PASTE_AS_FILE_LINE_THRESHOLD = 30;
@@ -491,6 +498,7 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       issues,
       draftKey: requestedDraftKey,
       history,
+      keepEmptyDraft,
     },
     ref,
   ) {
@@ -570,7 +578,8 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
     // refs (no re-render) and reset whenever the doc is replaced out from
     // under navigation: send/clear, failed-send restore, draft-key switch.
     const historyIndexRef = useRef<number | null>(null);
-    const historyStashRef = useRef<EditorSnapshot | null>(null);
+    // `theirs` marks one another window wrote while this one was navigating.
+    const historyStashRef = useRef<EditorSnapshot & { theirs?: boolean } | null>(null);
     const resetHistoryNav = useCallback(() => {
       historyIndexRef.current = null;
       historyStashRef.current = null;
@@ -645,7 +654,8 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       return hasPendingFileChip(ed.getJSON() as ProseMirrorJSONNode, FILE_CHIP_NAME);
     }, []);
     /** What to keep of the draft, or null when that's nothing. */
-    const draftDoc = useCallback((ed: Editor) => ed.isEmpty ? null : withoutPendingFiles(ed.getJSON() as ProseMirrorJSONNode, FILE_CHIP_NAME), []);
+    const draftDoc = useCallback((ed: Editor) => (ed.isEmpty ? null : withoutPendingFiles(ed.getJSON() as ProseMirrorJSONNode, FILE_CHIP_NAME))
+      ?? (keepEmptyDraft ? EMPTY_DRAFT : null), [keepEmptyDraft]);
 
     // Handle one recall keypress. Returns true when it swapped the doc
     // (consuming the key), false to let the arrow move the caret normally.
@@ -734,16 +744,19 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       if (stored && !doc) return;
       // The box shows a recalled message, and the draft waits behind it.
       if (historyIndexRef.current !== null) {
-        historyStashRef.current = doc ? { doc } as EditorSnapshot : null;
+        historyStashRef.current = doc ? { doc, theirs: true } as EditorSnapshot & { theirs: boolean } : null;
         keptRef.current.set(key, doc ? encodeChatDraft(key, doc) : null);
         return;
       }
       const { schema } = ed;
       const nodeOf = (value: unknown) => value ? schema.nodeFromJSON(value) : schema.topNodeType.createAndFill()!;
       const change = mergeDraft(ed.state, nodeOf(kept && decodeChatDraft(key, kept, homeScope)), nodeOf(doc));
-      keptRef.current.set(key, stored);
-      if (change.docChanged) ed.view.dispatch(change.setMeta(FROM_OTHER_WINDOW, true));
-    }, [homeScope, draftHeld]);
+      // Gone in the other window, so this box, empty now, has nothing to put back.
+      keptRef.current.set(key, stored ?? (keepEmptyDraft ? encodeChatDraft(key, EMPTY_DRAFT) : null));
+      if (!change.docChanged) return;
+      ed.view.dispatch(change.setMeta(FROM_OTHER_WINDOW, true));
+      forgetUndo(ed.view);
+    }, [homeScope, draftHeld, keepEmptyDraft]);
 
     /** Keep what changed here since the draft was read or last written. False when that isn't stored. */
     const writeDraftSync = useCallback((key: string): boolean => {
@@ -773,6 +786,7 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       keptRef.current.set(key, encodeChatDraft(key, doc));
       // Not something typed here, so undo never takes it back or brings the last chat's words in.
       ed.chain().setMeta('addToHistory', false).setContent(doc as Parameters<typeof ed.commands.setContent>[0], { emitUpdate: true }).run();
+      forgetUndo(ed.view);
       keptRef.current.set(key, draftHeld(key, ed));
       ed.commands.setTextSelection(ed.state.doc.content.size);
     }, [draftHeld]);
@@ -998,6 +1012,7 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       // constructed with intact.
       if (previousKey && previousKey !== draftKey) {
         editor.chain().setMeta('addToHistory', false).clearContent(true).run();
+        forgetUndo(editor.view);
       }
     }, [editor, draftKey, homeScope, personalDrafts, writeDraftSync, resetHistoryNav, showDraft]);
 
@@ -1185,10 +1200,13 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
         },
         clear: () => {
           if (!editor) return;
-          // A send/clear ends any recall navigation — the stashed draft is
-          // intentionally discarded (the user committed the recalled text).
+          // A send/clear ends any recall navigation. The stashed draft is
+          // intentionally discarded (the user committed the recalled text),
+          // unless another window wrote it: that one is still being written.
+          const waiting = historyStashRef.current;
           resetHistoryNav();
-          editor.commands.clearContent(true);
+          if (waiting?.theirs && draftKeyRef.current) showDraft(editor, draftKeyRef.current, waiting.doc);
+          else editor.commands.clearContent(true);
         },
         insertTextAtCursor: (text) => {
           if (!editor) return;
@@ -1280,7 +1298,7 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
         getMarkerOutput: () => buildMarkerOutput(editor),
         getUiMessageParts: () => buildUiMessageParts(editor),
       }),
-      [editor, uploadAndInsertSafe, editorHasPendingChip, resetHistoryNav],
+      [editor, uploadAndInsertSafe, editorHasPendingChip, resetHistoryNav, showDraft],
     );
 
     return (

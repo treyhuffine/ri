@@ -13,7 +13,7 @@ import { pairInOrder, textLikeness } from '@/lib/utils/pair-in-order';
  * edit elsewhere on the other both land where they were made, on the very next
  * line too, and a line one side changed or removed never comes back. Where
  * both changed the same lines, the stored text's version comes first, then
- * what this side wrote that it doesn't already have. Nothing typed is lost.
+ * what this side wrote, without the lines both start with. Nothing typed is lost.
  * Blank lines are kept, since the editor writes an empty paragraph as one.
  */
 
@@ -97,7 +97,7 @@ export function mergeScratchpad(base: string, local: string, remote: string): st
     out.push(...o.slice(at, from));
     if (!both.mine.length || !both.theirs.length) out.push(...[...both.mine, ...both.theirs].flatMap(change => change.lines));
     else {
-      const lines = settle(written(o, from, to, both.mine), written(o, from, to, both.theirs));
+      const lines = settle(written(o, from, to, both.mine), written(o, from, to, both.theirs), from < to);
       // Both removed text here, each with a blank line on another side of it. One of the two goes with it.
       if (!lines.length && out.length && !out[out.length - 1].trim() && !o[to]?.trim()) out.pop();
       out.push(...lines);
@@ -167,15 +167,22 @@ function written(o: string[], from: number, to: number, changes: Change[]): stri
 
 const LIST_ITEM = /^\s*([-*+]|\d+[.)])\s/;
 
-/** Both sides changed the same lines. */
-function settle(local: string[], remote: string[]): string[] {
+/**
+ * Both sides changed the same lines (`rewrote`), or added some at the same
+ * place. What both wrote is there once: a rewrite the other side's includes
+ * whole, or the lines both start with. The same line further down may belong
+ * under another heading, so it stays.
+ */
+function settle(local: string[], remote: string[], rewrote: boolean): string[] {
   // Only new empty lines (Enter at the end of a line) come after the other side's.
   if (!local.some(line => line.trim())) return [...remote, ...local];
   if (!remote.some(line => line.trim())) return [...local, ...remote];
-  const theirs = new Set(remote.map(line => line.trim()).filter(Boolean));
-  const mine = local.filter(line => !line.trim() || !theirs.has(line.trim()));
-  while (mine.length > 0 && !mine[0].trim()) mine.shift();
-  if (!mine.some(line => line.trim())) return remote;
+  const [here, there] = [local, remote].map(lines => lines.map(line => line.trim()).filter(Boolean));
+  if (rewrote && there.some((_, at) => here.every((line, n) => there[at + n] === line))) return remote;
+  let shared = 0;
+  while (shared < here.length && here[shared] === there[shared]) shared += 1;
+  if (shared === here.length) return remote;
+  const mine = local.slice(local.flatMap((line, at) => (line.trim() ? [at] : []))[shared]);
   // Lines written back to back would read as one paragraph. A list item
   // after a list item stays in the same list.
   const last = remote[remote.length - 1];
@@ -195,14 +202,12 @@ export function changesStillIn(base: string, sent: string, stored: string): numb
   let count = 0;
   for (const { from, to, lines } of ours) {
     const same = now.find(change => change.from === from && change.to === to);
-    // Someone may have added more beside what was added here.
-    if (!same || (lines.length === 0 ? same.lines.length > 0 : !includesRun(same.lines, lines))) return null;
+    // Someone may have added more after what was added here. Before it, that could be the same line under a heading of theirs.
+    if (!same || (lines.length === 0 ? same.lines.length > 0 : lines.some((line, n) => same.lines[n] !== line))) return null;
     count += to - from + lines.length;
   }
   return count;
 }
-
-const includesRun = (all: string[], run: string[]) => all.some((_, at) => run.every((line, n) => all[at + n] === line));
 
 /** The fallback for versions too far apart: the stored text, then each line this side added. */
 function appendNewLines(base: string, local: string, remote: string): string {

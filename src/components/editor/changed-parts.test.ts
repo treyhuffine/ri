@@ -55,6 +55,18 @@ describe('changedParts', () => {
     expect(undone.doc.textContent).toBe(after.textContent.replace(' red', ''));
   });
 
+  it.each([
+    ['paragraph and adds one after it', doc(p('Paint door before the inspection')), doc(p('Paint red door once the new lock arrives'), p('Buy brushes'))],
+    ['item and adds one after it', doc(p('Work'), list('Paint door before the inspection')), doc(p('Work'), list('Paint red door once the new lock arrives', 'Buy brushes'))],
+  ])('leaves the caret and undo in place when someone rewrites most of the %s', (_, before, after) => {
+    const state = show(typed(before, 'Paint', ' red'), after);
+    expect(state.doc.eq(after)).toBe(true);
+    expect(state.selection.from).toBe(caretAfter(after, 'Paint red'));
+    let undone = state;
+    undo(state, tr => { undone = state.apply(tr); });
+    expect(undone.doc.textContent).toBe(after.textContent.replace(' red', ''));
+  });
+
   it('changes only the words that differ in a paragraph', () => {
     const before = doc(p('Call home at six'));
     const parts = changedParts(before, doc(p('Call home tomorrow at six')));

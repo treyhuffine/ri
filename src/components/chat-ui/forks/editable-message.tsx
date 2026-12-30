@@ -1,6 +1,6 @@
 'use client';
 
-import { useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Loader2, Pencil } from 'lucide-react';
 import { ChatInputEditor, type ChatInputEditorHandle } from '@/components/chat/editor/chat-input-editor';
 import { hasDraft, isDraftOf, removeDraft, saveDraft } from '@/components/chat/editor/draft-storage';
@@ -63,18 +63,18 @@ function MessageEditor({ event, controls, onClose }: { event: Message; controls:
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
 
-  const close = () => {
-    // The editor writes its draft once more as it goes, so it goes empty.
+  const close = useCallback(() => {
+    // The editor writes its draft once more as it goes, so it goes with nothing new to write.
     editor.current?.clear();
     removeDraft(editKey(event.id), scope);
     onClose();
-  };
-  // Sent or cancelled in another window, so it's over here too. The box empties itself first.
+  }, [event.id, scope, onClose]);
+  // Sent or cancelled in another window, so it's over here too. Emptied there to be written again, it still has its draft.
   useEffect(() => {
-    const follow = (stored: StorageEvent) => { if (isDraftOf(stored.key, editKey(event.id), scope) && !hasDraft(editKey(event.id), scope)) onClose(); };
+    const follow = (stored: StorageEvent) => { if (isDraftOf(stored.key, editKey(event.id), scope) && !hasDraft(editKey(event.id), scope)) close(); };
     window.addEventListener('storage', follow);
     return () => window.removeEventListener('storage', follow);
-  }, [event.id, scope, onClose]);
+  }, [event.id, scope, close]);
   const send = async () => {
     const box = editor.current;
     if (!box || sending || box.isEmpty() || box.hasPendingUploads()) return;
@@ -101,6 +101,7 @@ function MessageEditor({ event, controls, onClose }: { event: Message; controls:
           ariaLabel="Edit your message"
           placeholder="Write your message"
           draftKey={editKey(event.id)}
+          keepEmptyDraft
           disabled={sending}
           onContentChange={setHasContent}
           onPendingUploadsChange={setUploading}

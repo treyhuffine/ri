@@ -162,9 +162,10 @@ between, the server merges the two in the same transaction
 worked out on their own and all of them are made, so an edit on the phone
 and an edit on the desk both land where they were made, on the very next
 line too, and a line one side removed stays removed. Where both changed the
-same lines, the stored version comes first, then what this device wrote
-that it doesn't already have. Nothing typed is lost. Blank lines
-count, since the editor writes an empty paragraph as one, so a new empty
+same lines, the stored version comes first, then what this device wrote,
+without the lines both start with. The same line further down stays in
+both, since it may belong under another heading. Nothing typed is lost.
+Blank lines count, since the editor writes an empty paragraph as one, so a new empty
 line you're about to type on survives the merge.
 
 The editor then shows the merged text by replacing only the part that

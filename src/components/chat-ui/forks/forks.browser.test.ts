@@ -119,8 +119,18 @@ describe('changing a message', () => {
     await expect.poll(() => box(second).innerText()).toBe('Rewritten here');
     expect(await box(page).innerText()).toBe('Rewritten here');
 
+    // Emptied to be written again: it's still open in both.
+    await page.bringToFront();
+    await box(page).click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('Backspace');
+    await expect.poll(() => box(second).innerText()).toMatch(/^\s*$/);
+    await page.keyboard.type('From scratch');
+    await expect.poll(() => box(second).innerText()).toBe('From scratch');
+
     await editor(page).getByRole('button', { name: 'Cancel' }).click();
     await expect.poll(() => editor(second).count()).toBe(0);
+    expect(await second.evaluate(() => Object.keys(localStorage).filter(key => key.includes('edit:')))).toEqual([]);
     await page.context().close();
   });
 

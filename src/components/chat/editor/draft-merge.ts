@@ -1,6 +1,8 @@
 import type { Node } from '@tiptap/pm/model';
+import { redoDepth, undoDepth } from '@tiptap/pm/history';
 import { Selection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { Transform } from '@tiptap/pm/transform';
+import type { EditorView } from '@tiptap/pm/view';
 import { changedParts } from '@/components/editor/changed-parts';
 
 /**
@@ -8,8 +10,6 @@ import { changedParts } from '@/components/editor/changed-parts';
  * draft as both had it and `theirs` what the other window made of it. This
  * makes those changes here, around what only this window has: a file on its
  * way up, the place words are being spoken into, or a letter it just typed.
- *
- * It stays out of undo, which takes back what was typed in this window.
  */
 export function mergeDraft(state: EditorState, base: Node, theirs: Node): Transaction {
   // Where each place in `base` is in this box: past what was typed here since, then past the files.
@@ -31,6 +31,19 @@ export function mergeDraft(state: EditorState, base: Node, theirs: Node): Transa
   const left = pendingFiles(tr.doc);
   for (const [id, { node }] of files) if (!left.has(id)) tr.insert(Selection.atEnd(tr.doc).from, node);
   return tr.setMeta('addToHistory', false);
+}
+
+/**
+ * Undo starts over once the box holds words that came from somewhere else.
+ * Taking back an earlier edit takes everything between its ends, so undoing a
+ * paste would remove what another window wrote in the middle of it.
+ */
+export function forgetUndo(view: EditorView): void {
+  const { state } = view;
+  if (!undoDepth(state) && !redoDepth(state)) return;
+  // A plugin that's added again starts from nothing. The history one is known by its setting.
+  const others = state.plugins.filter(plugin => plugin.spec.config?.newGroupDelay === undefined);
+  view.updateState(state.reconfigure({ plugins: others }).reconfigure({ plugins: state.plugins }));
 }
 
 function pendingFiles(doc: Node): Map<string, { at: number; node: Node }> {

@@ -122,6 +122,26 @@ describe('writing in an empty text from two places', () => {
   });
 });
 
+describe('the same line written in two places', () => {
+  const kitchen = 'Kitchen\n\n- [ ] Paint', hall = 'Hall\n\n- [ ] Paint';
+  it('stays under both headings', () => {
+    expect(mergeScratchpad('', kitchen, hall)).toBe(`${hall}\n\n${kitchen}`);
+    expect(mergeScratchpad('Rooms', `Rooms\n\n${kitchen}`, `Rooms\n\n${hall}`)).toBe(`Rooms\n\n${hall}\n\n${kitchen}`);
+    expect(mergeScratchpad('To do', kitchen, hall)).toBe(`${hall}\n\n${kitchen}`);
+    expect(mergeScratchpad('Project A', 'Project A\n\nPending', 'Project A\n\nProject B\n\nPending')).toBe('Project A\n\nProject B\n\nPending\n\nPending');
+  });
+  it('is there once when both wrote the same beginning, or one wrote all of what the other did', () => {
+    expect(mergeScratchpad('', 'Today\n\nMilk', 'Today\n\nBread')).toBe('Today\n\nBread\n\nMilk');
+    expect(mergeScratchpad('', 'Today', 'Today\n\nBread')).toBe('Today\n\nBread');
+    expect(mergeScratchpad('Plan', 'Plan, new', 'First\nPlan, new\nLast')).toBe('First\nPlan, new\nLast');
+  });
+});
+
+it('keeps a corrected item beside its own when someone puts times around the list', () => {
+  expect(mergeScratchpad('- Buy milk\n- Call Sam', '- Buy oat milk\n- Call Sam', '- 09:00 Buy milk (15 min)\n- 10:00 Water plants (10 min)\n- 11:00 Call Sam (20 min)'))
+    .toBe('- 09:00 Buy milk (15 min)\n- Buy oat milk\n- 10:00 Water plants (10 min)\n- 11:00 Call Sam (20 min)');
+});
+
 /** Every pair of small edits to a small text, both ways round. */
 describe('any two small edits', () => {
   const base = ['a', '', 'b', '- c', '- d', '', 'e'];
@@ -182,6 +202,9 @@ describe('changesStillIn', () => {
   it("doesn't take the same change to another line for this one", () => {
     expect(changesStillIn(plan, plan.replace('Pending', 'Done'), plan.replace(/Pending$/, 'Done'))).toBeNull();
     expect(changesStillIn('A\nB\nC', 'A\nnew\nB\nC', 'A\nB\nnew\nC')).toBeNull();
+  });
+  it("doesn't take the same line under a heading someone else added for this one", () => {
+    expect(changesStillIn('Project A', 'Project A\n\nPending', 'Project A\n\nProject B\n\nPending')).toBeNull();
   });
   it("doesn't take part of a change for all of it", () => {
     expect(changesStillIn('A\n\nB', 'A!\n\nB!', 'A!\n\nB')).toBeNull();

@@ -17,6 +17,7 @@ beforeAll(async () => {
     import { TipProvider } from './src/components/ui/tip';
     import { ArtifactPreviewProvider } from './src/components/chat-ui/artifacts/artifact-preview-provider';
     import { flushChatDrafts } from './src/lib/client/chat-drafts';
+    const SENT = ['An earlier message'];
     function Page() {
       const editor = useRef(null);
       const [chat, setChat] = useState('one');
@@ -26,7 +27,7 @@ beforeAll(async () => {
         attach: (name) => void editor.current.uploadFile(new File(['x'], name, { type: 'text/plain' }), name),
         speak: (words) => words === null ? editor.current.dictation.finish('and the spoken words') : editor.current.dictation.show(words),
       }; }, []);
-      return <><ChatInputEditor ref={editor} draftKey={'exec:' + chat} placeholder="Message" />
+      return <><ChatInputEditor ref={editor} draftKey={'exec:' + chat} placeholder="Message" history={SENT} />
         <button onClick={() => setChat(chat === 'one' ? 'two' : 'one')}>Other chat</button></>;
     }
     createRoot(document.getElementById('root')).render(
@@ -136,6 +137,7 @@ it('puts spoken words beside what the other window typed meanwhile', async () =>
   await main.evaluate(() => window.composer.speak('and the'));
   await box(second).click();
   await second.keyboard.press('ControlOrMeta+ArrowLeft');
+  await second.waitForFunction(() => getSelection()?.focusOffset === 0);
   await second.keyboard.type('Today: ');
   await expect.poll(() => stored(main)).toContain('Today: Plan');
   await main.evaluate(() => window.composer.speak(null));
@@ -157,5 +159,54 @@ it('takes back only what was typed in this window', async () => {
   await expect.poll(() => box(second).innerText()).toMatch(/^\s*$/);
   await second.keyboard.press('ControlOrMeta+z');
   expect(await box(second).innerText()).toMatch(/^\s*$/);
+  expect(await stored(main)).toBe('');
+}, 30_000);
+
+it('keeps what the other window wrote in the middle of a paste that is taken back here', async () => {
+  const main = await open();
+  const second = await open(main);
+  await box(main).click();
+  await main.keyboard.insertText('Buy milk');
+  await expect.poll(() => box(second).innerText()).toBe('Buy milk');
+  await box(second).click();
+  await second.keyboard.press('ControlOrMeta+ArrowRight');
+  for (let n = 0; n < 'milk'.length; n += 1) await second.keyboard.press('ArrowLeft');
+  await second.keyboard.type('oat ');
+  await expect.poll(() => box(main).innerText()).toBe('Buy oat milk');
+
+  await box(main).click();
+  await main.keyboard.press('ControlOrMeta+z');
+  expect(await box(main).innerText()).toBe('Buy oat milk');
+  // What's typed from here on can be taken back as always.
+  await main.keyboard.press('ControlOrMeta+ArrowRight');
+  await main.keyboard.type(' today');
+  await expect.poll(() => box(second).innerText()).toBe('Buy oat milk today');
+  await main.keyboard.press('ControlOrMeta+z');
+  for (const page of [main, second]) await expect.poll(() => box(page).innerText()).toBe('Buy oat milk');
+}, 30_000);
+
+it('keeps the message being written in the other window when an earlier one is sent again here', async () => {
+  const main = await open();
+  const second = await open(main);
+  await box(main).click();
+  await main.keyboard.press('ArrowUp');
+  await expect.poll(() => box(main).innerText()).toBe('An earlier message');
+  await type(second, 'Something new');
+  await expect.poll(() => stored(main)).toContain('Something new');
+  expect(await box(main).innerText()).toBe('An earlier message');
+
+  await main.evaluate(() => window.composer.send());
+  for (const page of [main, second]) await expect.poll(() => box(page).innerText()).toBe('Something new');
+  await main.evaluate(() => window.composer.closing());
+  expect(await stored(main)).toContain('Something new');
+}, 30_000);
+
+it('leaves the box empty after an earlier message is sent again with nothing written elsewhere', async () => {
+  const main = await open();
+  await box(main).click();
+  await main.keyboard.press('ArrowUp');
+  await expect.poll(() => box(main).innerText()).toBe('An earlier message');
+  await main.evaluate(() => window.composer.send());
+  await expect.poll(() => box(main).innerText()).toMatch(/^\s*$/);
   expect(await stored(main)).toBe('');
 }, 30_000);

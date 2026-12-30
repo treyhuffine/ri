@@ -206,6 +206,16 @@ describe('LiveBodies', () => {
       expect(server.state.body).toBe(plan.replaceAll('Pending', 'Done'));
     });
 
+    it('keeps a line that never got there when someone wrote the same one under another heading', async () => {
+      const server = home('Project A');
+      const a = window_(server);
+      await expect(a.save(KEY, 'Project A\n\nPending', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))).rejects.toThrow();
+      server.edit('Project A\n\nProject B\n\nPending');
+      await a.save(KEY, 'Project A\n\nDone', server.write);
+      // Project B's own line is as it was written.
+      expect(server.state.body).toBe('Project A\n\nProject B\n\nPending\n\nDone');
+    });
+
     it('knows a moved item it saved, and an item someone added after', async () => {
       for (const theirs of ['- B\n- C\n- A', '- B\n- C\n- A\n- D']) {
         const server = home('- A\n- B\n- C');

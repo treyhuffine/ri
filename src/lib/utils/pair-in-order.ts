@@ -39,10 +39,14 @@ export function pairInOrder(
 /** The list marker and checkbox in front of a line. Every item of a list shares them, so they say nothing about which one it is. */
 const MARKER = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]\]\s+)?/;
 
+/** Shorter than this, being somewhere inside another line says nothing. */
+const MIN_INSIDE = 4;
+
 /**
  * How alike two lines or paragraphs are, from the words they start and end
  * with. More than half of the shorter one has to be the same for one to count
- * as the other one, changed.
+ * as the other one, changed. One with words added both before and after it
+ * (a time and a duration around a list item) is still that one.
  */
 export function textLikeness(one: string, other: string): number {
   if (one === other) return 1;
@@ -52,7 +56,8 @@ export function textLikeness(one: string, other: string): number {
   let start = 0, end = 0;
   while (start < most && a[start] === b[start]) start += 1;
   while (end < most - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end += 1;
-  const same = start + end;
+  const inside = most >= MIN_INSIDE && (a.length < b.length ? b.includes(a) : a.includes(b));
+  const same = inside ? most : start + end;
   // Never quite 1, which is for equal ones.
   return same * 2 > most ? Math.min(0.99, (same * 2) / (a.length + b.length)) : 0;
 }

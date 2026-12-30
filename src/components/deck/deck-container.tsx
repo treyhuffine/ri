@@ -186,7 +186,8 @@ export function DeckContainer() {
 
   // ─── Fetch real data ──────────────────────────────────────────
 
-  const { data: tasks } = useTasks({ status: 'active', limit: 300 });
+  // Every one of them: a card whose task isn't in here can't be drawn, and the next save would drop it from the deck.
+  const { data: tasks } = useTasks({ status: 'active' });
   const { data: areas } = useAreas();
   const completeTask = useCompleteTask();
   const lifecycle = useTaskLifecycle();

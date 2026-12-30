@@ -13,7 +13,7 @@
 import path from 'node:path';
 import { BrowserWindow, dialog, session, shell } from 'electron';
 import { PAIRING_TOKEN_FRAGMENT_KEY } from '../src/constants/app';
-import { HOLDS_CHANGES } from './close-guard';
+import { closeDialogDetail, HOLDS_CHANGES } from './close-guard';
 import { signInDesktopSession } from './session-auth';
 import { certificateDecision, externalLinkUrl, sameOrigin } from './trust';
 import type { SavedTeam } from './teams';
@@ -64,7 +64,7 @@ export function teamWindows(options: TeamWindowOptions) {
     return dialog.showMessageBoxSync(win, {
       type: 'question',
       message: hold === 'unsaved' ? 'Leave with unsaved changes?' : `${win.getTitle()} isn't answering`,
-      detail: hold === 'unsaved' ? 'Your text is kept on this computer and offered again when you reopen it.' : 'Anything typed there in the last moment may be lost if you leave.',
+      detail: hold === 'unsaved' ? closeDialogDetail(hold, win.getTitle()) : 'Anything typed there in the last moment may be lost if you leave.',
       buttons: ['Stay', 'Leave'],
       defaultId: 0,
       cancelId: 0,
