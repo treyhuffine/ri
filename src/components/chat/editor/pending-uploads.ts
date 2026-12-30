@@ -18,6 +18,7 @@
 /** Minimal shape of a ProseMirror / Tiptap JSON node (`editor.getJSON()`). */
 export interface ProseMirrorJSONNode {
   type?: string;
+  text?: string;
   attrs?: Record<string, unknown> | null;
   content?: ProseMirrorJSONNode[] | null;
 }
@@ -44,12 +45,24 @@ export function hasPendingFileChip(
   return false;
 }
 
-/** The draft without files that are still uploading. Null when nothing else is in it. */
+/**
+ * The draft without files that are still uploading. Null when nothing else is
+ * in it. The words on either side of one are a single text, as another window
+ * writes them, so the two never take turns correcting each other.
+ */
 export function withoutPendingFiles(doc: ProseMirrorJSONNode, chipType = 'fileChip'): ProseMirrorJSONNode | null {
   let anything = false;
   const keep = (node: ProseMirrorJSONNode): ProseMirrorJSONNode => {
     if (node.type !== 'doc' && node.type !== 'paragraph' && node.type !== 'hardBreak') anything = true;
-    return node.content ? { ...node, content: node.content.filter((child) => !(child.type === chipType && child.attrs?.pending === true)).map(keep) } : node;
+    if (!node.content) return node;
+    const content: ProseMirrorJSONNode[] = [];
+    for (const child of node.content) {
+      if (child.type === chipType && child.attrs?.pending === true) continue;
+      const last = content.at(-1);
+      if (last?.type === 'text' && child.type === 'text') content[content.length - 1] = { ...last, text: `${last.text}${child.text}` };
+      else content.push(keep(child));
+    }
+    return { ...node, content };
   };
   const rest = keep(doc);
   return anything ? rest : null;

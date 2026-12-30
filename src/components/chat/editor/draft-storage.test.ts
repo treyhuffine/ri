@@ -6,31 +6,23 @@ describe('draftStorageAction', () => {
   // fires a transient empty `onUpdate` before its restore effect runs. If
   // we treated that as "user cleared the draft" we'd delete the saved
   // draft right before reading it back, and a page reload would lose it.
-  it('does NOT delete the draft before the editor has hydrated', () => {
-    expect(
-      draftStorageAction({ isEmpty: true, hydrated: false }),
-    ).toBe('skip');
+  it('does NOT touch the draft before the editor has loaded it', () => {
+    expect(draftStorageAction({ draft: null, kept: undefined })).toBe('skip');
+    expect(draftStorageAction({ draft: 'text', kept: undefined })).toBe('skip');
   });
 
-  it('also skips a non-empty editor that has not hydrated yet', () => {
-    // Defensive: nothing should touch storage during the populate window,
-    // even if some transaction reports content.
-    expect(
-      draftStorageAction({ isEmpty: false, hydrated: false }),
-    ).toBe('skip');
+  it('removes the draft once its text is deleted or sent', () => {
+    expect(draftStorageAction({ draft: null, kept: 'text' })).toBe('remove');
   });
 
-  it('removes the draft when a hydrated editor is genuinely empty', () => {
-    // User cleared the text, or the message was just sent (clear()).
-    expect(
-      draftStorageAction({ isEmpty: true, hydrated: true }),
-    ).toBe('remove');
+  it('saves what changed', () => {
+    expect(draftStorageAction({ draft: 'text', kept: null })).toBe('save');
+    expect(draftStorageAction({ draft: 'more text', kept: 'text' })).toBe('save');
   });
 
-  it('saves a hydrated editor that has content', () => {
-    expect(
-      draftStorageAction({ isEmpty: false, hydrated: true }),
-    ).toBe('save');
+  it('leaves the draft alone when nothing changed here, since another window may have written it', () => {
+    expect(draftStorageAction({ draft: null, kept: null })).toBe('skip');
+    expect(draftStorageAction({ draft: 'text', kept: 'text' })).toBe('skip');
   });
 });
 

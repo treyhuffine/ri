@@ -96,6 +96,7 @@ const ROUTES: RouteEntry[] = [
   // The typed API, and a team's own routes for a team served this way
   // (team-process.ts).
   { pattern: /^\/api\/trpc\/(.+)$/, params: ['trpc'], load: () => import('@/app/api/trpc/[trpc]/route') as Promise<RouteModule> },
+  { pattern: /^\/api\/live$/, load: () => import('@/app/api/live/route') as Promise<RouteModule> },
   { pattern: /^\/api\/session$/, load: () => import('@/app/api/session/route') as Promise<RouteModule> },
   { pattern: /^\/api\/team\/public\/info$/, load: () => import('@/app/api/team/public/info/route') as Promise<RouteModule> },
   { pattern: /^\/api\/team\/public\/preview$/, load: () => import('@/app/api/team/public/preview/route') as Promise<RouteModule> },

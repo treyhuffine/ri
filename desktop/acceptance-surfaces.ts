@@ -1,6 +1,7 @@
-/** Public Playwright/CDP targeting for one native window with two isolated
+/** Public Playwright/CDP targeting for Ri's main native window with two isolated
  * renderers. ElectronApplication.windows() describes renderer targets, not
- * native BrowserWindows, so it cannot establish the single-window contract. */
+ * native BrowserWindows, so it cannot establish the single-window contract. Windows a person opened
+ * beside it (docs/multi-window.md) are expected only by the check that opens them. */
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import type { ElectronApplication, Locator, Page } from 'playwright-core';
@@ -23,7 +24,7 @@ export type LocalSurface = 'companion' | 'maintenance';
 /** What a window snapshot needs of the app: running code in its main process. */
 type WindowSource = Pick<ElectronApplication, 'evaluate'>;
 
-export async function nativeWindowSnapshot(app: WindowSource) {
+export async function nativeWindowSnapshot(app: WindowSource, others = 0) {
   const windows = await app.evaluate(({ BrowserWindow, WebContentsView }) => BrowserWindow.getAllWindows().map(window => ({
     id: window.id, bounds: window.getBounds(), contentBounds: window.getContentBounds(),
     visible: window.isVisible(), minimized: window.isMinimized(),
@@ -37,8 +38,9 @@ export async function nativeWindowSnapshot(app: WindowSource) {
           separateSession: contents.session !== window.webContents.session };
       }),
   })));
-  assert.equal(windows.length, 1, 'Ri must own exactly one native BrowserWindow');
-  return windows[0];
+  assert(windows.length >= 1 && windows.length <= 1 + others, `Ri must own ${others ? `up to ${1 + others} native BrowserWindows` : 'exactly one native BrowserWindow'}, not ${windows.length}`);
+  // The main window is made first.
+  return windows.reduce((main, window) => (window.id < main.id ? window : main));
 }
 
 async function pageForTarget(app: ElectronApplication, target: string): Promise<Page | undefined> {
@@ -66,11 +68,11 @@ export function describeWindow(state: Awaited<ReturnType<typeof nativeWindowSnap
   });
 }
 
-async function findPage(app: ElectronApplication, select: (state: Awaited<ReturnType<typeof nativeWindowSnapshot>>) => string[], view?: LocalSurface) {
+async function findPage(app: ElectronApplication, select: (state: Awaited<ReturnType<typeof nativeWindowSnapshot>>) => string[], view?: LocalSurface, others = 0) {
   const deadline = Date.now() + 30_000;
   let seen = 'no window';
   do {
-    const state = await nativeWindowSnapshot(app);
+    const state = await nativeWindowSnapshot(app, others);
     const views: (string | null)[] = [];
     for (const target of select(state)) {
       const page = await pageForTarget(app, target);
@@ -103,8 +105,8 @@ export function relayDesktopOutput(app: ElectronApplication, label = 'ri') {
   return app;
 }
 
-export function viewerPage(app: ElectronApplication) {
-  return findPage(app, state => [state.viewer.target]);
+export function viewerPage(app: ElectronApplication, others = 0) {
+  return findPage(app, state => [state.viewer.target], undefined, others);
 }
 
 export function localPage(app: ElectronApplication, view: LocalSurface) {

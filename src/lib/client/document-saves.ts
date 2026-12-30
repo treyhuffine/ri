@@ -1,7 +1,15 @@
 import { apiErrorStatus } from '@/lib/api/error-status';
+import { windowName } from './window-state';
 
 type Patch = Record<string, unknown>;
-export interface DocumentDraft { patch: Patch; base: Patch }
+export interface DocumentDraft {
+  patch: Patch;
+  base: Patch;
+  /** When it was last typed in. Every window can see these, so a fresh one may still be on its way from another. */
+  at?: number;
+  /** The window it was typed in (`windowName`). */
+  by?: string;
+}
 /** Editors with their own write protocol still participate in the viewer's
  * save handshake. In particular, a shared body's conflict must veto leaving. */
 interface RegisteredDocumentSave {
@@ -9,7 +17,7 @@ interface RegisteredDocumentSave {
   hasUnsaved(): boolean;
   retainDraft(): void;
 }
-interface PendingSave extends DocumentDraft {
+interface PendingSave extends Omit<DocumentDraft, 'at' | 'by'> {
   writer: (patch: Patch) => Promise<unknown>;
   timer?: ReturnType<typeof setTimeout>;
   running?: Promise<void>;
@@ -18,6 +26,9 @@ interface PendingSave extends DocumentDraft {
   failures: number;
   blocked?: boolean;
 }
+/** Its storage name, for retiring exactly this one. */
+export interface RetainedDraft { name: string; draft: DocumentDraft }
+type DraftStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>;
 const prefix = 'ri:document-draft:v1:';
 const retryDelays = [2_000, 5_000, 15_000, 30_000, 60_000];
 
@@ -29,22 +40,44 @@ function retryable(error: unknown) {
 }
 
 /** One serial writer per document, shared across page and slideout mounts.
- * Drafts are retained synchronously before the network debounce begins. */
+ * Drafts are retained synchronously before the network debounce begins.
+ *
+ * Each page keeps its own under a name nobody else writes, so one window's
+ * save never clears what another typed, and typing never replaces a draft
+ * left from before a reload. */
 export class DocumentSaveQueue {
   private pending = new Map<string, PendingSave>();
   private listeners = new Map<string, Set<() => void>>();
   private registered = new Set<RegisteredDocumentSave>();
-  constructor(private storage: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>) {}
+  private page = Math.random().toString(36).slice(2);
+  constructor(private storage: () => DraftStorage, private owner: () => string | null = () => null) {}
 
-  draft(key: string): DocumentDraft | null {
-    const text = this.storage().getItem(prefix + key);
+  private name(key: string) { return `${prefix}${key}@${this.page}`; }
+  private read(name: string): DocumentDraft | null {
+    const text = this.storage().getItem(name);
     if (!text) return null;
     const value = JSON.parse(text) as DocumentDraft;
     if (!value.patch || !value.base || typeof value.patch !== 'object' || typeof value.base !== 'object') throw new Error('Invalid retained draft');
     return value;
   }
+  /** What this page is keeping of a document until it's saved. */
+  draft(key: string): DocumentDraft | null { return this.read(this.name(key)); }
 
-  discard(key: string) { this.storage().removeItem(prefix + key); }
+  /** What other pages kept of a document: another window open now, or one from before a reload or a crash. Newest first. */
+  left(key: string): RetainedDraft[] {
+    const storage = this.storage();
+    // Drafts from before pages had their own have no name after the document's.
+    const names = Array.from({ length: storage.length }, (_, i) => storage.key(i)!)
+      .filter(name => (name === prefix + key || name.startsWith(`${prefix}${key}@`)) && name !== this.name(key));
+    return names.flatMap(name => { const draft = this.read(name); return draft ? [{ name, draft }] : []; })
+      .sort((a, b) => (b.draft.at ?? 0) - (a.draft.at ?? 0));
+  }
+
+  /** Whether a draft is still there just as it was read. Another window may have restored or discarded it since. */
+  keeps({ name, draft }: RetainedDraft) { return JSON.stringify(this.read(name)) === JSON.stringify(draft); }
+
+  /** Forget a draft, unless it was typed in since it was read. */
+  retire(retained: RetainedDraft) { if (this.keeps(retained)) this.storage().removeItem(retained.name); }
   has(key?: string) { return key ? this.pending.has(key) : [...this.pending.values()].some(state => !state.blocked) || [...this.registered].some(save => save.hasUnsaved()); }
 
   register(save: RegisteredDocumentSave) {
@@ -83,7 +116,7 @@ export class DocumentSaveQueue {
   }
 
   private persist(key: string, state: PendingSave) {
-    this.storage().setItem(prefix + key, JSON.stringify({ patch: { ...state.inFlight, ...state.patch }, base: state.base }));
+    this.storage().setItem(this.name(key), JSON.stringify({ patch: { ...state.inFlight, ...state.patch }, base: state.base, at: Date.now(), by: this.owner() ?? undefined } satisfies DocumentDraft));
   }
 
   async flush(key: string): Promise<void> {
@@ -130,7 +163,7 @@ export class DocumentSaveQueue {
       }
       // All writes are acknowledged. A denied localStorage cleanup must not
       // leave a phantom pending save that blocks close or reload forever.
-      try { this.discard(key); } catch { /* Recovery never silently replays retained drafts. */ }
+      try { this.storage().removeItem(this.name(key)); } catch { /* Recovery never silently replays retained drafts. */ }
       this.pending.delete(key);
       this.changed(key);
     })();
@@ -153,7 +186,15 @@ export class DocumentSaveQueue {
   }
 }
 
-export const documentSaves = new DocumentSaveQueue(() => window.localStorage);
+export const documentSaves = new DocumentSaveQueue(() => window.localStorage, windowName);
+
+/** How long a draft counts as another window's save in progress. Well past a save, and short enough to offer a lost one while the document is still open. */
+const IN_PROGRESS_MS = 5_000;
+
+/** Milliseconds until a draft can be called left behind rather than still being saved, or 0. One this same window left, before a reload, has nobody saving it. */
+export function draftSettlesIn(draft: DocumentDraft, reader: string | null, now = Date.now()): number {
+  return draft.at === undefined || (reader && draft.by === reader) ? 0 : Math.max(0, Math.min(IN_PROGRESS_MS, draft.at + IN_PROGRESS_MS - now));
+}
 
 export function draftDisposition(draft: DocumentDraft, current: Patch): 'saved' | 'retry' | 'conflict' {
   const equal = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);

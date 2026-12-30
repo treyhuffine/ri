@@ -223,7 +223,7 @@ describe('desktop.yml', () => {
     });
     expect(smokes('tests', 'package', 'service', 'app')).toEqual([
       'service: search', 'service: voice-engine', 'service: service-lifecycle', 'service: service-lifecycle', 'service: recovery', 'service: recovery', 'service: update', 'service: phone-web-app',
-      'app: companion', 'app: version', 'app: interaction', 'app: endurance', 'app: oauth', 'app: notifications', 'app: background', 'app: native-features', 'app: capture', 'app: voice',
+      'app: companion', 'app: version', 'app: interaction', 'app: endurance', 'app: oauth', 'app: notifications', 'app: background', 'app: multi-window', 'app: native-features', 'app: capture', 'app: voice',
     ]);
   });
 

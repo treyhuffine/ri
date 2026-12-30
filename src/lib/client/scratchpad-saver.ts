@@ -95,6 +95,8 @@ export class ScratchpadSaver {
       if (updatedAt !== this.value.updatedAt) this.changed({ updatedAt });
       return;
     }
+    // Read before the last save landed, and answered after it.
+    if (updatedAt && this.value.updatedAt && updatedAt < this.value.updatedAt) return;
     // Unsent typing here is saved against the text it was typed on, and the
     // server merges the two, so nothing is replaced under it.
     if (this.running || this.hasUnsaved()) return;

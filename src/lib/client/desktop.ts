@@ -10,18 +10,24 @@ export interface DesktopComputerStatus { appVersion: string; keepRunning: boolea
 
 export interface RiDesktop {
   platform: string;
+  /** Which of the app's windows this is, the same after a restart: `main`, or a name of its own (docs/multi-window.md). An app from before New Window gives none. */
+  windowId?: string;
+  /** Open one of Ri's own addresses in a new window. An app from before New Window has none. */
+  openWindow?(href: string): Promise<void>;
   openExternal(url: string): Promise<void>;
   onResume(callback: () => void): () => void;
   /** True once nothing would be lost, or the first thing that would be. The desktop app names it when it asks before closing. */
   onPrepareClose(callback: () => Promise<true | UnloadBlocker>): () => void;
-  onPrepareBackground(callback: () => boolean): () => void;
-  onQuickCapture(callback: () => void): () => void;
+  /** The main window only, which hides instead of closing. */
+  onPrepareBackground?(callback: () => boolean): () => void;
+  /** The main window's job. The others never hear of it. */
+  onQuickCapture?(callback: () => void): () => void;
   connection?(action: DesktopConnectionAction): Promise<DesktopConnectionState>;
   onConnectionChange?(callback: (state: DesktopConnectionState) => void): () => void;
   settings?(action: DesktopSettingsAction): Promise<DesktopSettingsStatus>;
   /** This computer's controls, including while viewing a Home elsewhere. Changes retain native consent. */
   deviceSettings?(action: DesktopDeviceSettingsAction): Promise<DesktopDeviceSettingsStatus>;
-  /** The person's own browser, made of real pages in this window. An app from before it has none. */
+  /** The person's own browser, made of real pages in the main window. Another window, or an app from before it, has none. */
   browser?: DesktopBrowserBridge;
   onOpenSettings?(callback: () => void): () => void;
   /** Settings > This computer, for a Home on this computer. */

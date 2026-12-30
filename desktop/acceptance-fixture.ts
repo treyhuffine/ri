@@ -264,14 +264,14 @@ export class AcceptanceFixture {
     Object.assign(process.env, this.env);
   }
 
-  async launchRaw(args: string[] = [], options: { source?: boolean; executable?: string; chromiumSandbox?: boolean } = {}) {
+  async launchRaw(args: string[] = [], options: { source?: boolean; executable?: string; chromiumSandbox?: boolean; others?: number } = {}) {
     this.select();
     assert(!this.app, 'Quit the current viewer before reopening it');
     console.info(`[acceptance] Launching ${this.source || options.source ? 'source' : 'packaged'} viewer with temporary home ${this.root}`);
     this.app = await _electron.launch({ executablePath: options.executable ?? (options.source || this.source ? electron as unknown as string : this.executable), args: options.source || this.source ? [path.resolve(__dirname, '../dist/desktop/main.cjs'), ...args] : args, cwd: this.base, env: this.env, chromiumSandbox: options.chromiumSandbox, timeout: 240_000 });
     relayDesktopOutput(this.app, this.report.name as string);
     await this.app.firstWindow({ timeout: 30_000 });
-    const page = await viewerPage(this.app);
+    const page = await viewerPage(this.app, options.others);
     page.setDefaultTimeout(30_000);
     // Electron can cancel beforeunload before Chromium's CDP dialog reply.
     // Playwright's automatic handler otherwise turns that benign race into
@@ -292,7 +292,8 @@ export class AcceptanceFixture {
     return page;
   }
 
-  async launch(args: string[] = [], options: { executable?: string; chromiumSandbox?: boolean } = {}) {
+  /** `others` is how many more windows the last run left to reopen. */
+  async launch(args: string[] = [], options: { executable?: string; chromiumSandbox?: boolean; others?: number } = {}) {
     const started = Date.now();
     const page = await this.launchRaw(args, options);
     await page.waitForURL(url => url.protocol === 'https:', { timeout: FIRST_START_MS });

@@ -82,7 +82,9 @@ it('goes back through blank pages in one scroll, and keeps the place', async () 
     await page.goto(fixture.url);
     await page.getByText('The queue flushes first.').waitFor();
     await page.waitForTimeout(300);
-    await page.evaluate(`${log}.scrollTop = 200`);
+    // As a wheel scrolls: it says the reader is leaving the bottom before anything moves. Without that, a chat
+    // that changes size at the same moment, as on a busy computer, glides back down first.
+    await page.evaluate(`${log}.dispatchEvent(new WheelEvent('wheel', { deltaY: -1000, bubbles: true })); ${log}.scrollTop = 200`);
     const top = 'document.querySelector("[data-event-id=latest5]").getBoundingClientRect().top';
     const before = await page.evaluate(top) as number;
     await page.getByText('An earlier answer.').waitFor({ state: 'attached' });

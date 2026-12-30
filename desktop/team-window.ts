@@ -13,6 +13,7 @@
 import path from 'node:path';
 import { BrowserWindow, dialog, session, shell } from 'electron';
 import { PAIRING_TOKEN_FRAGMENT_KEY } from '../src/constants/app';
+import { closeDialogDetail, HOLDS_CHANGES } from './close-guard';
 import { signInDesktopSession } from './session-auth';
 import { certificateDecision, externalLinkUrl, sameOrigin } from './trust';
 import type { SavedTeam } from './teams';
@@ -22,16 +23,52 @@ export interface TeamWindowOptions {
   background: () => string;
 }
 
+/** How long a page has to answer before the person is asked about it anyway. */
+const ANSWER_MS = 5_000;
+/** How long text that's being saved has to get there, and how often that's looked at. */
+const SAVING_MS = 3_000;
+const LOOK_MS = 250;
+
+const wait = <Result,>(ms: number, result: Result) => new Promise<Result>(resolve => setTimeout(resolve, ms, result));
+
+/** What leaving a page would lose. Asking has it save what it can. */
+async function holdOf(win: BrowserWindow): Promise<'unsaved' | 'no-answer' | null> {
+  for (const until = Date.now() + SAVING_MS; !win.isDestroyed();) {
+    const holds = await Promise.race([win.webContents.mainFrame.executeJavaScript(HOLDS_CHANGES).catch(() => false), wait(ANSWER_MS, 'no-answer' as const)]);
+    if (holds === 'no-answer') return holds;
+    if (!holds) return null;
+    if (Date.now() >= until) return 'unsaved';
+    await wait(LOOK_MS, undefined);
+  }
+  return null;
+}
+
 export function teamPartition(teamId: string): string {
   return `persist:ri-team-${teamId.replace(/[^A-Za-z0-9-]/g, '')}`;
 }
 
 export function teamWindows(options: TeamWindowOptions) {
   const windows = new Map<string, BrowserWindow>();
+  /** Windows a quit or an update may close without asking about them again. */
+  const agreed = new Set<BrowserWindow>();
 
   function openExternal(url: string) {
     const safe = externalLinkUrl(url);
     if (safe) void shell.openExternal(safe);
+  }
+
+  /** The person's answer about a page that would lose something. True leaves it. */
+  function askToLeave(win: BrowserWindow, hold: 'unsaved' | 'no-answer' = 'unsaved'): boolean {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    return dialog.showMessageBoxSync(win, {
+      type: 'question',
+      message: hold === 'unsaved' ? 'Leave with unsaved changes?' : `${win.getTitle()} isn't answering`,
+      detail: hold === 'unsaved' ? closeDialogDetail(hold, win.getTitle()) : 'Anything typed there in the last moment may be lost if you leave.',
+      buttons: ['Stay', 'Leave'],
+      defaultId: 0,
+      cancelId: 0,
+    }) === 1;
   }
 
   return {
@@ -47,6 +84,22 @@ export function teamWindows(options: TeamWindowOptions) {
       win.focus();
       return true;
     },
+    /**
+     * Whether every team can be left, before a quit, a restart or an update.
+     * Nothing closes here, so when someone stays, or the update then fails, they
+     * all still have their teams. False when someone stays.
+     */
+    async settle(): Promise<boolean> {
+      for (const win of [...windows.values()]) {
+        const hold = await holdOf(win);
+        if (win.isDestroyed()) continue;
+        if (hold && !askToLeave(win, hold)) { agreed.clear(); return false; }
+        agreed.add(win);
+      }
+      return true;
+    },
+    /** What they were asked for didn't happen, so closing one asks again. */
+    resume() { agreed.clear(); },
     /** Open a team, signed in as this desktop's member. A team hosted here passes its pinned certificate. */
     async open(team: SavedTeam, local?: { certificate: string }) {
       if (this.focus(team.id)) return;
@@ -72,7 +125,7 @@ export function teamWindows(options: TeamWindowOptions) {
         webPreferences: { preload: path.join(__dirname, 'team-navigation.cjs'), session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false },
       });
       windows.set(team.id, win);
-      win.on('closed', () => windows.delete(team.id));
+      win.on('closed', () => { windows.delete(team.id); agreed.delete(win); });
       win.on('page-title-updated', (event) => event.preventDefault());
       win.webContents.setWindowOpenHandler(({ url }) => {
         openExternal(url);
@@ -85,15 +138,7 @@ export function teamWindows(options: TeamWindowOptions) {
       });
       // A page holding unsaved shared text asks before it closes, as a browser would.
       win.webContents.on('will-prevent-unload', (event) => {
-        const choice = dialog.showMessageBoxSync(win, {
-          type: 'question',
-          message: 'Leave with unsaved changes?',
-          detail: 'Your text is kept on this computer and offered again when you reopen it.',
-          buttons: ['Stay', 'Leave'],
-          defaultId: 0,
-          cancelId: 0,
-        });
-        if (choice === 1) event.preventDefault();
+        if (agreed.has(win) || askToLeave(win)) event.preventDefault();
       });
       win.once('ready-to-show', () => win.show());
       try {

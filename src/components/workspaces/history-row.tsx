@@ -15,6 +15,7 @@ import { executionView } from '@/lib/client/active-view';
 import { ChatStatusLine } from './chat-status-line';
 import { WorkspaceAvatar } from './workspace-avatar';
 import { StartedMark } from './started-mark';
+import { opensInWindow } from '@/lib/client/open-window';
 
 interface HistoryRowProps {
   session: RailSession;
@@ -92,6 +93,7 @@ export function HistoryRow({
   return (
     <div
       ref={rowRef}
+      {...opensInWindow(executionView(session.id))}
       onClick={handleOpen}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}

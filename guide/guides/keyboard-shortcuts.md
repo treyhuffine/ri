@@ -32,6 +32,7 @@ These work from any screen, even while you write.
 | ⌘⇧A | Open the Board on what your agents are doing. |
 | ⌘⇧B | Open the Board on your tasks. |
 | ⌘⇧C | Open the calendar. |
+| ⌘⇧D | Open Notes & tasks. |
 
 Press a Board or calendar key again to close it. With the Board open, the other Board key switches to the other view. Apps and Schedules and Triggers are in search: press ⌘K and type their name.
 
@@ -67,7 +68,7 @@ Message recall loads in the background after the chat opens. It reaches messages
 
 | Keys | What it does |
 | --- | --- |
-| ⌘Enter | Open the task or note you're looking at as a full page. |
+| ⌘Enter | Give the task or note you're looking at a tab in **Notes & tasks**. |
 
 ## In a chat
 
@@ -104,4 +105,8 @@ Message recall loads in the background after the chat opens. It reaches messages
 | Keys | What it does |
 | --- | --- |
 | ⌘[ and ⌘] | Back and forward. |
+| ⌘N | Open a new window. |
+| ⌘-click | Open an agent, chat, note, or task in a new window. |
+| ⌘W | Close the tab you're in, in **Notes & tasks**. With no tab open, and everywhere else, close the window. |
+| Ctrl+Tab and Ctrl+Shift+Tab | The next or previous tab, in **Notes & tasks**. |
 | ⌘⇧K, from any app | Quick Capture, once you turn on **Global Quick Capture** in **Settings**, under **This computer**. You can choose other keys there. |

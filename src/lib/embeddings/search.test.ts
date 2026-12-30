@@ -236,6 +236,9 @@ describe('vector search', () => {
     db.prepare("UPDATE entity_versions SET created_at = '2025-03-10T12:00:00.000Z'").run();
     q.updateNote(edited.id, { body: 'Stripes, and spots' }, { source: 'human' });
     q.markTaskViewed(opened.id);
+    // Opening leaves updated_at alone now. It used to stamp it, and records opened then still say so.
+    expect(q.getTask(opened.id)!.updatedAt).toBe('2025-01-02T18:00:00.000Z');
+    db.prepare('UPDATE tasks SET updated_at = ? WHERE id = ?').run(new Date().toISOString(), opened.id);
     const fresh = q.createTask({ title: 'Zebra fresh' });
     return { q, db, old, opened, edited, capture, fresh };
   }
@@ -245,7 +248,7 @@ describe('vector search', () => {
     const { ftsSearch, latestRecords } = await import('./search');
     const ids = (hits: Array<{ entityId: string }>) => hits.map((hit) => hit.entityId).sort();
     const lastWeek = new Date(Date.now() - 7 * 86_400_000).toISOString();
-    // Opening a record stamps updatedAt, so a filter on it would let this one through.
+    // A filter on updatedAt would let the one only opened through.
     expect(Date.parse(q.getTask(opened.id)!.updatedAt)).toBeGreaterThan(Date.parse('2026-01-01'));
     expect(ids(ftsSearch('zebra', 20, { since: lastWeek }))).toEqual([edited.id, fresh.id].sort());
     expect(ids(ftsSearch('zebra', 20, { since: lastWeek, entityType: 'task' }))).toEqual([fresh.id]);

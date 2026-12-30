@@ -31,6 +31,8 @@ import { RowActionsMenu, type RowAction } from '@/components/shared/row-actions-
 import type { DeckItem, SubtaskItem } from '@/types/dashboard';
 import { TeamLabel } from '@/components/spaces/team-label';
 import { Tip } from '@/components/ui/tip';
+import { documentsView } from '@/lib/client/active-view';
+import { opensInWindow } from '@/lib/client/open-window';
 
 // ─── Helpers ────────────────────────────────────────────────────
 
@@ -325,6 +327,7 @@ function SortableDeckItemCard({
       <div className="pl-6 pr-20 min-w-0 overflow-hidden">
         {/* Title */}
         <InlineAction purpose="heading"
+          {...opensInWindow(documentsView({ type: 'task', id: item.taskId }))}
           onClick={() => openTask(item.taskId)}
           className="text-left max-w-full break-words"
         >
