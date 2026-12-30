@@ -25,7 +25,7 @@ beforeAll(async () => {
         closing: flushChatDrafts,
         send: () => editor.current.clear(),
         attach: (name) => void editor.current.uploadFile(new File(['x'], name, { type: 'text/plain' }), name),
-        speak: (words) => words === null ? editor.current.dictation.finish('and the spoken words') : editor.current.dictation.show(words),
+        speak: (words) => words === null ? editor.current.dictation.finish('and the spoken words', 0) : editor.current.dictation.show(words, 0),
       }; }, []);
       return <><ChatInputEditor ref={editor} draftKey={'exec:' + chat} placeholder="Message" history={SENT} />
         <button onClick={() => setChat(chat === 'one' ? 'two' : 'one')}>Other chat</button></>;

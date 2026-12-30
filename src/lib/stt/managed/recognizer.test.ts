@@ -29,9 +29,10 @@ afterEach(() => { vi.restoreAllMocks(); recognizer.stop(); fs.rmSync(root, { rec
 
 function listen(model: typeof LIVE | typeof OTHER = LIVE, vocabulary: string[] = []) {
   const texts: string[] = [];
+  const sinces: number[] = [];
   const lives: boolean[] = [];
-  const dictation = recognizer.listen(model, { vocabulary, spell: (text) => text }, { onText: (text) => texts.push(text), onLive: (live) => lives.push(live) });
-  return { dictation, texts, lives };
+  const dictation = recognizer.listen(model, { vocabulary, spell: (text) => text }, { onText: (text, since) => { texts.push(text); sinces.push(since); }, onLive: (live) => lives.push(live) });
+  return { dictation, texts, sinces, lives };
 }
 const until = (check: () => unknown, message = 'It never happened') => vi.waitFor(() => { if (!check()) throw new Error(message); }, { timeout: 8_000, interval: 5 });
 
@@ -68,6 +69,20 @@ describe('live dictation', () => {
     // The second pass is the one that knows the person's spellings.
     expect(fake.log().slice(-2)).toEqual(['close', 'run 2 Ri']);
     expect(fake.log().filter((line) => line.startsWith('load'))).toHaveLength(1);
+  });
+
+  it('says which part of the recording new words are from', async () => {
+    const { dictation, texts, sinces } = listen();
+    dictation.push(second(1));
+    await until(() => texts.at(-1) === 'word1');
+    // Half a second more says nothing yet.
+    dictation.push(second(2).subarray(0, 16_000));
+    await until(() => fake.log().filter((line) => line.startsWith('feed')).length === 2);
+    dictation.push(second(2).subarray(16_000));
+    await until(() => texts.at(-1) === 'word1 word2');
+    expect(sinces).toEqual([0, 1_000]);
+    await dictation.finish();
+    expect(dictation.settledMs).toBe(2_000);
   });
 
   it('keeps the live words of a recording too long to go over again', async () => {

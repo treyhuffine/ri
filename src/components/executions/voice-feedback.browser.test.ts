@@ -48,7 +48,7 @@ const box = async (locator: Locator) => {
 
 describe('chat composer', () => {
   const transcribing = (page: Page) => page.locator('[data-voice-transcribing]');
-  const place = (page: Page) => page.locator('[data-voice-words]');
+  const place = (page: Page) => page.locator('[data-voice-note]');
   const cancel = (page: Page) => page.getByRole('button', { name: 'Cancel', exact: true });
   const editor = (page: Page) => page.locator('.ProseMirror');
   const draft = async (page: Page) => (await editor(page).innerText()).trim();

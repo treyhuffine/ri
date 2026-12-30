@@ -24,8 +24,8 @@ export interface RecordingOptions {
   client: VoiceClient;
   /** Transcribes a finished recording, sent whole. */
   upload: (sound: Blob, signal: AbortSignal) => Promise<string>;
-  /** All the words so far. */
-  onText: (text: string) => void;
+  /** All the words so far. The new ones were said after `since`, by the clock. */
+  onText: (text: string, since: number) => void;
   /** Whether words come while the person speaks. */
   onLive: (live: boolean) => void;
   /** The Home can't transcribe this, so there's no use speaking on. */
@@ -66,13 +66,19 @@ export class Recording {
 
   /** The last words that came while it was going. */
   seen = '';
+  /** By the clock: when its first sound was made, and since when its newest words were said. */
+  private startedAt = Date.now();
+  private newestSince = 0;
 
+  /** The newest words were said after this, by the clock. */
+  get since(): number { return this.newestSince || this.startedAt; }
   get seconds(): number { return this.samples / VOICE_SAMPLE_RATE; }
 
   add(sound: Int16Array): void {
     if (this.finishing || this.abort.signal.aborted) return;
     this.pieces.push(sound);
     this.samples += sound.length;
+    this.startedAt = Date.now() - this.seconds * 1000;
     void this.send();
   }
 
@@ -103,9 +109,12 @@ export class Recording {
     if (this.link === 'lost' || this.abort.signal.aborted) return;
     if (event.type === 'ready') { this.link = 'open'; void this.send(); }
     else if (event.type === 'live') this.options.onLive(event.live);
-    else if (event.type === 'text') { this.seen = event.text; this.options.onText(event.text); }
-    else { this.link = 'lost'; this.subscription.unsubscribe(); this.done.resolve(event.text); }
+    else if (event.type === 'text') { this.seen = event.text; this.said(event.since); this.options.onText(event.text, this.since); }
+    else { this.said(event.since); this.link = 'lost'; this.subscription.unsubscribe(); this.done.resolve(event.text); }
   }
+
+  /** A Home from before this was told answers without it. Then they could be from any time since the start. */
+  private said(since = 0): void { this.newestSince = this.startedAt + since; }
 
   /** What's waiting, one send at a time. A slow connection makes them larger, never more. */
   private async send(): Promise<void> {

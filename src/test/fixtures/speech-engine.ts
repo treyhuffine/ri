@@ -99,6 +99,7 @@ export class TranscribeModel {
             log('feed ' + pcm.length / 16000);
             spend(meet('feed', pcm.length / 16000));
             const all = new Float32Array(heard.length + pcm.length); all.set(heard); all.set(pcm, heard.length); heard = all;
+            return { audioCommittedMs: Math.floor(heard.length / 16000) * 1000 };
           },
           async finalize() { log('finalize'); meet('finalize'); },
           reset() { log('close'); },

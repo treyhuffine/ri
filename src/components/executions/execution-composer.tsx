@@ -383,7 +383,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     /** A message that couldn't be sent is back in the box. Until the person sends it, nothing spoken takes it along by itself. */
     const cameBack = useRef(false);
     useLayoutEffect(() => { boxRef.current = boxKey; cameBack.current = false; return () => { boxRef.current = null; }; }, [boxKey]);
-    const voice = useVoiceInput(undefined, boxKey, (key, text) => addToChatDraft(key, text, homeScope, personalDrafts));
+    const voice = useVoiceInput(undefined, boxKey, (key, text) => addToChatDraft(key, text, homeScope, personalDrafts), () => editorRef.current?.dictation.end() ?? '');
     const clearVoiceError = voice.clearError;
     const autoSend = userState?.voiceAutoSend ?? true;
     const updateSession = useUpdateSession();
@@ -761,9 +761,9 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     // What connected apps attached to the next message, one group per app.
     const contextGroups = useConnectedContextGroups(sessionId || null);
 
-    // Voice → the draft. The words show at the caret's place while they're
-    // spoken, drawn beside the draft rather than in it, so typing goes on
-    // around them. The finished text goes in there once. Then the box is
+    // Voice → the draft. The words go in as they come, at the caret's place,
+    // to be corrected or typed around while the person speaks on. The
+    // finished text settles what they left alone. Then the box is
     // sent as it stands when auto-send is on or Enter asked for it, but
     // never when the recording ended without the person. A canceled one
     // never arrives. With a file still on its way up, it goes once that's
@@ -774,7 +774,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     const sendWhenSpoken = useRef<'auto' | 'now' | null>(null);
     const [sendWhenUploaded, setSendWhenUploaded] = useState<'auto' | 'now' | null>(null);
     const failedUploads = useRef(0);
-    const { transcript, transcriptComplete, clearTranscript, cancelRecording, failed } = voice;
+    const { transcript, transcriptComplete, clearTranscript, cancelRecording, failed, liveText, wordsSince } = voice;
     useLayoutEffect(() => {
       if (!voice.isRecording) return;
       sendWhenSpoken.current = null;
@@ -783,20 +783,21 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       failedUploads.current = editorRef.current?.failedUploads() ?? 0;
       editorRef.current?.dictation.start();
     }, [voice.isRecording]);
-    // With no words to show yet, their place says they're coming.
-    const placeText = voice.liveText || (voice.isTranscribing ? 'Transcribing…' : '');
-    useLayoutEffect(() => { if (voiceActive || failed) editorRef.current?.dictation.show(voiceActive ? placeText : ''); }, [voiceActive, failed, placeText]);
+    useLayoutEffect(() => { if (voiceActive && liveText) editorRef.current?.dictation.show(liveText, wordsSince); }, [voiceActive, liveText, wordsSince]);
+    // With no words there yet, their place says they're coming.
+    const note = voice.isTranscribing && !liveText ? 'Transcribing…' : '';
+    useLayoutEffect(() => { if (voiceActive || failed) editorRef.current?.dictation.note(note); }, [voiceActive, failed, note]);
     useLayoutEffect(() => {
       if (!transcript || voiceActive) return;
       clearTranscript();
       const editor = editorRef.current;
-      if (!editor?.dictation.finish(transcript)) return;
+      if (!editor?.dictation.finish(transcript, wordsSince)) return;
       setHasContent(true);
       const mode = sendWhenSpoken.current ?? (autoSend ? 'auto' : null);
       if (!transcriptComplete || !mode || cameBack.current || editor.failedUploads() !== failedUploads.current) return;
       if (editor.hasPendingUploads()) setSendWhenUploaded(mode);
       else void handleSend({ viaVoice: true, mode });
-    }, [transcript, transcriptComplete, clearTranscript, voiceActive, autoSend, handleSend]);
+    }, [transcript, wordsSince, transcriptComplete, clearTranscript, voiceActive, autoSend, handleSend]);
     useEffect(() => {
       const editor = editorRef.current;
       if (!sendWhenUploaded || hasPendingUploads || !editor || editor.hasPendingUploads()) return;
@@ -806,8 +807,10 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     useEffect(() => () => setSendWhenUploaded(null), [sessionId]);
     /** The person is in the box: it's read, and it's theirs to send. */
     const engage = () => { readOnEngage(); setSendWhenUploaded(null); };
-    // Canceled, or nothing was heard. After a failure its place is kept for the next try.
-    useLayoutEffect(() => { if (!voiceActive && !failed && !transcript) editorRef.current?.dictation.cancel(); }, [voiceActive, failed, transcript]);
+    // Over. After a failure its place is kept for the next try.
+    useLayoutEffect(() => { if (!voiceActive && !failed && !transcript) editorRef.current?.dictation.end(); }, [voiceActive, failed, transcript]);
+    /** Cancel takes what was said out of the box. Letting go of a recording that failed keeps the words that are there. */
+    const discardRecording = () => { editorRef.current?.dictation.discard(); cancelRecording(); };
 
     /** Enter ends a recording and sends once its words are in. */
     const handleSubmitKey = (key: SubmitKey) => {
@@ -1017,13 +1020,13 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
               // What was said is kept until it's transcribed or let go.
               <div data-slot="composer-band" data-voice-failed role="alert" className="flex items-center gap-2">
                 <MicOff size={13} aria-hidden className="shrink-0" />
-                <span className="min-w-0 flex-1">Your recording is kept, but it isn’t text yet. {failed}</span>
+                <span className="min-w-0 flex-1">{voice.failedPartly ? 'The rest of your recording is kept, but it isn’t text yet.' : 'Your recording is kept, but it isn’t text yet.'} {failed}</span>
                 <Button type="button" size="xs" variant="secondary" onClick={voice.retryRecording}>Try again</Button>
-                <Button type="button" size="xs" variant="ghost" onClick={cancelRecording}>Discard</Button>
+                <Button type="button" size="xs" variant="ghost" onClick={cancelRecording}>{voice.failedPartly ? 'Discard the rest' : 'Discard'}</Button>
               </div>
             )}
-            {/* Top: rich editor. It stays while someone speaks, with their
-              words at the caret's place, so they can go on typing. Native
+            {/* Top: rich editor. It stays while someone speaks, and their
+              words go in as they come, to be corrected or typed around. Native
               contenteditable auto-grows; max-height + overflow keep tall
               pastes scrollable.
 
@@ -1214,7 +1217,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                 <Tip label={voice.isTranscribing ? 'Stop transcribing and discard it' : 'Discard this recording'}>
                   <Button
                     type="button"
-                    onClick={voice.cancelRecording}
+                    onClick={discardRecording}
                     variant="ghost"
                     size={touchFirst ? "touch" : "sm"}
                     data-voice-cancel

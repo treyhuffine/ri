@@ -48,7 +48,7 @@ const operations = {
     return {};
   },
   // What the engine has settled on. It never takes these words back.
-  async feed({ pcm }) { await stream.feed(samples(pcm)); return { text: stream.text.committed }; },
+  async feed({ pcm }) { const { audioCommittedMs } = await stream.feed(samples(pcm)); return { text: stream.text.committed, settledMs: audioCommittedMs }; },
   async close({ finalize }) {
     // This helper took over from one that stopped, and never heard any of it.
     if (!stream && finalize) throw new Error('No stream is open.');
@@ -84,7 +84,8 @@ export interface EngineRequests {
   feed: { pcm: Buffer };
   close: { finalize: boolean };
 }
-export interface EngineReply { text?: string; words?: TimedText[]; ms: number }
+/** `settledMs`: how much of a stream's sound its words are settled for. */
+export interface EngineReply { text?: string; words?: TimedText[]; settledMs?: number; ms: number }
 type ChildMessage = ({ ready: true } & EngineReady) | { fatal: string } | ({ id: number } & EngineReply) | { id: number; error: string };
 
 /** The helper stopped, by crashing or because it had to be killed. The next request starts a new one. */
