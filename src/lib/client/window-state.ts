@@ -1,0 +1,99 @@
+'use client';
+
+/**
+ * How one window is laid out (docs/multi-window.md): whether its rail is wide,
+ * which list the rail shows, whether the column beside the page is open and on
+ * what, and its note tabs. Two windows side by side are laid out differently on
+ * purpose, so a choice made in one never moves the other.
+ *
+ * A choice is also remembered as the last one made, which is what a new window
+ * starts from. From its first look a window keeps its own copy, so what another
+ * window chooses later doesn't reach it, not even after a reload.
+ *
+ * Where the copy lives depends on what comes back. The desktop app names each
+ * window and reopens it under the same name, so there it's kept in localStorage
+ * under that name. A browser tab keeps it in sessionStorage, which is its own.
+ */
+const WINDOW_KEY = 'ri.window:';
+/** Windows closed for good leave their layout behind. Keep the ones used last. */
+const WINDOWS_KEPT = 20;
+
+/** Null when a choice had never been made anywhere the first time this window looked. */
+type Values = Record<string, string | null>;
+interface Kept { at: number; values: Values }
+
+/** The desktop app's name for this window. Null in a browser. */
+export function desktopWindowId(): string | null {
+  return typeof window === 'undefined' ? null : window.riDesktop?.windowId ?? null;
+}
+
+let cached: { id: string | null; values: Values } | null = null;
+
+function readKept(raw: string | null): Kept | null {
+  try {
+    const kept = raw ? JSON.parse(raw) as Kept : null;
+    return kept && typeof kept.values === 'object' && kept.values ? kept : null;
+  } catch { return null; }
+}
+
+function own(): Values {
+  const id = desktopWindowId();
+  if (cached?.id === id) return cached.values;
+  let values: Values = {};
+  try {
+    values = readKept(id ? window.localStorage.getItem(WINDOW_KEY + id) : window.sessionStorage.getItem(WINDOW_KEY))?.values ?? {};
+    if (id) forgetOldWindows(id);
+  } catch { /* Storage can be off. The window still keeps its layout until it closes. */ }
+  cached = { id, values };
+  return values;
+}
+
+function keep(): void {
+  const id = desktopWindowId();
+  const text = JSON.stringify({ at: Date.now(), values: own() } satisfies Kept);
+  try {
+    if (id) window.localStorage.setItem(WINDOW_KEY + id, text);
+    else window.sessionStorage.setItem(WINDOW_KEY, text);
+  } catch { /* As above. */ }
+}
+
+function forgetOldWindows(current: string): void {
+  const others = Object.keys(window.localStorage)
+    .filter((key) => key.startsWith(WINDOW_KEY) && key !== WINDOW_KEY + current)
+    .map((key) => ({ key, at: readKept(window.localStorage.getItem(key))?.at ?? 0 }))
+    .sort((a, b) => b.at - a.at);
+  for (const { key } of others.slice(WINDOWS_KEPT - 1)) window.localStorage.removeItem(key);
+}
+
+/** This window's choice, starting from the last one made anywhere. */
+export function readWindowChoice(key: string): string | null {
+  if (typeof window === 'undefined') return null;
+  const values = own();
+  if (key in values) return values[key];
+  let last: string | null = null;
+  try { last = window.localStorage.getItem(key); } catch { /* As above. */ }
+  values[key] = last;
+  keep();
+  return last;
+}
+
+export function writeWindowChoice(key: string, value: string): void {
+  if (typeof window === 'undefined') return;
+  own()[key] = value;
+  keep();
+  try { window.localStorage.setItem(key, value); } catch { /* As above. */ }
+}
+
+/** Something only this window has, such as its open tabs. A new window starts without it. */
+export function readWindowOnly(key: string): string | null {
+  return typeof window === 'undefined' ? null : own()[key] ?? null;
+}
+
+export function writeWindowOnly(key: string, value: string): void {
+  if (typeof window === 'undefined') return;
+  own()[key] = value;
+  keep();
+}
+
+/** For tests: this page is a different window now. */
+export function _resetWindowState(): void { cached = null; }

@@ -10,6 +10,8 @@ export interface DesktopComputerStatus { appVersion: string; keepRunning: boolea
 
 export interface RiDesktop {
   platform: string;
+  /** Which of the app's windows this is, the same after a restart: `main`, or a name of its own (docs/multi-window.md). An app from before New Window gives none. */
+  windowId?: string;
   openExternal(url: string): Promise<void>;
   onResume(callback: () => void): () => void;
   /** True once nothing would be lost, or the first thing that would be. The desktop app names it when it asks before closing. */
