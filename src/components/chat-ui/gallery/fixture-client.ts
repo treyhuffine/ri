@@ -27,4 +27,5 @@ const link: TRPCLink<AppRouter> = () => ({ op }) => observable(observer => {
 export const trpcClient = createTRPCClient<AppRouter>({ links: [link] });
 export const terminalTRPCClient = trpcClient;
 export const browserTRPCClient = trpcClient;
+export const voiceTRPCClient = trpcClient;
 export const trpc = createTRPCOptionsProxy<AppRouter>({ client: trpcClient, queryClient: () => fixtureQueryClient });

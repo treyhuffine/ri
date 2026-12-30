@@ -30,6 +30,16 @@ An app is an ordinary MCP server in its own git repository, so you can read, cha
 
 If an app is already running, on this computer or online, use **Add app** and paste the MCP address it shows, like `http://127.0.0.1:4310/mcp`.
 
+## Talk and take photos in an app
+
+An app can take your voice and your photos, if it was built to.
+
+When you tap an app's button to talk, Ri opens its own panel at the bottom of the app and listens there. You see the microphone is on, and with some speech models you see your words as you say them. Tap **Done** and the app gets the words. Tap **Cancel** and it gets nothing. The app never gets the microphone or the recording. If an app asks to listen and you didn't tap anything, Ri asks you first. It's the same voice you use in chats, so [set it up once](/docs/guides/voice) and every app has it.
+
+Add a photo with the app's own photo button, from your camera or your library. An app can also ask Ri to read a photo, so a picture of a page becomes text you can search. That uses your own model through Ri, works with Claude or Codex as your default harness, and only for an app you allowed to do it.
+
+If an app you built doesn't do this yet, use **Change app** and ask for it.
+
 ## Update an app
 
 When a recommended app has a new version, its card in your library shows **Update to** with the version. Click it and the app's page shows each step as Ri downloads the new version, checks it, and switches over. The version you have keeps running until the new one passes its checks, so a failed check changes nothing. If you changed the app yourself, the builder brings your change and the update together first.
