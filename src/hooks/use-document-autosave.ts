@@ -115,7 +115,7 @@ export function useDocumentAutosave<Input extends { id: string }>(
       toast.error('Could not retain your draft. Keep this window open until changes are saved.');
       void documentSaves.flush(key).catch(() => {});
     }
-  }, [id, key, writer, credential]);
+  }, [id, key, kind, writer, credential]);
 
   const loaded = !!entity;
   const saveNow = useRef(save);

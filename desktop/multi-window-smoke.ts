@@ -1,9 +1,11 @@
 /** Several windows of the real app at once (docs/multi-window.md), in a temporary
  * home: opening them, closing one, quitting with text still unsaved in every one,
  * and all of them coming back. Only native dialogs are controlled.
- * RI_DESKTOP_PACKAGE=... pnpm exec tsx desktop/multi-window-smoke.ts, or without
- * a package after `pnpm desktop:build`, from source. */
+ * RI_DESKTOP_PACKAGE=... pnpm desktop:multi-window-smoke, or without a package
+ * from source, after `pnpm desktop:build`. That uses the production build
+ * `node desktop/launch.mjs --build-only` leaves, or Next's dev server without one. */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import type { BrowserWindow } from 'electron';
@@ -11,16 +13,18 @@ import type { Page } from 'playwright-core';
 import { serviceStatus } from '../src/lib/service/client';
 import { acceptance, api, bounded, eventually, hydrated } from './acceptance-fixture';
 import { noteTitleField } from './renderer-locators';
+import { TRANSPORT_STORAGE_KEY } from '../src/lib/trpc/transport-state';
 
 interface Dialogs { asked: { message: string; detail: string; buttons: string[]; window: number | null }[]; response: number }
 type NativeFixture = typeof globalThis & { riWindowDialogs: Dialogs };
 
 const source = !process.env.RI_DESKTOP_PACKAGE;
+const development = source && !fs.existsSync(path.resolve(__dirname, '../.next-desktop/BUILD_ID'));
 
 void acceptance('multi-window-smoke', async fixture => {
   let main = await fixture.launch();
-  // From source every page and route is compiled the first time it's asked for, longer than a check waits.
-  if (source) await main.evaluate(async routes => { for (const route of routes) await fetch(route).catch(() => {}); }, ['/api/notes', '/api/tasks', '/notes', '/note/none', '/task/none', '/api/trpc/notes.get', '/']);
+  // Next's dev server compiles every page and route the first time it's asked for, longer than a check waits.
+  if (development) await main.evaluate(async routes => { for (const route of routes) await fetch(route).catch(() => {}); }, ['/api/notes', '/api/tasks', '/notes', '/note/none', '/task/none', '/api/trpc/notes.get', '/']);
   const service = await serviceStatus();
   const database = path.join(fixture.root, 'data.db');
   const stored = (id: string) => {
@@ -58,6 +62,12 @@ void acceptance('multi-window-smoke', async fixture => {
     const [page] = await Promise.all([fixture.app!.waitForEvent('window', { timeout: 60_000 }), open()]);
     return ready(page);
   };
+  /** The other windows after a restart. Playwright also lists the app's own loading page. */
+  const restored = async (expected: number) => {
+    const shown = () => fixture.app!.windows().filter(page => page !== main && page.url().startsWith('https:'));
+    await eventually(async () => shown().length === expected, 'the pages of the other windows', 60_000);
+    return Promise.all(shown().map(ready));
+  };
   const openFrom = (page: Page, href: string) => opened(() => page.evaluate(href => window.riDesktop!.openWindow!(href), href));
   const body = (page: Page) => page.locator('.rich-editor-body[contenteditable="true"]').filter({ visible: true }).first();
   const type = async (page: Page, text: string) => {
@@ -66,9 +76,16 @@ void acceptance('multi-window-smoke', async fixture => {
     await page.keyboard.type(` ${text}`);
   };
   const close = (page: Page) => native(page, window => window.close());
-  /** Saves this page makes fail, as with the Home out of reach. */
-  const blockSaves = (page: Page) => page.route('**/api/trpc/notes.update*', route => route.abort());
-  const allowSaves = (page: Page) => page.unroute('**/api/trpc/notes.update*');
+  /** Saves this page makes fail, as with the Home out of reach. They're sent over HTTP meanwhile, which can be stopped. */
+  const saves = (url: URL) => url.pathname === '/api/trpc/notes.update';
+  const blockSaves = async (page: Page) => {
+    await page.evaluate(key => localStorage.setItem(key, 'http'), TRANSPORT_STORAGE_KEY);
+    await page.route(saves, route => route.abort('connectionrefused'));
+  };
+  const allowSaves = async (page: Page) => {
+    await page.unroute(saves);
+    await page.evaluate(key => localStorage.removeItem(key), TRANSPORT_STORAGE_KEY);
+  };
   const alive = async (page: Page) => {
     assert.equal(page.isClosed(), false);
     await page.waitForFunction(() => !document.body.inert);
@@ -77,6 +94,12 @@ void acceptance('multi-window-smoke', async fixture => {
 
   await controlDialogs();
   assert.equal(await count(), 1);
+  // The server only knows dark. The head script corrects the document before it's drawn, so nothing
+  // inside may say it again, or a window in light opens dark.
+  assert.deepEqual(await main.evaluate(async () => {
+    const page = new DOMParser().parseFromString(await (await fetch('/')).text(), 'text/html');
+    return [...page.querySelectorAll('.dark')].map(element => element.tagName);
+  }), ['HTML']);
   assert.deepEqual(await main.evaluate(() => { const desktop = window.riDesktop!; return [desktop.windowId, typeof desktop.browser, typeof desktop.onQuickCapture, typeof desktop.openWindow]; }),
     ['main', 'object', 'function', 'function']);
 
@@ -174,8 +197,7 @@ void acceptance('multi-window-smoke', async fixture => {
   main = await fixture.launch([], { others: 2 });
   await controlDialogs();
   await eventually(async () => await count() === 3, 'the other windows back', 60_000);
-  const others = fixture.app!.windows().filter(page => page !== main);
-  for (const page of others) await ready(page);
+  const others = await restored(2);
   const back = await Promise.all(others.map(async page => ({ page, path: new URL(page.url()).pathname, name: await page.evaluate(() => window.riDesktop!.windowId) })));
   assert.deepEqual(back.map(each => each.name).sort(), names);
   assert.deepEqual(back.map(each => each.path).sort(), [`/note/${notes[1].id}`, `/note/${notes[2].id}`].sort());
@@ -201,8 +223,8 @@ void acceptance('multi-window-smoke', async fixture => {
   await fixture.quit();
   main = await fixture.launch([], { others: 1 });
   await eventually(async () => await count() === 2, 'only the window left open back', 60_000);
-  await ready(fixture.app!.windows().find(page => page !== main)!);
+  await restored(1);
   await new Promise(resolve => setTimeout(resolve, 1_000));
   assert.equal(await count(), 2);
   fixture.check('A window closed before quitting does not come back');
-}, source ? { source: true, development: true } : {}).catch(error => { console.error(error); process.exitCode = 1; });
+}, { source, development }).catch(error => { console.error(error); process.exitCode = 1; });

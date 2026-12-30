@@ -66,7 +66,6 @@ export function DashboardShell() {
   const params = useSearchParams();
   const allAgents = team && params.get('view') === 'agents';
   const {
-    theme,
     activeView, showPanelTab, setMobileTab, setPanelTab,
     goHome,
     openExecution,
@@ -237,9 +236,9 @@ export function DashboardShell() {
   }, [tier, setPanelTab, showPanelTab]));
 
   return (
-    <div className={cn(
-      theme === 'dark' ? 'dark' : '',
-    )}>
+    // Light or dark is the document's to say (`APPEARANCE_SCRIPT`). The server only knows
+    // dark, so a class here showed a dark page in a light window until React started.
+    <div>
       {!team && <><PersonalDashboardServices /><WindowTitle view={activeView} /></>}
       <HomeShell header={<div className="hidden md:block"><TopHud /></div>}>
         {/* One layout for the viewport (useViewportTier). All three render

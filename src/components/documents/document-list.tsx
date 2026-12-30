@@ -197,10 +197,10 @@ function DocumentRow({ row, selected, onOpen, onToggle }: { row: NoteItem | Task
   const doc: DocumentRef = { type: row.type, id: row.id };
   const late = row.type === 'task' && row.status !== 'done' ? calendarDaysUntil(row.deadline) : null;
   return (
-    <div className="relative h-[28px]" {...opensInWindow({ kind: 'documents', doc })}>
+    <div className="relative flex h-[28px] items-stretch" {...opensInWindow({ kind: 'documents', doc })}>
       <Tip label={row.title} onlyWhenTextHidden side="right">
         <MenuAction type="button" density="compact" selected={selected} aria-current={selected ? 'page' : undefined} onClick={() => onOpen(doc)}
-          className="flex h-full w-full items-center gap-2 text-left">
+          className="flex w-full items-center gap-2 text-left">
           {row.type === 'note'
             ? row.link ? <ExternalLink size={13} className="shrink-0 text-muted-foreground/60" /> : <NoteIcon body={row.body} size={13} className="shrink-0 text-muted-foreground/60" />
             // The circle sits over this gap. A button can't hold another.
