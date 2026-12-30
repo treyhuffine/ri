@@ -335,7 +335,8 @@ export function DeckContainer() {
 
   // ─── Follow changes made elsewhere ──────────────────────────
   // Another window reordering, or the morning refresh replacing the deck.
-  // Our own save comes back here too, already shown.
+  // Our own save comes back here too, already shown. Changes aren't replayed
+  // to a window that was hidden or asleep, so it asks on reconnecting.
   useEffect(() => {
     if (activeDeckRecord) shownStamp.current = deckStamp(activeDeckRecord);
   }, [activeDeckRecord]);
@@ -357,10 +358,12 @@ export function DeckContainer() {
     if (!tasks) return;
     return pageStream().subscribeGlobal((event, data) => {
       const change = data as { entity?: string; id?: string } | null;
-      if (event !== 'entity_updated' || change?.entity !== 'deck' || !activeDeckRecord) return;
+      const reconnected = event === 'ready';
+      if (!activeDeckRecord || (!reconnected && (event !== 'entity_updated' || change?.entity !== 'deck'))) return;
       // An older version opened from a chat stays as it is.
-      if (activeDeckRecord.supersededAt && change.id !== activeDeckRecord.id) return;
-      const read = change.id === activeDeckRecord.id
+      const thisOne = reconnected ? !!activeDeckRecord.supersededAt : change?.id === activeDeckRecord.id;
+      if (activeDeckRecord.supersededAt && !thisOne) return;
+      const read = thisOne
         ? trpcClient.deck.get.query({ params: { id: activeDeckRecord.id } })
         : trpcClient.deck.current.query({});
       read.then((record) => {

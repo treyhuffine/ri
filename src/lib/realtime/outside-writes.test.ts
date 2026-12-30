@@ -75,6 +75,22 @@ it('announces what another process writes and deletes, and nothing when nothing 
   } finally { other.close(); release(); }
 });
 
+it("doesn't announce this server's own writes a second time when another process writes", () => {
+  const ours = q.createNote({ title: 'Ours', body: '' });
+  const gone = q.createNote({ title: 'Gone', body: '' });
+  const theirs = q.createNote({ title: 'Theirs', body: '' });
+  const release = outside.followOutsideWrites();
+  const other = new Database(path.join(root, 'data.db'));
+  try {
+    q.updateNote(ours.id, { body: 'typed in a window' }, human);
+    q.deleteNote(gone.id);
+    heard = [];
+    other.prepare("UPDATE notes SET updated_at = '2099-01-03T00:00:00.000Z' WHERE id = ?").run(theirs.id);
+    outside.announceOutsideWrites();
+    expect(heard).toEqual([`note:${theirs.id}`]);
+  } finally { other.close(); release(); }
+});
+
 it('sends them to a page, and looks only while a page is listening', () => {
   vi.useFakeTimers();
   const other = new Database(path.join(root, 'data.db'));

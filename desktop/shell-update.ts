@@ -68,8 +68,8 @@ export async function downloadDesktopUpdateInBackground(): Promise<string | unde
 
 /** Every open window's side of an app update. */
 export interface UpdatingWindows {
-  /** Each one saves and stops taking input. False when the person keeps something open. */
-  prepare(): Promise<boolean>;
+  /** Each one saves and stops taking input. False when the person keeps something open. `installing` once nothing else comes before the installer. */
+  prepare(installing?: boolean): Promise<boolean>;
   /** The installer is closing the app now. */
   install(): void;
   /** The app is staying after all, so each one takes input again. */
@@ -84,7 +84,7 @@ export async function relaunchWithHome(homeVersion: string, windows: UpdatingWin
   let handedOff = false;
   try {
     const release = await checkRelease();
-    if (release.version !== backgroundVersion || !(await windows.prepare())) return;
+    if (release.version !== backgroundVersion || !(await windows.prepare(true))) return;
     await installShellUpdate(autoUpdater, nativeUpdater, () => { windows.install(); handedOff = true; });
   } catch (error) { console.info('[desktop] The app will update at its next start:', error instanceof Error ? error.message : 'Failed'); }
   finally { updating = false; if (!handedOff) windows.resume(); }
@@ -135,7 +135,7 @@ export async function updateDesktop(window: BrowserWindow, windows: UpdatingWind
     }
     // Recheck immediately before installation, including any input admitted
     // while another native dialog temporarily resumed the renderer.
-    if (!(await windows.prepare())) return;
+    if (!(await windows.prepare(true))) return;
     // The save handshake and native staging may themselves have taken time.
     // Refuse an explicit installation of stale, withdrawn, or replaced bytes.
     assertSameShellRelease(release, await checkRelease());

@@ -158,12 +158,12 @@ save the network lost. Leaving the page waits on it like a note's body
 
 Each save says which text it started from. When another device saved in
 between, the server merges the two in the same transaction
-(`mergeScratchpad`), a three-way merge by line. Lines both sides kept line
-the versions up, and between them each stretch takes whichever side changed
-it, so an edit on the phone and an edit on the desk both land where they
-were made, and a line one side removed stays removed. Where both changed
-the same stretch, the stored version comes first, then what this device
-wrote that it doesn't already have. Nothing typed is lost. Blank lines
+(`mergeScratchpad`), a three-way merge by line. Each side's changes are
+worked out on their own and all of them are made, so an edit on the phone
+and an edit on the desk both land where they were made, on the very next
+line too, and a line one side removed stays removed. Where both changed the
+same lines, the stored version comes first, then what this device wrote
+that it doesn't already have. Nothing typed is lost. Blank lines
 count, since the editor writes an empty paragraph as one, so a new empty
 line you're about to type on survives the merge.
 

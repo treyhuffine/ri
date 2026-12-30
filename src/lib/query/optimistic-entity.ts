@@ -33,7 +33,7 @@ import { trpc } from '@/lib/trpc/client';
 
 import type { QueryClient, QueryFilters, QueryKey } from '@tanstack/react-query';
 import { LIST_BODY_EXCERPT_CHARS } from '@/lib/api/dto/entity-list';
-import { entityKeys, entityQueryFilter, taskListFilter, type EntityRoot } from './entity-keys';
+import { entityKeys, entityQueryFilter, isEntityProcedureKey, taskListFilter, type EntityRoot } from './entity-keys';
 export type { EntityRoot } from './entity-keys';
 type OptimisticEntityRoot = EntityRoot | 'workspaces';
 
@@ -46,6 +46,26 @@ function optimisticQueryFilter(root: OptimisticEntityRoot): QueryFilters {
 
 /** Every cache entry we touched, captured before mutating, for rollback. */
 export type OptimisticSnapshot = Array<[QueryKey, unknown]>;
+
+/**
+ * A search shows its own copy of each record it found (the ⌘K palette, the
+ * Notes & tasks list), so what a row draws changes with the record. The search
+ * itself runs again once the writing stops (entity-live.ts).
+ */
+const SEARCHED: Partial<Record<OptimisticEntityRoot, string>> = { tasks: 'task', notes: 'note', areas: 'area' };
+const SHOWN_IN_SEARCH = ['title', 'status', 'areaId', 'hardDeadline'];
+
+function patchSearchHits(qc: QueryClient, root: OptimisticEntityRoot, id: string, patch: EntityPatch): OptimisticSnapshot {
+  const shown = Object.fromEntries(Object.entries(patch).filter(([field, value]) => SHOWN_IN_SEARCH.includes(field) && value !== undefined));
+  if (Object.keys(shown).length === 0) return [];
+  const touched: OptimisticSnapshot = [];
+  for (const [key, data] of qc.getQueriesData({ queryKey: trpc.search.list.pathKey() })) {
+    if (!Array.isArray(data) || !data.some((hit) => hasId(hit, id) && hit.entityType === SEARCHED[root])) continue;
+    touched.push([key, data]);
+    qc.setQueryData(key, data.map((hit) => (hasId(hit, id) && hit.entityType === SEARCHED[root] ? { ...hit, ...shown } : hit)));
+  }
+  return touched;
+}
 
 export type EntityPatch = Record<string, unknown>;
 
@@ -89,7 +109,7 @@ export async function optimisticPatch(
   await qc.cancelQueries(filter);
   const snapshot = qc.getQueriesData(filter) as OptimisticSnapshot;
   patchEntityCaches(qc, root, id, patch);
-  return snapshot;
+  return [...snapshot, ...patchSearchHits(qc, root, id, patch)];
 }
 
 /**
@@ -218,7 +238,7 @@ export async function optimisticTransition(
       qc.setQueryData(key, next);
     }
   }
-  return snapshot;
+  return [...snapshot, ...patchSearchHits(qc, 'tasks', id, patch)];
 }
 
 /** A list filter that constrains by status (and ordering) only — safe to place
@@ -245,9 +265,18 @@ export function rollbackOptimistic(qc: QueryClient, snapshot: OptimisticSnapshot
  * another actor. It is fire-and-forget — the UI already shows the optimistic
  * state, so this never gates responsiveness, and the editor's focus guard means
  * a body refetch cannot disturb an open document.
+ *
+ * With `id`, only that record changed: the others open here (every note tab)
+ * aren't read again. Leave it out when a write can reach other records, as
+ * completing a task with subtasks does.
  */
-export function settleEntity(qc: QueryClient, root: OptimisticEntityRoot) {
-  qc.invalidateQueries({ queryKey: root === 'workspaces' ? ['workspaces'] : entityKeys[root].all });
+export function settleEntity(qc: QueryClient, root: OptimisticEntityRoot, id?: string) {
+  if (root === 'workspaces') qc.invalidateQueries({ queryKey: ['workspaces'] });
+  else if (!id) qc.invalidateQueries({ queryKey: entityKeys[root].all });
+  else {
+    qc.invalidateQueries({ queryKey: entityKeys[root].detail(id) });
+    qc.invalidateQueries({ queryKey: entityKeys[root].all, predicate: (query) => !isEntityProcedureKey(query.queryKey, root, 'get') });
+  }
   // Backlinks point at *targets*, so editing/renaming this entity changes the
   // backlink views of the entities it links to. And a rename changes this
   // entity's title everywhere it is referenced as a chip. Invalidate both

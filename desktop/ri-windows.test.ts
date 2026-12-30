@@ -32,7 +32,7 @@ const electron = await vi.hoisted(async () => {
   return { BrowserWindow, dialog: {}, shell: { openExternal: vi.fn(async () => {}) }, screen: { getAllDisplays: () => [{ workArea: area }], getPrimaryDisplay: () => ({ workArea: area }) } };
 });
 vi.mock('electron', () => electron);
-const { createRiWindows, savedWindows, windowPath } = await import('./ri-windows');
+const { createRiWindows, savedMainPath, savedWindows, windowPath } = await import('./ri-windows');
 const { connectViewerLinks, wantsWindow } = await import('./viewer-links');
 
 const origin = 'https://localhost:42242';
@@ -74,6 +74,18 @@ it('reopens only what this Home left open, and nothing that does not read as tha
   for (const raw of [undefined, null, [], 'windows', { home: 'home-1' }, { home: 'home-1', windows: {} }]) expect(savedWindows(raw, 'home-1')).toEqual([]);
 });
 
+it('brings the main window back to the page it was on, for the same Home', () => {
+  const at = (path: unknown, home = 'home-1') => savedMainPath({ ...bounds, home, path }, 'home-1');
+  expect(at('/note/abc?panel=chat')).toBe('/note/abc?panel=chat');
+  // Settings open over a page aren't a place of their own.
+  expect(at('/?settings=general')).toBe('/');
+  expect(at('/note/abc', 'home-2')).toBeNull();
+  for (const path of ['https://example.com', '//example.com', 4, undefined]) expect(at(path)).toBeNull();
+  // As an earlier version saved it: only where the window was.
+  expect(savedMainPath(bounds, 'home-1')).toBeNull();
+  expect(savedMainPath(undefined, 'home-1')).toBeNull();
+});
+
 it('brings back what was open when the app quit, where it was and under the same name', () => {
   const before = windows();
   before.connected(home);
@@ -95,13 +107,15 @@ it('keeps the last windows while the app waits in the menu bar after a login', (
   fs.writeFileSync(file, JSON.stringify({ home: 'home-1', windows: [note] }));
   const all = windows();
   all.connected(home);
-  // From the Dock, before the main window was ever shown.
-  all.open('/');
   expect(remembered().windows).toEqual([note]);
+  // From the Dock, before the main window was ever shown. The last ones come back with it.
+  all.open('/task/t1');
+  expect(remembered().windows.map(({ path }) => path)).toEqual(['/note/abc', '/task/t1']);
+  // Showing the main window later brings back nothing twice, and quitting without it keeps both.
   all.restore();
   expect(all.windows()).toHaveLength(2);
-  all.open('/');
-  expect(remembered().windows).toHaveLength(3);
+  all.leave();
+  expect(remembered().windows).toHaveLength(2);
 
   // Quitting from the menu bar without ever showing it loses nothing either.
   fs.writeFileSync(file, JSON.stringify({ home: 'home-1', windows: [note] }));

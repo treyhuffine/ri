@@ -22,12 +22,16 @@ export interface TeamWindowOptions {
   background: () => string;
 }
 
+const CLOSE_LIMIT_MS = 5_000;
+
 export function teamPartition(teamId: string): string {
   return `persist:ri-team-${teamId.replace(/[^A-Za-z0-9-]/g, '')}`;
 }
 
 export function teamWindows(options: TeamWindowOptions) {
   const windows = new Map<string, BrowserWindow>();
+  /** Told when someone stays in a window that's closing. */
+  const staying = new Map<BrowserWindow, () => void>();
 
   function openExternal(url: string) {
     const safe = externalLinkUrl(url);
@@ -45,6 +49,22 @@ export function teamWindows(options: TeamWindowOptions) {
       if (win.isMinimized()) win.restore();
       win.show();
       win.focus();
+      return true;
+    },
+    /** Close them all for a quit, each as its own close button would, so one with unsaved text asks first. False when someone stays. */
+    async close(): Promise<boolean> {
+      for (const win of [...windows.values()]) {
+        if (win.isDestroyed()) continue;
+        const left = await new Promise<boolean>(resolve => {
+          // A page that has stopped answers nothing, and its text is kept on this computer.
+          const stuck = setTimeout(() => win.destroy(), CLOSE_LIMIT_MS);
+          win.once('closed', () => { clearTimeout(stuck); resolve(true); });
+          staying.set(win, () => { clearTimeout(stuck); resolve(false); });
+          win.close();
+        });
+        staying.delete(win);
+        if (!left) return false;
+      }
       return true;
     },
     /** Open a team, signed in as this desktop's member. A team hosted here passes its pinned certificate. */
@@ -85,6 +105,8 @@ export function teamWindows(options: TeamWindowOptions) {
       });
       // A page holding unsaved shared text asks before it closes, as a browser would.
       win.webContents.on('will-prevent-unload', (event) => {
+        if (win.isMinimized()) win.restore();
+        win.show();
         const choice = dialog.showMessageBoxSync(win, {
           type: 'question',
           message: 'Leave with unsaved changes?',
@@ -94,6 +116,7 @@ export function teamWindows(options: TeamWindowOptions) {
           cancelId: 0,
         });
         if (choice === 1) event.preventDefault();
+        else staying.get(win)?.();
       });
       win.once('ready-to-show', () => win.show());
       try {

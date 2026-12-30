@@ -20,7 +20,7 @@ import { SaveStatus, SharedBodyState, useSharedBody } from '@/components/team/sh
 import { TeamAreaSelect } from '@/components/team/team-areas';
 import type { Attachment } from '@/db/types';
 import { useDocumentAutosave, useLiveText, usePendingDocument } from '@/hooks/use-document-autosave';
-import { useDeleteNote, useNote, useUpdateNote } from '@/hooks/use-notes';
+import { useDeleteNote, useNote, useNoteViewed, useUpdateNote } from '@/hooks/use-notes';
 import { apiErrorStatus } from '@/lib/api/client';
 import { countWords } from '@/lib/notes/word-count';
 
@@ -33,6 +33,7 @@ export function NotePane({ noteId, frame }: { noteId: string | null; frame: Enti
   const team = home?.home.kind === 'team';
   const confirm = useConfirm();
   const { data: savedNote, error } = useNote(noteId ?? '');
+  useNoteViewed(noteId, !team && !frame.behind);
   const note = usePendingDocument('notes', noteId, savedNote);
   const updateNote = useUpdateNote();
   const liveText = useLiveText('notes', noteId);

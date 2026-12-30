@@ -66,7 +66,7 @@ import { DesktopConnection } from './connection-state';
 import { teamsFile } from './teams';
 import { teamFlow } from './team-flow';
 import { teamWindows } from './team-window';
-import { createRiWindows, MAIN_WINDOW, type RiWindows } from './ri-windows';
+import { createRiWindows, MAIN_WINDOW, savedMainPath, windowPath, type RiWindows } from './ri-windows';
 import { connectViewerLinks } from './viewer-links';
 import { describeOpen, exitWatchdog, finishQuit, liveContents, startExitBackstop, uncaughtErrors, writeLine } from './app-exit';
 
@@ -136,6 +136,10 @@ app.setPath('userData', profile);
 let window: BrowserWindow | undefined;
 /** Ri's other windows (desktop/ri-windows.ts). `window` above is the main one. */
 let riWindows: RiWindows | undefined;
+/** The page the main window shows and its Home, as the last run left it until then (`savedMainPath`). */
+let mainPlace: unknown;
+/** The Home the main window is showing. */
+let viewerHome: string | undefined;
 let backend: ChildProcess | undefined;
 let quitting = false;
 let finished = false;
@@ -949,8 +953,15 @@ async function confirmLeaving(asking: BrowserWindow, hold: CloseHold, intent: 'q
 }
 
 /** Every window, before anything that ends or replaces them all. */
-async function prepareWindows(intent: 'quit' | 'continue' = 'continue'): Promise<boolean> {
-  if (await prepareClose(intent) && await (riWindows?.settle(intent) ?? true)) return true;
+async function prepareWindows(intent: 'quit' | 'continue' = 'continue', mainGone = false): Promise<boolean> {
+  if ((mainGone || await prepareClose(intent)) && await (riWindows?.settle(intent) ?? true)) return true;
+  resumeViewer();
+  return false;
+}
+
+/** Teams have windows of their own, which close as they're asked, so this comes last. */
+async function closeTeams(): Promise<boolean> {
+  if (await (teamWindowSet?.close() ?? true)) return true;
   resumeViewer();
   return false;
 }
@@ -986,9 +997,9 @@ async function leavePages(why: keyof typeof LEAVING = 'quit', agreed = new Set<s
 const prepareAppUpdate = () => {
   let asked = false;
   const agreed = new Set<string>();
-  return async () => {
+  return async (installing = false) => {
     if (!asked && browserPane.downloading().length) { if (!await leaveDownloads('update')) return false; asked = true; }
-    if (!(await leavePages('update', agreed) && await prepareWindows())) return false;
+    if (!(await leavePages('update', agreed) && await prepareWindows() && (!installing || await closeTeams()))) return false;
     await browserSignIns.settle();
     return true;
   };
@@ -996,13 +1007,14 @@ const prepareAppUpdate = () => {
 
 const updatingWindows = () => ({ prepare: prepareAppUpdate(), install: quitForAppUpdate, resume: resumeViewer });
 
-async function quit(skipGuard = false) {
+/** False when someone stayed for something unsaved. `mainGone`: the main window's page crashed, so it has nothing left to ask. */
+async function quit(skipGuard = false, mainGone = false): Promise<boolean> {
   // Each stage says where it got to, so a Quit that never finishes shows which.
-  if (quitting || preparingClose) { console.info(`[desktop] Quit is already ${quitting ? 'under way' : 'checking for unsaved changes'}`); return; }
+  if (quitting || preparingClose) { console.info(`[desktop] Quit is already ${quitting ? 'under way' : 'checking for unsaved changes'}`); return true; }
   const started = Date.now();
   preparingClose = true;
   if (!skipGuard) console.info('[desktop] Quit asked. Checking for unsaved changes.');
-  if (!skipGuard && !(await leaveDownloads() && await leavePages() && await prepareWindows('quit'))) { preparingClose = false; console.info('[desktop] Quit cancelled with changes still saving'); return; }
+  if (!skipGuard && !(await leaveDownloads() && await leavePages() && await prepareWindows('quit', mainGone) && await closeTeams())) { preparingClose = false; console.info('[desktop] Quit cancelled with changes still saving'); return false; }
   preparingClose = false;
   quitting = true;
   console.info(skipGuard ? '[desktop] Quitting' : `[desktop] Quitting after ${Date.now() - started} ms checking for unsaved changes`);
@@ -1054,6 +1066,7 @@ async function quit(skipGuard = false) {
       backstop: startExitBackstop,
     }),
   });
+  return true;
 }
 
 function fail(error: unknown, issue = connectionFailure(error)) {
@@ -1144,6 +1157,7 @@ function publishViewerIdentity(ready: BackendReady | undefined) {
   appToken = ready?.token;
   localViewer = !!ready && isLocalViewer(ready);
   installedRuntime = ready?.runtime;
+  viewerHome = ready && (ready.homeId ?? 'local');
 }
 
 async function openApp(ready: BackendReady) {
@@ -1194,7 +1208,7 @@ async function openApp(ready: BackendReady) {
       // Preload must see the candidate's privilege level on the new document.
       // A failed navigation restores the last accepted identity below.
       publishViewerIdentity(ready);
-      if (reload) await loadPreparedPage(`${ready.origin}${oldUrl ? oldUrl.pathname + oldUrl.search : '/'}#${PAIRING_TOKEN_FRAGMENT_KEY}=${encodeURIComponent(ready.token)}`);
+      if (reload) await loadPreparedPage(`${ready.origin}${oldUrl ? oldUrl.pathname + oldUrl.search : savedMainPath(mainPlace, ready.homeId ?? 'local') ?? '/'}#${PAIRING_TOKEN_FRAGMENT_KEY}=${encodeURIComponent(ready.token)}`);
     },
     rollback: previous => {
       publishViewerIdentity(previous);
@@ -1308,20 +1322,36 @@ async function start() {
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 12, y: 12 } } : {}),
     backgroundColor: windowBackground(), webPreferences: { preload: path.join(__dirname, 'preload.cjs'), session: ses, nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false } });
   let boundsTimer: ReturnType<typeof setTimeout> | undefined;
+  let place = bounds;
+  mainPlace = saved;
+  const savePlace = () => {
+    fs.writeFileSync(path.join(profile, 'window.json.tmp'), JSON.stringify({ ...mainPlace as object, ...place }), { mode: 0o600 });
+    fs.renameSync(path.join(profile, 'window.json.tmp'), path.join(profile, 'window.json'));
+  };
   const saveBounds = () => {
     clearTimeout(boundsTimer);
     boundsTimer = setTimeout(() => {
       if (!window || window.isDestroyed() || window.isMinimized() || window.isMaximized()) return;
-      fs.writeFileSync(path.join(profile, 'window.json.tmp'), JSON.stringify(window.getBounds()), { mode: 0o600 });
-      fs.renameSync(path.join(profile, 'window.json.tmp'), path.join(profile, 'window.json'));
+      place = window.getBounds();
+      savePlace();
     }, 500);
   };
   window.on('resize', saveBounds); window.on('move', saveBounds);
+  const moved = (url: string) => {
+    const next = appOrigin && viewerHome ? windowPath(url, appOrigin) : null;
+    if (!next || savedMainPath(mainPlace, viewerHome!) === next) return;
+    mainPlace = { home: viewerHome, path: next };
+    savePlace();
+  };
+  window.webContents.on('did-navigate', (_event, url) => moved(url));
+  window.webContents.on('did-navigate-in-page', (_event, url, mainFrame) => { if (mainFrame) moved(url); });
   window.webContents.on('render-process-gone', async (_event, details) => {
     if (quitting || details.reason === 'clean-exit') return;
     showWindow();
     const result = await dialog.showMessageBox({ type: 'error', message: 'Ri’s window stopped responding', detail: 'The background service is still independent. Reload to recover retained drafts.', buttons: ['Reload', 'Quit Ri'], defaultId: 0 });
-    if (result.response === 0 && appOrigin) await window?.loadURL(appOrigin);
+    // The other windows are as they were, so Quit still has them save. Staying for one of them brings this one back.
+    if (result.response !== 0 && await quit(false, true)) return;
+    if (appOrigin) await window?.loadURL(appOrigin);
     else void quit(true);
   });
   window.on('close', event => { if (!quitting) { event.preventDefault(); if (process.platform === 'win32') void quit(); else void hideWindow(); } });

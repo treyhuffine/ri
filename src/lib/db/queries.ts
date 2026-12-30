@@ -14061,6 +14061,13 @@ export function listLiveEntityStamps(): Array<{ entity: LiveEntity; id: string; 
   ];
 }
 
+/** One record's stamp, as {@link listLiveEntityStamps} has it. Undefined once it's deleted. */
+export function liveEntityStamp(entity: LiveEntity, id: string): { entity: LiveEntity; id: string; updatedAt: string } | undefined {
+  const table = { task: tasks, note: notes, area: areas, stream, deck: decks, scratchpad: null, execution_scratchpad: null }[entity];
+  const row = table && getDb().select({ updatedAt: table.updatedAt }).from(table).where(eq(table.id, id)).get();
+  return row ? { entity, id, updatedAt: row.updatedAt } : undefined;
+}
+
 export function listDecks(limit = 10): DeckRecord[] {
   return getDb().select().from(decks).orderBy(desc(decks.createdAt)).limit(limit).all();
 }

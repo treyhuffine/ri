@@ -30,7 +30,8 @@ The hooks share one helper, `src/lib/query/optimistic-entity.ts`:
 - **`onError` → `rollbackOptimistic`** restores the snapshot and shows a toast.
 - **`onSettled` → `settleEntity`** invalidates in the background to converge on
   server-derived fields. This is fire-and-forget: the UI already shows the
-  optimistic state, so it never gates responsiveness.
+  optimistic state, so it never gates responsiveness. An update names its
+  record, so the other notes and tasks open in tabs aren't read again.
 
 This mirrors the pattern already proven in `useMarkSessionRead`
 (`src/hooks/use-workspaces.ts`).

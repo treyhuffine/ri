@@ -112,10 +112,11 @@ export class LiveBodies {
     if (!doc || doc.held === null) return write(typed, undefined);
     for (let attempt = 1; ; attempt += 1) {
       const { body, revision } = doc.stored;
-      const ours = body === doc.held ? null : arrived(doc.canonical(doc.held), doc.unanswered, doc.canonical(body));
+      let held: string = doc.held;
+      const ours = body === held ? null : arrived(doc.canonical(held), doc.unanswered, doc.canonical(body));
       // What this window typed since was typed on that.
-      if (ours) { doc.held = ours.typed; doc.unanswered = []; }
-      const next = body === doc.held ? typed : mergeScratchpad(doc.canonical(doc.held), typed, doc.canonical(body));
+      if (ours) { doc.held = held = ours.typed; doc.unanswered = []; }
+      const next = body === held ? typed : mergeScratchpad(doc.canonical(held), typed, doc.canonical(body));
       const before = doc.unanswered;
       doc.unanswered = before.filter(({ sent }) => sent !== next).concat({ sent: next, typed });
       // The oldest is the one that was on its way when the connection went, so it stays.

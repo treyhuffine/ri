@@ -85,6 +85,8 @@ export function DocumentsPage({ doc }: { doc: DocumentRef | null }) {
       if (event.defaultPrevented || !doc) return;
       // Something open over the page has these keys first.
       if (event.target instanceof Element && event.target.closest('[role="dialog"], [role="alertdialog"]')) return;
+      // Escape leaves a title. It never leaves the page, where tabs close on a key of their own.
+      if (event.key === 'Escape' && event.target instanceof HTMLTextAreaElement) { event.target.blur(); return; }
       if (matchesHotkey(event, HOTKEYS.closeTab)) {
         event.preventDefault();
         close(doc);

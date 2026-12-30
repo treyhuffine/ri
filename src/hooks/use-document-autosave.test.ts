@@ -7,7 +7,8 @@ import { DocumentSaveQueue, documentSaves } from '@/lib/client/document-saves';
 import { liveBodies } from '@/lib/client/live-bodies';
 import { useDocumentAutosave, useLiveText, usePendingDocument } from './use-document-autosave';
 
-const notices = vi.hoisted(() => ({ warning: vi.fn(() => 'question'), error: vi.fn(), dismiss: vi.fn() }));
+interface Question { action: { label: string; onClick(): void }; cancel: { label: string; onClick(): void } }
+const notices = vi.hoisted(() => ({ warning: vi.fn((_message: string, _options: Question) => 'question'), error: vi.fn(), dismiss: vi.fn() }));
 vi.mock('sonner', () => ({ toast: notices }));
 
 let root: Root | undefined;
@@ -176,7 +177,7 @@ function Open({ id = 'review-note', doc }: { id?: string; doc: Doc }) {
   const live = useLiveText('notes', id);
   const save = useDocumentAutosave<{ id: string; body?: string }>('notes', id, doc, writer);
   useEffect(() => { live.took(doc.body, text => text); }, [live, doc.body]);
-  opened = { save, body: shown!.body };
+  useEffect(() => { opened = { save, body: shown!.body }; });
   return null;
 }
 let opened: { save: (patch: { body?: string }) => void; body: string };

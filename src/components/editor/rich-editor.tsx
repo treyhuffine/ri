@@ -530,16 +530,18 @@ export function NoteEditor({
     [onTitleChange, resizeTitle]
   )
 
-  // Sync title when it changes externally (e.g. AI tool update). A title
-  // clicked into in a window someone has since left still follows along.
+  const showTitle = useCallback(() => {
+    if (!titleRef.current || titleRef.current.value === title) return
+    titleRef.current.value = title
+    resizeTitle()
+  }, [title, titleRef, resizeTitle])
+
+  // A title changed elsewhere waits while this one is being typed in, and
+  // shows on leaving it. One clicked into in a window someone has since left
+  // follows along.
   useEffect(() => {
-    if (titleRef.current && (document.activeElement !== titleRef.current || !document.hasFocus())) {
-      if (titleRef.current.value !== (title ?? '')) {
-        titleRef.current.value = title ?? ''
-        resizeTitle()
-      }
-    }
-  }, [title]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (document.activeElement !== titleRef.current || !document.hasFocus()) showTitle()
+  }, [showTitle, titleRef])
 
   return (
     <div className="note-editor w-full mx-auto pb-16">
@@ -551,6 +553,7 @@ export function NoteEditor({
         defaultValue={title}
         onInput={handleTitleInput}
         onKeyDown={handleTitleKeyDown}
+        onBlur={showTitle}
         autoFocus={autoFocusTitle}
         rows={1}
         disabled={disabled}

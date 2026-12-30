@@ -1,7 +1,7 @@
 import type { QueryKey } from '@tanstack/react-query';
 import { entityKeys } from './entity-keys';
 import { trpc } from '@/lib/trpc/client';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
 import {
   settleEntity,
@@ -12,6 +12,7 @@ import {
   rollbackOptimistic,
   optimisticTransition,
 } from './optimistic-entity';
+import { entityUpdated } from './entity-live';
 import { LIST_BODY_EXCERPT_CHARS } from '@/lib/api/dto/entity-list';
 
 // These cache tests deliberately use partial records. Erase only the data tag
@@ -198,4 +199,51 @@ it.each(['tasks', 'notes', 'areas', 'workspaces'] as const)('settling %s refresh
   expect(qc.getQueryState(teamRecord)?.isInvalidated).toBe(false);
   expect(qc.getQueryData(entityKeys.tasks.detail('t1'))).toEqual({ body: 'Current focused editor input' });
   qc.clear();
+});
+
+it('settles one record without reading the others open beside it', () => {
+  const qc = seed();
+  settleEntity(qc, 'tasks', 't1');
+  const stale = (key: QueryKey) => qc.getQueryState(key)?.isInvalidated;
+  expect(stale(fixtureKey(entityKeys.tasks.detail('t1')))).toBe(true);
+  expect(stale(fixtureKey(entityKeys.tasks.detail('t2')))).toBe(false);
+  expect(stale(fixtureKey(entityKeys.tasks.list(ACTIVE)))).toBe(true);
+  // A write that can reach other records reads them all.
+  settleEntity(qc, 'tasks');
+  expect(stale(fixtureKey(entityKeys.tasks.detail('t2')))).toBe(true);
+  qc.clear();
+});
+
+describe('search results', () => {
+  const key = trpc.search.list.queryKey({ query: { q: 'plan' } } as never) as QueryKey;
+  const hits = [
+    { entityType: 'task', id: 't1', title: 'A', status: 'todo', body: 'a snippet' },
+    { entityType: 'note', id: 'n1', title: 'N', status: 'active' },
+  ];
+
+  it('change with the record, and go back when the write fails', async () => {
+    const qc = seed();
+    qc.setQueryData(key, hits);
+    const moved = await optimisticTransition(qc, 't1', 'done', {});
+    expect(qc.getQueryData(key)).toEqual([{ ...hits[0], status: 'done' }, hits[1]]);
+    rollbackOptimistic(qc, moved);
+    expect(qc.getQueryData(key)).toEqual(hits);
+
+    await optimisticPatch(qc, 'notes', 'n1', { title: 'New name', body: 'long text' });
+    expect(qc.getQueryData(key)).toEqual([hits[0], { ...hits[1], title: 'New name' }]);
+    qc.clear();
+  });
+
+  it('are asked for again once the writing stops, not at every save', () => {
+    vi.useFakeTimers();
+    try {
+      const qc = seed();
+      qc.setQueryData(key, hits);
+      for (let i = 0; i < 5; i += 1) { entityUpdated(qc, 'note', 'n1'); vi.advanceTimersByTime(600); }
+      expect(qc.getQueryState(key)?.isInvalidated).toBe(false);
+      vi.advanceTimersByTime(1_000);
+      expect(qc.getQueryState(key)?.isInvalidated).toBe(true);
+      qc.clear();
+    } finally { vi.useRealTimers(); }
+  });
 });

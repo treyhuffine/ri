@@ -20,6 +20,8 @@ Each window keeps its own layout. You can have the rail wide in one and folded i
 
 What you write in one window shows in the others a moment later. That includes what an agent changes while you have a note open. If two windows change different lines at the same time, both changes stay. If they change the same line in the same moment, Ri keeps both versions, one after the other, so you may have one to delete but nothing is lost.
 
+A message you're still writing works the same way. If a chat is open in two windows, you can start the message in one and finish it in the other.
+
 ## Close one, or quit
 
 Closing a window saves what's in it and leaves the others open. When you quit Ri, every window saves first. If one can't save, Ri tells you before anything closes.

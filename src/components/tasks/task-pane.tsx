@@ -22,7 +22,7 @@ import { useWorkNavigation } from '@/contexts/work-context';
 import type { Attachment } from '@/db/types';
 import { useDocumentAutosave, useLiveText, usePendingDocument } from '@/hooks/use-document-autosave';
 import { useTaskLifecycle } from '@/hooks/use-task-lifecycle';
-import { useDeleteTask, useTask, useUpdateTask } from '@/hooks/use-tasks';
+import { useDeleteTask, useTask, useTaskViewed, useUpdateTask } from '@/hooks/use-tasks';
 import { apiErrorStatus } from '@/lib/api/client';
 import { PersonalTaskDocument } from './personal-task-document';
 
@@ -34,6 +34,7 @@ export function TaskPane({ taskId, frame }: { taskId: string | null; frame: Enti
   const confirm = useConfirm();
   const { openTask } = useWorkNavigation();
   const { data: savedTask, error } = useTask(taskId);
+  useTaskViewed(taskId, !team && !frame.behind);
   const task = usePendingDocument('tasks', taskId, savedTask);
   const { data: parentTask } = useTask(task?.parentId ?? null);
   const updateTask = useUpdateTask();

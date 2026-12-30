@@ -12,6 +12,7 @@ import type { BrowserWindow } from 'electron';
 import type { Page } from 'playwright-core';
 import { serviceStatus } from '../src/lib/service/client';
 import { acceptance, api, bounded, eventually, hydrated } from './acceptance-fixture';
+import { viewerExit } from './viewer-exit';
 import { noteTitleField } from './renderer-locators';
 import { TRANSPORT_STORAGE_KEY } from '../src/lib/trpc/transport-state';
 
@@ -200,6 +201,7 @@ void acceptance('multi-window-smoke', async fixture => {
   const others = await restored(2);
   const back = await Promise.all(others.map(async page => ({ page, path: new URL(page.url()).pathname, name: await page.evaluate(() => window.riDesktop!.windowId) })));
   assert.deepEqual(back.map(each => each.name).sort(), names);
+  assert.equal(new URL(main.url()).pathname, `/note/${notes[0].id}`, 'The main window came back somewhere else');
   assert.deepEqual(back.map(each => each.path).sort(), [`/note/${notes[1].id}`, `/note/${notes[2].id}`].sort());
   const third = back.find(each => each.path.endsWith(notes[2].id))!.page;
   assert.deepEqual(await native(third, window => window.getBounds()), { x: 60, y: 90, width: 1000, height: 720 });
@@ -227,4 +229,17 @@ void acceptance('multi-window-smoke', async fixture => {
   await new Promise(resolve => setTimeout(resolve, 1_000));
   assert.equal(await count(), 2);
   fixture.check('A window closed before quitting does not come back');
+
+  // The main window's page crashes, and the person quits from the question about it.
+  const [left] = await restored(1);
+  const leftNote = notes.find(each => new URL(left.url()).pathname.endsWith(each.id))!;
+  await noteTitleField(left).waitFor();
+  await controlDialogs();
+  await fixture.app!.evaluate(() => { (globalThis as NativeFixture).riWindowDialogs.response = 1; });
+  await type(left, 'Typed as the other window crashed.');
+  const app = fixture.app!;
+  await viewerExit(app, () => native(main, window => window.webContents.forcefullyCrashRenderer()), { label: 'Quit after a crash', report: fixture.report });
+  fixture.app = undefined; fixture.page = undefined;
+  assert(stored(leftNote.id).includes('Typed as the other window crashed.'), 'Quitting after a crash lost another window’s text');
+  fixture.check('Quit after the main window crashes still saves the others');
 }, { source, development }).catch(error => { console.error(error); process.exitCode = 1; });

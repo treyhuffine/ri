@@ -171,12 +171,10 @@ export const appRouter = router({
   tasks: router({
     ...taskProcedures,
     list: sp.input(s.taskFilterSchema.optional()).query(({ input }) => toTaskListDTOs(q.listTasks(input))),
-    get: sp.input(s.entityIdSchema).query(({ input, ctx }) => {
-      const task = required(q.getTask(input.id), 'Task');
-      // Viewing is a person's own state, never a shared record's.
-      if (!sharedCaller(ctx.key).team) q.markTaskViewed(input.id);
-      return task;
-    }),
+    get: sp.input(s.entityIdSchema).query(({ input }) => required(q.getTask(input.id), 'Task')),
+    // A person's own state, never a shared record's. Said by the page showing
+    // it, since a window reads a record again whenever it changes.
+    viewed: p.input(s.entityIdSchema).mutation(({ input }) => { q.markTaskViewed(input.id); }),
     create: editContent.input(s.createTaskSchema).mutation(({ input, ctx }) => {
       const caller = sharedCaller(ctx.key);
       if (!caller.team) return q.createTask(input);
@@ -240,11 +238,8 @@ export const appRouter = router({
   }),
   notes: router({
     list: sp.input(s.noteFilterSchema.optional()).query(({ input }) => toNoteListDTOs(q.listNotes(input))),
-    get: sp.input(s.entityIdSchema).query(({ input, ctx }) => {
-      const note = required(q.getNote(input.id), 'Note');
-      if (!sharedCaller(ctx.key).team) q.markNoteViewed(input.id);
-      return note;
-    }),
+    get: sp.input(s.entityIdSchema).query(({ input }) => required(q.getNote(input.id), 'Note')),
+    viewed: p.input(s.entityIdSchema).mutation(({ input }) => { q.markNoteViewed(input.id); }),
     create: editContent.input(s.createNoteSchema).mutation(({ input, ctx }) => {
       const caller = sharedCaller(ctx.key);
       if (!caller.team) return q.createNote(input);

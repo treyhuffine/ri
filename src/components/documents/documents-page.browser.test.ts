@@ -196,6 +196,70 @@ it('keeps what you were writing, and undo, while you look at another tab', async
   await expect.poll(() => q.getNote(note.id)!.body).toBe('Pack bags');
 });
 
+it('starts the text of the note showing on Enter in its title, and leaves a title on Escape', async () => {
+  for (const title of ['One', 'Two']) q.createNote({ title, body: `${title} text` });
+  const page = await open('/notes');
+  for (const title of ['One', 'Two', 'One']) {
+    await row(page, title).click();
+    await body(page).getByText(`${title} text`).waitFor();
+    const field = page.locator('[data-document]:not([hidden])').getByLabel('Note title');
+    await field.press('Enter');
+    await expect.poll(() => body(page).evaluate((element) => element.contains(document.activeElement))).toBe(true);
+    await field.press('Escape');
+    expect(await field.evaluate((element) => element === document.activeElement)).toBe(false);
+    expect(await names(page)).toContain(title);
+  }
+});
+
+it('counts only the note you look at as viewed, however often the others are read again', async () => {
+  const behind = q.createNote({ title: 'Behind', body: 'Behind text' });
+  const front = q.createNote({ title: 'Front', body: 'Front text' });
+  const page = await open(`/note/${behind.id}`);
+  await expect.poll(() => q.getNote(behind.id)!.lastViewedAt).toBeTruthy();
+  await row(page, 'Front').click();
+  await body(page).getByText('Front text').waitFor();
+  await expect.poll(() => q.getNote(front.id)!.lastViewedAt).toBeTruthy();
+
+  const viewed = q.getNote(behind.id)!.lastViewedAt;
+  await body(page).getByText('Front text').click();
+  await page.keyboard.type('typed ');
+  await expect.poll(() => q.getNote(front.id)!.body).toContain('typed');
+  q.updateNote(behind.id, { title: 'Renamed by an agent' }, { source: 'ai' });
+  await expect.poll(() => names(page)).toEqual(['Renamed by an agent', 'Front']);
+  expect(q.getNote(behind.id)!.lastViewedAt).toBe(viewed);
+});
+
+it('keeps search results up to date with what you do to them, and with changes made elsewhere', async () => {
+  q.createNote({ title: 'Any note', body: 'The list starts with notes' });
+  const task = q.createTask({ title: 'Order compost' });
+  const page = await open(`/task/${task.id}`);
+  await page.getByRole('radio', { name: 'Tasks' }).or(page.getByRole('button', { name: 'Tasks', exact: true })).first().click();
+  await page.getByLabel('Search tasks').fill('compost');
+  await row(page, 'Order compost').waitFor();
+  const list = page.locator('div', { has: page.getByLabel('Search tasks') });
+  await list.getByRole('button', { name: 'Complete task' }).first().click();
+  await list.getByRole('button', { name: 'Reopen task' }).first().waitFor();
+  await expect.poll(() => q.getTask(task.id)!.status).toBe('done');
+  await list.getByRole('button', { name: 'Reopen task' }).first().click();
+  await expect.poll(() => q.getTask(task.id)!.status).toBe('todo');
+
+  q.updateTask(task.id, { title: 'Order more compost' }, { source: 'ai' });
+  await row(page, 'Order more compost').waitFor();
+});
+
+it("shows a task's new title once you leave the one you were in", async () => {
+  q.createNote({ title: 'Any note', body: 'The list starts with notes' });
+  const task = q.createTask({ title: 'Order compost' });
+  const page = await open(`/task/${task.id}`);
+  const title = page.getByLabel('Task title');
+  await title.click();
+  q.updateTask(task.id, { title: 'Order two bags of compost' }, { source: 'ai' });
+  await expect.poll(() => names(page)).toEqual(['Order two bags of compost']);
+  expect(await title.inputValue()).toBe('Order compost');
+  await title.press('Escape');
+  await expect.poll(() => title.inputValue()).toBe('Order two bags of compost');
+});
+
 it('takes a slide-over to a tab, and opens over Home everywhere else', async () => {
   const note = q.createNote({ title: 'Trip', body: 'Pack bags' });
   const page = await open('/');
@@ -245,7 +309,6 @@ it('says so when a note was deleted, and closes it', async () => {
   const page = await open(`/note/${note.id}`);
   await body(page).getByText('Gone soon').waitFor();
   q.deleteNote(note.id);
-  await page.reload();
   await page.getByText('This note was deleted.').waitFor();
   await page.keyboard.press(`${mod}+w`);
   await page.getByText('Pick a note or task to open it here.').waitFor();

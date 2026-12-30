@@ -43,6 +43,17 @@ function historySoon(queryClient: QueryClient, entity: 'task' | 'note', id: stri
   }, HISTORY_AFTER_MS));
 }
 
+/** A search can ask a model for its words, so it waits for a pause too. What its rows show changes at once (optimistic-entity.ts). */
+const SEARCH_AFTER_MS = 1_500;
+const searches = new WeakMap<QueryClient, ReturnType<typeof setTimeout>>();
+function searchSoon(queryClient: QueryClient): void {
+  clearTimeout(searches.get(queryClient));
+  searches.set(queryClient, setTimeout(() => {
+    searches.delete(queryClient);
+    void queryClient.invalidateQueries({ queryKey: trpc.search.list.pathKey() });
+  }, SEARCH_AFTER_MS));
+}
+
 /** After a dropped connection anything may have changed unheard, open documents included. */
 export function everythingMayHaveChanged(queryClient: QueryClient): void {
   for (const root of Object.values(ROOTS)) {
@@ -54,6 +65,7 @@ export function everythingMayHaveChanged(queryClient: QueryClient): void {
 }
 
 function listsSoon(queryClient: QueryClient, entity: LiveEntity): void {
+  searchSoon(queryClient);
   const waiting = pending.get(queryClient);
   if (waiting) { waiting.add(entity); return; }
   const changed = new Set([entity]);

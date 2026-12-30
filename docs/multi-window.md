@@ -14,27 +14,31 @@ The Notes & tasks page (below) is what the third window in that picture shows.
 
 **Hearing about a change.** `queries.ts` calls `syncEntity` / `syncDeletion` / `syncBatch` (`src/lib/entities/changed.ts`) after every write to a task, note, area or capture, whichever route, action or agent made it. That publishes `entity_updated` on the page's live connection, with the record's kind and ID and nothing else. The deck and both kinds of scratchpad publish the same way. A window reads the record again if it's showing it, and its lists once per burst (`src/lib/query/entity-live.ts`).
 
-A write by another process, chiefly the `ri` CLI at a terminal, can't publish on the server's bus. While any page is listening, `src/lib/realtime/outside-writes.ts` asks SQLite once a second whether another connection has committed (`PRAGMA data_version`, no read of the data). Only when one has, it compares when each record was last written and announces the ones that moved. A team's pages never hear of private records, so a team never looks.
+A write by another process, chiefly the `ri` CLI at a terminal, can't publish on the server's bus. While any page is listening, `src/lib/realtime/outside-writes.ts` asks SQLite once a second whether another connection has committed (`PRAGMA data_version`, no read of the data). Only when one has, it compares when each record was last written and announces the ones that moved. This server's own writes keep that list current as they happen, so they aren't announced a second time. A team's pages never hear of private records, so a team never looks.
 
-After a dropped connection anything may have changed unheard, so a window reads everything it has open again.
+After a dropped connection anything may have changed unheard, so a window reads everything it has open again, the deck included. A window hidden for a few seconds lets its connection go, so this happens on coming back to one too.
+
+**Searches** show their own copy of each record. A row's title and status change with the record at once (`patchSearchHits`, `src/lib/query/optimistic-entity.ts`), and the search is asked again once the writing has stopped for a moment.
 
 **Saving.** `src/lib/client/live-bodies.ts` keeps two facts about each open note and task: the newest stored text and its revision, and the stored text its editor last took in, which is what was typed on. A save sends what was typed merged into the newest stored text and names that revision. If someone wrote in between, the Home refuses with `body_conflict` and the text it has, and the save merges into that and goes again. Nobody is asked to choose.
 
-The merge is the scratchpad's (`src/lib/scratchpad/merge.ts`): changes to different lines both land. When two windows change the same line in the same moment, both versions are kept, one after the other. Text can be doubled there, never lost.
+The merge is the scratchpad's (`src/lib/scratchpad/merge.ts`): changes to different lines both land, on the very next line too. When two windows change the same line in the same moment, both versions are kept, one after the other. Text can be doubled there, never lost.
 
-A save can also be stored without its window hearing so, when the connection drops before the answer. What was typed next would then be merged with the window's own text as if someone else had written it, doubling a line or bringing back a deleted one. So a window remembers what it sent without an answer, and takes that text for its own when it comes back.
+A save can also be stored without its window hearing so, when the connection drops before the answer. What was typed next would then be merged with the window's own text as if someone else had written it, doubling a line or bringing back a deleted one. So a window remembers what it sent without an answer, and takes that text for its own when it comes back, even when someone has written since (`arrived`). Where it can't be sure, it counts the text as someone else's, which can double a line but loses none.
 
 **The deck** is saved whole, so a window has to show all of it before it saves. A task added in another window reaches the deck before it reaches this window's task list, and the deck is drawn again the moment the list has it (`awaited`, `deck-container.tsx`).
 
-**What a reload cut off.** Typing is kept in localStorage until it's saved, and every window can see it there. A window waits five seconds before offering another's, since that window is probably still saving it. Its own from before a reload it offers at once, because the next thing typed would replace it (`draftSettlesIn`, `src/lib/client/document-saves.ts`).
+**What a reload cut off.** Typing is kept in localStorage until it's saved, each page's under a name of its own, so two windows on one note never keep over each other. Any window can offer what another left. It waits five seconds before offering another's, since that window is probably still saving it. Its own from before a reload it offers at once, because the next thing typed would replace it (`draftSettlesIn`, `src/lib/client/document-saves.ts`). Restoring merges what was typed into today's text, and the kept copy goes once that's stored.
 
-**Showing it.** An editor takes in new text only when nothing typed in it is waiting to be saved, and only the lines that changed, so the caret, the scroll and undo stay where they were (`live` on `RichEditor`). Before this, an open editor never changed under a person, and the last window to save won.
+**A message not sent yet** belongs to its chat, so a chat open in two windows shows the same one in both, and sending it clears both (`chat-input-editor.tsx`). A window writes it down only when it changed there, so closing one never takes back what the other has.
 
-**Reading isn't editing.** Opening a note or task records that it was seen without moving `updated_at`. It used to move, which put a note at the top of "last edited" for being looked at.
+**Showing it.** An editor takes in new text only when nothing typed in it is waiting to be saved, and only the paragraphs and list items that changed (`changed-parts.ts`), so the caret, the scroll and undo stay where they were, even with a change on both sides of the caret (`live` on `RichEditor`). A title waits while it's being typed in and shows on leaving it. Before this, an open editor never changed under a person, and the last window to save won.
+
+**Reading isn't editing.** Opening a note or task records that it was seen without moving `updated_at`. The page showing it says so (`notes.viewed`, `tasks.viewed`), because a window reads a record again whenever it changes, and a tab behind isn't being looked at. It used to move, which put a note at the top of "last edited" for being looked at.
 
 ## What a window keeps to itself
 
-`src/lib/client/window-state.ts` holds what makes one window different from the next: whether the rail is wide, which list it shows, whether the column beside the page is open and on what, and the tabs of Notes & tasks. A choice made in one never moves another. It's also remembered as the last one made, which is what a new window starts from. Nobody is asked anything.
+`src/lib/client/window-state.ts` holds what makes one window different from the next: whether the rail is wide, which list it shows, whether the column beside the page is open and on what, how wide its panels are, and the tabs of Notes & tasks. A choice made in one never moves another. It's also remembered as the last one made, which is what a new window starts from. Nobody is asked anything.
 
 The desktop app names each window (`riDesktop.windowId`, `main` for the first) and reopens it under the same name, so there a window's layout is kept in localStorage under its name. A browser tab keeps its own in sessionStorage.
 
@@ -46,7 +50,7 @@ One page for writing: the list on the left, what's open as tabs across the top, 
 
 - **The address says what's open.** `/note/<id>` and `/task/<id>` are the page on that one, and `/notes` is the page with nothing open. They're the addresses links have always used, so old links, search and the desktop's Back and Forward work with nothing translated. Full-page notes and tasks are this page now, and the separate full pages are gone.
 - **Tabs** (`src/lib/client/document-tabs.ts`) belong to the window, in the order they show. Opening something adds its tab at the end, or goes to the one it has. Closing the tab on screen shows the one after it. They come back after a restart.
-- **The keys** are every tabbed app's: ⌘W closes a tab, ⌃⇥ and ⌃⇧⇥ move between them. ⌘W with no tab open closes the window. A browser takes these keys for its own tabs before a page sees them.
+- **The keys** are every tabbed app's: ⌘W closes a tab, ⌃⇥ and ⌃⇧⇥ move between them. Escape leaves a title and stays on the page. The full pages went back on a second Escape, which here would close what you were reading. ⌘W with no tab open closes the window. A browser takes these keys for its own tabs before a page sees them.
 - **From elsewhere** a note still opens in the slide-over, on top of what you were doing. ⌘↩ or **Open in Notes & tasks** moves it to its tab.
 - **Narrow windows.** Under 760px the list lays over the text and hides once something is picked. A phone keeps the full-screen note it had, without tabs.
 - **A team's** notes and tasks stay a pane of the team's page. Teams don't have this page.
@@ -63,12 +67,16 @@ A new window opens a little down and right of the one it came from, at the same 
 
 **Closing one** asks its page to save, then closes only that window. If something can't be saved, Ri says what and asks: Keep open, or Close anyway. The main window still hides on a Mac when it's closed, since the menu bar keeps Ri running, and the others stay. On Windows, closing the main window quits Ri, as before.
 
-**Quitting, updating, changing connection** go nowhere until every window has saved. All of them are asked at once (`prepareWindows`), and the question about one that can't save opens on that window. Choosing Keep open leaves all of them as they were, and so does an update that fails after they saved. `closeHandshake` (`desktop/close-guard.ts`) matches each answer to the page that was asked, so one window can't answer for another.
+**Quitting, updating, changing connection** go nowhere until every window has saved. All of them are asked at once (`prepareWindows`), and the question about one that can't save opens on that window. Choosing Keep open leaves all of them as they were, and so does an update that fails after they saved. `closeHandshake` (`desktop/close-guard.ts`) matches each answer to the page that was asked, so one window can't answer for another. A main window whose page crashed has nothing left to ask, and the others still are.
 
-**Coming back.** The open windows are kept in `windows.json` in the app's profile: the name, address, place and size of each, written as they change, for the Home they belong to. They reopen behind the main window, once it shows. After a login the app can wait in the menu bar for hours first, and until they're back nothing writes over the file. The address is kept without its fragment, which can carry the pairing token. A window closed before quitting doesn't come back. On another Home, none of them do.
+A team's window is a page of its own with no bridge to the app (`desktop/team-window.ts`), so quitting closes it the way its close button would, last, and it asks about text it couldn't save.
+
+**Coming back.** The open windows are kept in `windows.json` in the app's profile: the name, address, place and size of each, written as they change, for the Home they belong to. They reopen behind the main window, once it shows. After a login the app can wait in the menu bar for hours first, and until they're back nothing writes over the file. A new window asked for from the Dock before then brings them back too. The main window comes back to its page as well, from `window.json`, where its place already was. The address is kept without its fragment, which can carry the pairing token. A window closed before quitting doesn't come back. On another Home, none of them do.
 
 ## Checks
 
+- `src/lib/scratchpad/merge.test.ts` and `src/components/editor/changed-parts.test.ts`: every pair of small edits, and thousands of made-up documents.
+- `src/components/chat/editor/draft-windows.browser.test.ts`: one chat's unsent message in two windows.
 - `src/components/multi-window/two-windows.browser.test.ts`: two pages of the real Home on one note. Before this, four of its cases lost text.
-- `src/components/documents/documents-page.browser.test.ts`: tabs, keys, a restart, a window with tabs of its own, a deleted note.
-- `desktop/multi-window-smoke.ts`: the real app. Opening from the page, the menu and a link, the same note in two windows, closing with text just typed, a window that can't save, quitting with text just typed in three windows, and all of them coming back. Run it from source after `pnpm desktop:build`, or on a package with `RI_DESKTOP_PACKAGE`. The desktop workflow runs it on every platform.
+- `src/components/documents/documents-page.browser.test.ts`: tabs, keys, a restart, a window with tabs of its own, a deleted note, searches, and what counts as viewed.
+- `desktop/multi-window-smoke.ts`: the real app. Opening from the page, the menu and a link, the same note in two windows, closing with text just typed, a window that can't save, quitting with text just typed in three windows, all of them coming back, and quitting after the main window's page crashed. Run it from source after `pnpm desktop:build`, or on a package with `RI_DESKTOP_PACKAGE`. The desktop workflow runs it on every platform.

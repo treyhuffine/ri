@@ -5,10 +5,10 @@
  * once a second whether another connection has committed. Only when one has,
  * compare when each record was last written and announce the ones that moved.
  */
-import { getHome, listLiveEntityStamps, outsideCommitCount } from '@/lib/db/queries';
+import { getHome, listLiveEntityStamps, liveEntityStamp, outsideCommitCount } from '@/lib/db/queries';
 import { perfScope } from '@/lib/perf/recorder';
 import { processState } from '@/lib/process-state';
-import { publishEntityUpdated, type LiveEntity } from './bus';
+import { globalSessionChannel, publishEntityUpdated, subscribe, type LiveEntity } from './bus';
 
 const LOOK_EVERY_MS = 1_000;
 
@@ -19,10 +19,18 @@ const watch = processState('realtime.outside-writes', () => ({
   timer: null as ReturnType<typeof setInterval> | null,
   commits: 0,
   stamps: new Map() as Stamps,
+  unsubscribe: null as (() => void) | null,
 }));
 
 function readStamps(): Stamps {
   return new Map(listLiveEntityStamps().map((row) => [`${row.entity}:${row.id}`, row]));
+}
+
+/** This server's own write, which every page has heard of already. */
+function keepStamp({ entity, id }: { entity: LiveEntity; id: string }): void {
+  const row = liveEntityStamp(entity, id);
+  if (row) watch.stamps.set(`${entity}:${id}`, row);
+  else watch.stamps.delete(`${entity}:${id}`);
 }
 
 /** Exported for tests, which move time themselves. */
@@ -45,6 +53,7 @@ export function followOutsideWrites(): () => void {
   if (!watch.timer) {
     watch.commits = outsideCommitCount();
     watch.stamps = readStamps();
+    watch.unsubscribe = subscribe(globalSessionChannel, (message) => { if (message.kind === 'entity_updated') keepStamp(message); });
     watch.timer = setInterval(() => {
       try { perfScope('timer:outside-writes', announceOutsideWrites); }
       // A look that fails (the disk is full, the file is busy) is tried again in a second.
@@ -60,6 +69,8 @@ export function followOutsideWrites(): () => void {
     if (watch.followers > 0 || !watch.timer) return;
     clearInterval(watch.timer);
     watch.timer = null;
+    watch.unsubscribe?.();
+    watch.unsubscribe = null;
     watch.stamps = new Map();
   };
 }
