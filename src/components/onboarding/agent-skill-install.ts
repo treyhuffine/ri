@@ -3,8 +3,8 @@ import { trpcClient } from '@/lib/trpc/client';
 /**
  * Ri's skills (tasks and notes, the agent browser) for a new home, linked
  * into every harness's folder for skills in every project
- * (`src/lib/agent-skills/shipped.ts`). Called as the first-run conversation
- * opens, before any harness is picked, so whichever one gets used, or is
+ * (`src/lib/agent-skills/shipped.ts`). Called as the setup card first
+ * shows, before any harness is picked, so whichever one gets used, or is
  * switched to later, already has them.
  *
  * Installed only when this home hasn't chosen: the machine-wide links are

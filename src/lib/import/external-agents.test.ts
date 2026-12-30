@@ -166,7 +166,12 @@ describe('external agent imports', () => {
       failures: [],
     });
 
+    const { importProgress } = await import('./progress');
+    expect(importProgress()).toEqual({ running: null, last: { imported: 2, missed: 0 } });
+
     const q = await import('@/lib/db/queries');
+    // Drawn with its initials: a dot per tool made every agent look the same.
+    expect(q.listWorkspaces({ status: 'active' }).map((agent) => agent.emoji)).toEqual([null, null]);
     const sessions = q.listChatSessions({ type: 'execution' });
     expect(sessions).toHaveLength(2);
     // Active, not archived. An import you can't see in the workspace tree is

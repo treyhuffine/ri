@@ -76,7 +76,7 @@ Turbopack cannot resolve the handoff's agentex symlink outside its inferred root
 
 - **Live verification:** a signed-in agy 1.2.15 passed every check through agentex. Checks covered auth detection, `agy models` (14 models), multi-turn memory in one process, resume in a new process on the same conversation, plan mode with effort, `run_command` as a correlated tool call and result, and interrupt then recovery. The checks ran through agentex, not Ri's UI.
 - **Merged** with `main` at `618ea9a`, which had moved ten commits.
-  - Main replaced the `/welcome` wizard with main-chat onboarding. The registry-driven harness picker now lives in `src/components/onboarding/harness-setup.tsx`.
+  - Main replaced the `/welcome` wizard with main-chat onboarding. The registry-driven harness picker now lives in `src/components/chat/onboarding/harness-row.tsx`.
   - `initialHarnessSetup` defaults to `DEFAULT_HARNESS`.
   - `CHEAP_MODEL_CANDIDATES` gives every harness an explicit entry. Cursor, OpenCode and Antigravity have empty lists, enforced with `satisfies`. Background calls keep the Antigravity guard.
   - First-run `suggestedHarness` follows the enabled registry order and falls back to `DEFAULT_HARNESS`. Automatic setup prefers a ready Codex subscription, then Claude Code. Tests cover both installed, registry order and disabled harnesses.

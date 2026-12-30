@@ -8,7 +8,7 @@
  * still empty: no tasks, notes, agents, stream items or chats with anything
  * said in them, and onboarding not finished. An empty chat doesn't count: a
  * new home opens on its main chat, which makes one before anyone types (the
- * first-run conversation is drawn, not stored). Its database and identity are moved into
+ * setup card is drawn, not stored). Its database and identity are moved into
  * `<root>/.set-aside/<time>/`. Nothing is deleted, and a home with anything
  * in it is never touched.
  */

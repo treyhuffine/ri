@@ -5,11 +5,15 @@ import { getAppRoot } from '@/lib/config/paths';
 import { ensureHarnessSettings } from '@/lib/db/queries';
 import { getHarnessModelCatalog, migrateLegacyAntigravitySettings } from '@/lib/harness/model-discovery';
 import { defaultEffortOptionsForModel } from '@/lib/harness/options';
+import { ONE_SHOT_ARGS } from '@/lib/harness/one-shot-args';
 import { runtimeContextForHarness } from '@/lib/harness/runtime';
 import { harnessHasUltracode } from '@/lib/harness/ultracode';
 import { reply, type OperationContext } from '@/lib/server/operation';
 import { clearAuthCache, getProvider } from '@agentex/agent';
 import { z as rpcZ } from 'zod/v4';
+
+/** Generous: the first call on a busy computer can take most of a minute, and a slow yes isn't a no. */
+const VERIFY_TIMEOUT_SEC = 60;
 
 export interface HarnessVerifyResponse {
   authentication?: HarnessAuthentication;
@@ -68,7 +72,8 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, _request: Ope
         ...(usesDefaultTuning && settings.defaultEffort && effortSupported ? { effort: settings.defaultEffort } : {}),
         // A one-word test never needs a workflow of subagents, whatever Claude's own settings say.
         ...(harnessHasUltracode(harness) ? { ultracode: false } : {}),
-        timeoutSec: 20,
+        ...(ONE_SHOT_ARGS[harness].length ? { extraArgs: [...ONE_SHOT_ARGS[harness]] } : {}),
+        timeoutSec: VERIFY_TIMEOUT_SEC,
         maxTurns: 1,
       },
     });

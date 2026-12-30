@@ -1,3 +1,73 @@
+diff --git a/dist/providers/codex/execute.js b/dist/providers/codex/execute.js
+index f5e446309dfd06046b07ec672a6542dfec039576..c16ab2ed91e82035c4d34a480992319e33aa5f99 100644
+--- a/dist/providers/codex/execute.js
++++ b/dist/providers/codex/execute.js
+@@ -320,7 +320,8 @@ async function executeCodexProviderInner(ctx) {
+     const parsed = parseCodexJsonl(proc.stdout);
+     const processErrorCode = deriveErrorCode(proc);
+     let errorCode = processErrorCode;
+-    if (!errorCode && isCodexAuthRequired(proc.stdout, proc.stderr)) {
++    const failed = (proc.exitCode ?? 0) !== 0 || parsed.isError;
++    if (!errorCode && failed && isCodexAuthRequired(parsed.errorMessage, proc.stderr)) {
+         errorCode = "auth_required";
+         // Codex emits `type: "error"` / `type: "turn.failed"` events but those
+         // are generic — the auth-vs-rate-limit distinction lives in the text.
+@@ -351,7 +352,7 @@ async function executeCodexProviderInner(ctx) {
+         if (proc.timedOut)
+             return `Timed out after ${config.timeoutSec ?? 0}s`;
+         if (errorCode === "auth_required")
+-            return "Codex requires OPENAI_API_KEY.";
++            return "Codex isn't signed in. Run `codex login`, or set an API key.";
+         if ((proc.exitCode ?? 0) !== 0) {
+             return parsed.errorMessage ?? stripCodexRolloutNoise(proc.stderr).split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? `Codex exited with code ${proc.exitCode ?? -1}`;
+         }
+diff --git a/dist/providers/codex/parse.js b/dist/providers/codex/parse.js
+index 88f0a6c823b9bd51088b77867aa854345f97399c..853042a1e3318e7e061525b31f72c462c79d4564 100644
+--- a/dist/providers/codex/parse.js
++++ b/dist/providers/codex/parse.js
+@@ -218,12 +218,20 @@ export function parseCodexJsonl(stdout) {
+                 totalCachedInputTokens += cachedInputTokens;
+                 hasUsage = true;
+             }
++            // An `error` before this was one it recovered from, such as "Reconnecting... 2/5".
++            isError = false;
++            errorMessage = null;
+             finalEvent = event;
+             continue;
+         }
+         if (type === "turn.failed") {
+             isError = true;
+-            errorMessage = asNullableString(event["message"]) ?? asNullableString(event["error"]);
++            // `codex exec` nests the reason: `error: { message }`. One without a
++            // reason keeps the `error` event's before it.
++            errorMessage = asNullableString(event["message"])
++                ?? asNullableString(event["error"])
++                ?? asNullableString(parseObject(event["error"])["message"])
++                ?? errorMessage;
+             finalEvent = event;
+             continue;
+         }
+@@ -829,9 +837,17 @@ export function stripCodexRolloutNoise(text) {
+     })
+         .join("\n");
+ }
+-const CODEX_AUTH_RE = /OPENAI_API_KEY\s+is\s+not\s+set|unauthorized|authentication.*required|invalid.*api.*key/i;
+-export function isCodexAuthRequired(stdout, stderr) {
+-    return CODEX_AUTH_RE.test(stdout) || CODEX_AUTH_RE.test(stderr);
++const CODEX_AUTH_RE = /not\s+logged\s+in|OPENAI_API_KEY\s+is\s+not\s+set|unauthorized|authentication.*required|invalid.*api.*key/i;
++/**
++ * Whether a run that failed did so because Codex isn't signed in. Reads only
++ * why it says it failed, its own error and its log, and leaves out every line
++ * about one of the person's MCP servers (`rmcp::transport`,
++ * `codex_mcp_startup`, "MCP server unavailable"), whose sign-in isn't Codex's.
++ * Never the answer, which can be about signing in to anything, so only ask
++ * this about a run that failed.
++ */
++export function isCodexAuthRequired(errorMessage, stderr) {
++    return `${errorMessage ?? ""}\n${stderr}`.split(/\r?\n/).some((line) => CODEX_AUTH_RE.test(line) && !/mcp/i.test(line));
+ }
+ const CODEX_UNKNOWN_SESSION_RE = /unknown.*session|session.*not.*found|thread.*not.*found/i;
+ export function isCodexUnknownSessionError(stdout, stderr) {
 diff --git a/dist/providers/opencode/manager.js b/dist/providers/opencode/manager.js
 index 9547c65a7913e44db370edef73525702d9f8372e..d71ef60c5b493f0641fbe33cbdf2bb7974aafc88 100644
 --- a/dist/providers/opencode/manager.js
@@ -45,7 +115,7 @@ index 9547c65a7913e44db370edef73525702d9f8372e..d71ef60c5b493f0641fbe33cbdf2bb79
                  const id = typeof provider["id"] === "string" ? provider["id"] : "";
                  const auth = Array.isArray(methods[id]) ? methods[id] : [];
 diff --git a/dist/types.d.ts b/dist/types.d.ts
-index c2606d49dd8444d996a3e2a92a1a397bb26245d4..cb54774331697d6e0158d8bf410ab3559555b51f 100644
+index 582265054f06909c95545f4b69465b477a90e10c..98d7c2fda76aca512f879c9b05014cd23760fdd5 100644
 --- a/dist/types.d.ts
 +++ b/dist/types.d.ts
 @@ -1671,6 +1671,7 @@ export interface AuthIdentity {
@@ -496,7 +566,7 @@ index 777622fc743e6d94ae20ab6ecabd68cff58c3f94..bc3cd00809f5573e40008b687de876e6
          const id = typeof provider["id"] === "string" ? provider["id"] : "";
          const auth = Array.isArray(methods[id]) ? methods[id] : [];
 diff --git a/src/types.ts b/src/types.ts
-index 59b9235ed0bd8830145a409ab9fcf6d9835acb32..2bce5a2e9f82696086bbb1c22a0ec11956452e08 100644
+index 69428d22867c862d486e9acc35ab57a5e52dd2f2..1990d3f15c6d3d14824bbaf862d6bde4881a559e 100644
 --- a/src/types.ts
 +++ b/src/types.ts
 @@ -1794,6 +1794,8 @@ export interface AuthIdentity {

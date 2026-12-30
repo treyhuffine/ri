@@ -34,7 +34,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
-/** Shared with the main chat's first run, which looks for history ahead of asking. */
+/** Shared with the first-run setup card, which fills in the active projects. */
 export const DISCOVERY_KEY = ['imports', 'external-agents'] as const;
 
 const SOURCES: readonly ExternalAgentSource[] = ['claude', 'codex', 'opencode'];

@@ -8,7 +8,7 @@ import { NativeSelect } from '@/components/system/native-select';
 import { SegmentedRoot, SegmentedList, SegmentedPanel } from '@/components/system/segmented-control';
 
 import { IconButton } from '@/components/system/icon-button';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, KeyRound, Link2, Pencil, Plus, Trash2, Check, CheckCircle2, Loader2, ChevronDown } from 'lucide-react';
 import { computerLine, computersThatRunAgents, deviceStatus, lastActiveLabel } from '@/lib/devices/availability';
@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils';
 import { devicesApi, type DeviceKeyView, type DeviceView, type PairDeviceResponse, type UpdateDeviceBody } from '@/lib/api/devices';
 import { settingsApi } from '@/lib/api/settings';
 import { useDevices } from '@/hooks/use-devices';
+import { makePairingLink, usePairingLink, type LinkPairing } from '@/hooks/use-pairing-link';
 import { useUpdateUserState } from '@/hooks/use-user-state';
 import { useWorkspaces } from '@/hooks/use-workspaces';
 import { invalidateDevices } from '@/lib/query/invalidate-devices';
@@ -188,25 +189,19 @@ export function DevicesSection() {
 }
 
 /**
- * Name a new device and make its pairing link: Settings' Add device, and the
- * phone offer at the end of first-run setup (which names it a phone). A
- * script or Shortcut can't open a link, so it gets a key.
+ * Name a new device and make its pairing link. A script or Shortcut can't
+ * open a link, so it gets a key.
  */
-export function PairDeviceForm({
-  initialName = '',
-  kind: fixedKind,
+function PairDeviceForm({
   onPaired,
   onCancel,
 }: {
-  initialName?: string;
-  /** Pair this kind without asking. Otherwise the form asks, phone first. */
-  kind?: DeviceKind;
   onPaired: (pairing: PairDeviceResponse) => void;
   onCancel: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [name, setName] = useState(initialName);
-  const [kind, setKind] = useState<DeviceKind>(fixedKind ?? 'phone');
+  const [name, setName] = useState('');
+  const [kind, setKind] = useState<DeviceKind>('phone');
   const pairMutation = useMutation({
     mutationFn: (input: { name: string; kind: DeviceKind }) => devicesApi.pair(input),
     onSuccess: (res) => {
@@ -235,7 +230,7 @@ export function PairDeviceForm({
         }}
         label="Name"
       />
-      {!fixedKind && <KindSelect value={kind} onChange={setKind} />}
+      <KindSelect value={kind} onChange={setKind} />
       <div className="flex items-center gap-2 pt-1">
         <Button
           onClick={handlePair}
@@ -316,7 +311,6 @@ function KindSelect({ value, onChange }: { value: DeviceKind; onChange: (kind: D
   );
 }
 
-type LinkPairing = Extract<PairDeviceResponse, { type: 'link' }>;
 type KeyPairing = Extract<PairDeviceResponse, { type: 'key' }>;
 type BaseUrls = { tunnel?: string | null; lan?: string | null } | undefined;
 
@@ -409,20 +403,10 @@ function LinkPanel({
   onReplace: (pairing: PairDeviceResponse) => void;
   onDone: () => void;
 }) {
-  const { data: devices } = useDevices();
-  // The key a link makes has the link's id.
-  const paired = devices?.find((d) => d.keys.some((k) => k.id === pairing.id)) ?? null;
-  const expiresAt = Date.parse(pairing.expiresAt);
-  const [expired, setExpired] = useState(() => expiresAt <= Date.now());
-  useEffect(() => {
-    const timer = setTimeout(() => setExpired(true), Math.max(0, expiresAt - Date.now()));
-    return () => clearTimeout(timer);
-  }, [expiresAt]);
-
+  const { paired, expired } = usePairingLink(pairing);
   const { name, kind } = pairing.device;
-  const deviceId = paired?.id ?? pairing.device.id;
   const replace = useMutation({
-    mutationFn: () => (deviceId ? devicesApi.addKey(deviceId) : devicesApi.pair({ name, kind })),
+    mutationFn: () => makePairingLink({ ...pairing.device, id: paired?.id ?? pairing.device.id }),
     onSuccess: onReplace,
   });
 
@@ -475,7 +459,7 @@ function LinkPanel({
       <PanelHeader title={`Pairing link for ${name}`} onDone={onDone}>
         <p>
           Scan or copy it on that device. It works once, until{' '}
-          {new Date(expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.
+          {new Date(pairing.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.
         </p>
         <p>
           The device reaches {APP_NAME} at the address in the link, while the computer running {APP_NAME} is awake.

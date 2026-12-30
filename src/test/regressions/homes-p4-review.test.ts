@@ -66,7 +66,7 @@ beforeEach(async () => {
   const created = q.createExecutionWithChat({ workspaceId, harness: 'claude', label: 'Review' });
   executionId = created.execution.id;
   chatId = created.session.id;
-  q.updateExecution(executionId, { worktreePath: worktree, branchName: branch, baseSha: git(worktree, 'rev-parse', 'HEAD') });
+  q.updateExecution(executionId, { setupStartedAt: new Date().toISOString(), worktreePath: worktree, branchName: branch, baseSha: git(worktree, 'rev-parse', 'HEAD') });
   fake = installFakeHarness('claude');
 });
 

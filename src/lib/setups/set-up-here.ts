@@ -96,7 +96,7 @@ export interface SetupResultHere {
 
 /** Where a copy of an agent goes by default: Ri's own projects folder on this device. */
 export function defaultProjectFolder(agentSlug: string): string {
-  return path.join(getAppRoot(), 'projects', agentSlug);
+  return path.join(/* turbopackIgnore: true */ getAppRoot(), 'projects', agentSlug);
 }
 
 export async function planSetupHere(request: SetupAgentRequest): Promise<SetupPlanHere> {

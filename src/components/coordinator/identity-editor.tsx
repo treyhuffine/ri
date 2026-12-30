@@ -29,8 +29,8 @@ import { Tip } from '@/components/ui/tip';
 
 /**
  * The coordinator's name and look while they're being chosen. Nothing is
- * saved until the host says so (Continue in the first-run conversation, Save
- * in Settings and the edit dialog), so trying on a dozen looks costs nothing.
+ * saved until the host says so (Save on the setup card, in Settings and in
+ * the edit dialog), so trying on a dozen looks costs nothing.
  * Art stays a seed until then and is only uploaded if it's kept.
  */
 export interface IdentityDraft {
@@ -107,8 +107,8 @@ export function useSaveIdentity() {
 
 /**
  * Name and look, edited together: a preview, the name, ideas to start from,
- * and the look (emoji, a picture, art, a color). Shared by the main chat's
- * first run, Settings and the rail's edit dialog, so it is one editor
+ * and the look (emoji, a picture, art, a color). Shared by the setup
+ * card, Settings and the rail's edit dialog, so it is one editor
  * everywhere and a change made in one shows in the others.
  */
 export function IdentityEditor({
