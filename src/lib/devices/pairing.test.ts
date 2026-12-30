@@ -115,6 +115,24 @@ describe('a pairing link', () => {
     expect((await redeem(laptop.code)).status).toBe(410);
   });
 
+  it('lets the computer it paired share sign-ins, locked with the key the link named', async () => {
+    const { askLocked, fingerprintOf, makeKeys } = await import('@/lib/browser/sign-ins/lock');
+    const { pairingFromFragment, pairingLink } = await import('./pairing-link');
+    const link = linkOf(await make({ name: 'MacBook', kind: 'computer' }));
+    const read = pairingFromFragment(new URL(pairingLink('https://ri.example', link.code)).hash) as { code: string; fingerprint: string };
+    const { token } = await (await redeem(read.code)).json() as { token: string };
+    const given = await ask('/api/browser/sign-ins/key', () => import('@/app/api/browser/sign-ins/key/route'), { method: 'GET', key: token });
+    const { key } = await given.json() as { key: string };
+    expect(fingerprintOf(key)).toBe(read.fingerprint);
+    const share = (body: unknown, as: string) => ask('/api/browser/sign-ins', () => import('@/app/api/browser/sign-ins/route'), { body, key: as });
+    const question = { store: null, seen: 0, from: 0, changes: [] };
+    expect((await share(question, token)).status).toBe(403);
+    const locked = askLocked(makeKeys(), key, null, question);
+    expect(locked.open(await (await share(locked.request, token)).json() as never)).toMatchObject({ rev: 0, changes: [] });
+    // The app on this Home's own computer has nothing in between.
+    expect((await share(question, owner)).status).toBe(200);
+  });
+
   it('can be read without being used', async () => {
     const link = linkOf(await make({ name: 'MacBook', kind: 'computer' }));
     const q = await import('@/lib/db/queries');
