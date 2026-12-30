@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NextRequest } from 'next/server';
 
-const mocks = vi.hoisted(() => ({ session: vi.fn(), workspace: vi.fn(), getPR: vi.fn(), listPRs: vi.fn(), status: vi.fn() }));
-vi.mock('@/lib/db/queries', () => ({ getHome: () => null, getChatSessionWithExecution: mocks.session, getWorkspace: mocks.workspace, insertChatEvent: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: vi.fn(), workspace: vi.fn(), getPR: vi.fn(), listPRs: vi.fn(), status: vi.fn(), settle: vi.fn(() => false) }));
+vi.mock('@/lib/db/queries', () => ({ getHome: () => null, getChatSessionWithExecution: mocks.session, getWorkspace: mocks.workspace, insertChatEvent: vi.fn(), settleMergedAsk: mocks.settle }));
 vi.mock('@/lib/workspaces', () => ({ openWorktreeHandle: vi.fn() }));
 vi.mock('@/lib/executor/adapter', () => ({ dispatch: vi.fn() }));
 vi.mock('@/lib/executor/prompts/open-pr', () => ({ buildOpenPrPrompt: vi.fn() }));
@@ -56,6 +56,14 @@ describe('PR check revision API', () => {
     mocks.getPR.mockResolvedValue({ ...pr, state: 'MERGED' });
     expect((await read()).pr).toMatchObject({ state: 'MERGED', headSha: null, checks: null });
     expect(mocks.status).not.toHaveBeenCalled();
+  });
+
+  it('settles an ask to merge it once it reads as merged, and not before', async () => {
+    await read();
+    expect(mocks.settle).not.toHaveBeenCalled();
+    mocks.getPR.mockResolvedValue({ ...pr, state: 'MERGED' });
+    await read();
+    expect(mocks.settle).toHaveBeenCalledExactlyOnceWith('author', 17);
   });
 
   it('keeps branch-discovered PR checks bound to their own observed head', async () => {
