@@ -20,7 +20,7 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(async () => { await fixture?.close(); });
 
-type Account = 'missing' | 'signed_out' | 'unknown' | 'unrecognized' | 'plan' | 'api_key';
+type Account = 'missing' | 'signed_out' | 'unknown' | 'unrecognized' | 'plan' | 'api_key' | 'providers';
 
 async function open(harness: string, start: Account) {
   const tool = { account: start, answers: true, tests: [] as unknown[], revision: 0 };
@@ -28,7 +28,7 @@ async function open(harness: string, start: Account) {
     providerType: harness, options: [], source: 'cli', revision: ++tool.revision, checkedAt: new Date().toISOString(),
     binary: { installed: tool.account !== 'missing' },
     authState: tool.account === 'unknown' ? 'unknown' : ['missing', 'signed_out'].includes(tool.account) ? 'disconnected' : 'connected',
-    hasSubscription: tool.account === 'plan', hasApiKey: tool.account === 'api_key', hasBedrock: false, hasConfiguredUpstream: false,
+    hasSubscription: tool.account === 'plan', hasApiKey: tool.account === 'api_key', hasBedrock: false, hasConfiguredUpstream: tool.account === 'providers',
     apiKeyVar: tool.account === 'api_key' ? 'OPENAI_API_KEY' : null, needsSignIn: false,
   });
   const page = await fixture.browser.newPage();
@@ -96,6 +96,22 @@ it('sends nothing that’s billed until they agree, and asks again after another
   expect(tool.tests).toHaveLength(1);
   await agree.click();
   await expect.poll(used).toHaveLength(1);
+  await page.close();
+});
+
+it('asks before it uses the providers connected in OpenCode, since some bill per use', async () => {
+  const { tool, page, used } = await open('opencode', 'signed_out');
+  await page.getByText('Connect one of the providers below.').waitFor();
+  tool.account = 'providers';
+  const agree = page.getByRole('checkbox', { name: 'Use my providers, and pay what they charge' });
+  await agree.waitFor();
+  await page.getByText(/some providers bill for every request/).waitFor();
+  expect(tool.tests).toEqual([]);
+  await agree.click();
+  await page.getByRole('radio', { name: 'Fast' }).click();
+  expect(tool.tests).toEqual([{ harness: 'opencode', acceptsApiKeyBilling: true }]);
+  await page.getByRole('button', { name: 'Use OpenCode', exact: true }).click();
+  await expect.poll(used).toEqual([{ harness: 'opencode', model: 'fast' }]);
   await page.close();
 });
 

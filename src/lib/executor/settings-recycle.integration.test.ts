@@ -61,7 +61,7 @@ it('Archive preserves a real worktree when a legacy process record has ambiguous
   fs.writeFileSync(path.join(repo, 'README.md'), 'base\n'); git('add', '.'); git('commit', '-qm', 'base'); git('worktree', 'add', '-qb', 'work', worktree);
   const workspace = q.createWorkspace({ name: 'Code', cwd: repo, isGit: true, baseBranch: 'main' });
   const { execution, session } = q.createExecutionWithChat({ workspaceId: workspace.id, harness: 'codex', label: 'Tracked work' });
-  q.updateExecution(execution.id, { worktreePath: worktree, branchName: 'work', baseSha: git('rev-parse', 'HEAD') });
+  q.updateExecution(execution.id, { setupStartedAt: new Date().toISOString(), worktreePath: worktree, branchName: 'work', baseSha: git('rev-parse', 'HEAD') });
   const child = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore' });
   try {
     const { recordHarnessProcess, harnessProcessRecordPath, _resetHarnessProcessState } = await import('@/lib/runner/harness-processes');

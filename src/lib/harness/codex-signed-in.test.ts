@@ -32,6 +32,13 @@ function run({ log, output = '', exitCode = 0 }: { log: string; output?: string;
   return getProvider('codex').execute({ prompt: "Respond with 'ok'.", cwd: folder, config: { command } });
 }
 
+it.skipIf(process.platform === 'win32')('keeps why a run failed, and completes one that reconnected', async () => {
+  const limit = { type: 'turn.failed', error: { message: 'You’ve hit your usage limit.' } };
+  expect(await run({ log: '', output: JSON.stringify(limit), exitCode: 1 })).toMatchObject({ status: 'failed', errorMessage: 'You’ve hit your usage limit.' });
+  const reconnected = `${JSON.stringify({ type: 'error', message: 'Reconnecting... 1/5' })}\n${answer('ok')}`;
+  expect(await run({ log: '', output: reconnected })).toMatchObject({ status: 'completed', summary: 'ok' });
+});
+
 describe.skipIf(process.platform === 'win32')('whether Codex is signed in', () => {
   it('is not decided by an MCP server that isn’t', async () => {
     expect(await run({ log: MCP_LOG, output: answer('ok') })).toMatchObject({ status: 'completed', summary: 'ok', errorCode: null });
@@ -39,6 +46,17 @@ describe.skipIf(process.platform === 'win32')('whether Codex is signed in', () =
 
   it('is not decided by an answer about signing in', async () => {
     expect(await run({ log: '', output: answer('401 Unauthorized means authentication is required.') })).toMatchObject({ status: 'completed', errorCode: null });
+  });
+
+  it('is not decided by an MCP server when the run fails for another reason, however that’s logged', async () => {
+    const result = await run({ log: `${MCP_LOG}\nMCP server unavailable: authentication required\nstream error: usage limit reached`, exitCode: 1 });
+    expect(result.status).toBe('failed');
+    expect(result.errorCode).not.toBe('auth_required');
+  });
+
+  it('is no when its key is refused, which it says inside the failed turn', async () => {
+    const refused = { type: 'turn.failed', error: { message: 'unexpected status 401 Unauthorized: Incorrect API key provided' } };
+    expect(await run({ log: '', output: JSON.stringify(refused), exitCode: 1 })).toMatchObject({ status: 'failed', errorCode: 'auth_required' });
   });
 
   it('is no when Codex itself says so', async () => {

@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from 'react';
 import type { LinkPairing } from '@/hooks/use-pairing-link';
+import type { HarnessId } from '@/lib/harness/registry';
 
 /** The card's lines, top to bottom. */
 export const SETUP_ROWS = ['harness', 'projects', 'you', 'phone', 'voice', 'apps', 'identity'] as const;
@@ -25,7 +26,10 @@ export interface SetupState {
   startedIn: string | null;
   /** Opened again from there with Change. */
   reopened: boolean;
-  /** The projects coming in, so a page that's reloaded meanwhile still knows (`import-runner.ts`). */
+  /**
+   * The projects coming in, so a page that's reloaded meanwhile still knows
+   * (`import-runner.ts`). Empty while they're still being looked for.
+   */
   importing: ImportingProject[] | null;
 
   // The rest is only for as long as the page is open.
@@ -33,10 +37,14 @@ export interface SetupState {
   starting: boolean;
   /** The AI tool is being saved, and the empty chat moved onto it. */
   savingHarness: boolean;
+  /** Why the AI tool couldn't be set up, until it is. */
+  harnessProblem: { harness: HarnessId; error: string } | null;
   /** Typing in the name field, so a chat that's replaced meanwhile gives the cursor back. */
   naming: boolean;
   /** The latest link made for a phone. It signs one in, so it's never stored. */
   pairing: LinkPairing | null;
+  /** The phone the last link signed in, and whether that was the app on its home screen. */
+  phoneIn: { id: string; app: boolean } | null;
 }
 
 const KEPT = ['open', 'projects', 'name', 'aside', 'startedIn', 'reopened', 'importing'] as const satisfies readonly (keyof SetupState)[];
@@ -44,7 +52,7 @@ const STORAGE_KEY = 'ri:setup-card';
 
 const INITIAL: SetupState = {
   open: null, projects: null, name: null, aside: false, startedIn: null, reopened: false, importing: null,
-  starting: false, savingHarness: false, naming: false, pairing: null,
+  starting: false, savingHarness: false, harnessProblem: null, naming: false, pairing: null, phoneIn: null,
 };
 
 /**

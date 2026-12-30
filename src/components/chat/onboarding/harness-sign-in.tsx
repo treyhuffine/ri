@@ -19,7 +19,7 @@ import { useHarnessModels } from '@/hooks/use-harness-models';
 import { apiErrorText } from '@/lib/api/client';
 import { defaultModelFor } from '@/lib/harness/options';
 import { harnessDefinition, type HarnessId } from '@/lib/harness/registry';
-import { canVerifyHarness, hasSetupMethod, needsApiKeyConsent } from '@/lib/harness/setup-auth';
+import { canVerifyHarness, hasSetupMethod, needsApiKeyConsent, paysItsProviders } from '@/lib/harness/setup-auth';
 import type { HarnessAuthResponse } from '@/lib/server/operations/harness/auth';
 import { trpcClient } from '@/lib/trpc/client';
 import { Small, Waiting } from './setup-row';
@@ -142,6 +142,7 @@ export function HarnessSignIn({ harness, problem = null, onUse, onBack }: {
   const signedOut = report?.binary.installed === true && report.authState === 'disconnected';
   const unsure = report?.binary.installed === true && (report.authState === 'unknown' || (report.authState === 'connected' && !hasSetupMethod(report)));
   const consent = !!report && report.authState === 'connected' && needsApiKeyConsent(harness, report);
+  const viaProviders = !!report && paysItsProviders(report);
   const failure = checkError ?? useError ?? (verify.phase === 'failed' ? verify.error : null);
   const working = verify.phase === 'running' || using;
 
@@ -167,7 +168,9 @@ export function HarnessSignIn({ harness, problem = null, onUse, onBack }: {
       {consent && (
         <>
           <Small>
-            {name} would use an API key{report.apiKeyVar && <> (<code className="font-mono">{report.apiKeyVar}</code>)</>}, not a plan. Every request is billed to that key.
+            {viaProviders
+              ? <>{name} uses the providers you connected in it, and some providers bill for every request. That starts with a short one now, to be sure it answers.</>
+              : <>{name} would use an API key{report.apiKeyVar && <> (<code className="font-mono">{report.apiKeyVar}</code>)</>}, not a plan. Every request is billed to that key.</>}
           </Small>
           <label className="flex items-start gap-2 text-[12.5px] text-foreground">
             <Checkbox
@@ -179,7 +182,7 @@ export function HarnessSignIn({ harness, problem = null, onUse, onBack }: {
                 if (checked === true && verify.phase !== 'ok') void test(turn.current, true);
               }}
             />
-            <span>Pay per use with this key</span>
+            <span>{viaProviders ? 'Use my providers, and pay what they charge' : 'Pay per use with this key'}</span>
           </label>
         </>
       )}

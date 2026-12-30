@@ -283,6 +283,20 @@ describe("a main chat opened before its agent was set up where it lives now (Bou
     // The person's own New chat still starts over.
     expect((await startNewMainChat(agentId)).id).not.toBe(chat.id);
   });
+
+  it('starts over for setup only while the chat is empty, whatever its page still thinks (ifEmpty)', async () => {
+    await setUpOn(laptopId);
+    const q = await import('@/lib/db/queries');
+    const { ensureMainChat, startNewMainChat, MainChatInUseError } = await import('./main-chat');
+    const chat = await ensureMainChat(agentId);
+    const moved = await startNewMainChat(agentId, {}, { ifEmpty: true });
+    expect(moved.id).not.toBe(chat.id);
+    expect(q.getChatSession(chat.id)?.status).toBe('archived');
+    q.insertChatEvent({ sessionId: moved.id, role: 'user', source: 'user', content: 'From my other window', createdAt: new Date().toISOString() });
+    await expect(startNewMainChat(agentId, {}, { ifEmpty: true })).rejects.toBeInstanceOf(MainChatInUseError);
+    expect(q.getChatSession(moved.id)?.status).toBe('active');
+    expect((await ensureMainChat(agentId)).id).toBe(moved.id);
+  });
 });
 
 describe('where scheduled work for an agent can start', () => {

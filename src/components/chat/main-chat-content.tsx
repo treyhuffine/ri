@@ -8,6 +8,7 @@ import { useAppMainChatIntro, type MainChatIntro } from '@/components/chat/main-
 import { useNewMainChat, useMainChat, type MainChatScope } from '@/hooks/use-main-chat';
 import { ChatMenu } from '@/components/chat-ui/chat-menu';
 import { MainChatHistoryMenu } from '@/components/chat/main-chat-history-menu';
+import { useResumeImport } from '@/components/chat/onboarding/import-runner';
 import { MainChatOnboarding } from '@/components/chat/onboarding/main-chat-onboarding';
 import { Tip } from '@/components/ui/tip';
 import { useWorkNavigation } from '@/contexts/work-context';
@@ -58,6 +59,7 @@ export function MainChatContent({ scope = null, name, intro, enabled = true }: {
   const newChat = useNewMainChat(scope);
   // A team's main chat brings its own intro. The personal one depends on this Ri.
   const appIntro = useAppMainChatIntro(name, scope === null && !intro);
+  useResumeImport(scope === null);
 
   return (
     <div className="flex flex-col h-full min-h-0">

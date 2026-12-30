@@ -142,6 +142,20 @@ describe('importing chats from worktrees', () => {
     expect(fs.existsSync(path.join(first, 'readme.md'))).toBe(true);
   });
 
+  // The new tab isn't an import itself, but it works in the same folder.
+  it("leaves it there when it's archived from another tab beside that chat", async () => {
+    const chats = await importAll();
+    const q = await import('@/lib/db/queries');
+    const { executionId } = q.getChatSession(chats[IN_FIRST]!)!;
+    const beside = q.createExecutionChat({ executionId: executionId!, harness: 'claude', model: 'opus' })!;
+    expect(q.getChatSessionWithExecution(beside.id)).toMatchObject({ surfaceKind: null, worktreePath: first });
+    const { archiveExecutionSession } = await import('@/lib/sessions/dispatch');
+    await archiveExecutionSession({ sessionId: beside.id });
+    expect(q.getExecution(executionId!)?.status).toBe('archived');
+    expect(fs.existsSync(path.join(first, 'readme.md'))).toBe(true);
+    expect(git(repo, 'worktree', 'list')).toContain(path.basename(first));
+  });
+
   it("doesn't pretend to continue a chat whose worktree is gone", async () => {
     const chats = await importAll();
     git(repo, 'worktree', 'remove', '--force', first);

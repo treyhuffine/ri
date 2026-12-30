@@ -1,13 +1,11 @@
 'use client';
 
-import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { MainChatIntroPanel, useAppMainChatIntro, useEmptyChatActions } from '@/components/chat/main-chat-intro';
 import { installAgentSkill } from '@/components/onboarding/agent-skill-install';
 import { Button } from '@/components/system/button';
 import { useMainChat } from '@/hooks/use-main-chat';
 import { useCoordinatorName, useUserState } from '@/hooks/use-user-state';
-import { resumeImport } from './import-runner';
 import { SetupCard } from './setup-card';
 import { SetupDone } from './setup-done';
 import { Says, Turn } from './setup-row';
@@ -36,10 +34,6 @@ export function MainChatOnboarding() {
   const actions = useEmptyChatActions();
   const setup = useSetup();
   const finish = useFinishSetup();
-
-  // This page was reloaded while projects were coming in.
-  const qc = useQueryClient();
-  useEffect(() => resumeImport(qc), [qc]);
 
   // Another window may have finished setup since this was cached, so the
   // card waits for a fresh read. Right after the page opens it already is.

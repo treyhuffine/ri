@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { EmptyChatActionsContext } from '@/components/chat/main-chat-intro';
+import { useResumeImport } from '@/components/chat/onboarding/import-runner';
 import { MainChatOnboarding } from '@/components/chat/onboarding/main-chat-onboarding';
 import { TipProvider } from '@/components/ui/tip';
 import { Toaster } from '@/components/ui/sonner';
@@ -15,6 +16,7 @@ function Chat() {
   const { data } = useMainChat(null);
   const id = data?.session?.id ?? 'none';
   const [sent, setSent] = useState<string[]>([]);
+  useResumeImport();
   return (
     <EmptyChatActionsContext.Provider value={{ send: (text) => setSent((all) => [...all, text]), draft: (text) => setSent((all) => [...all, `draft: ${text}`]), disabled: false }}>
       <main data-chat={id} className="flex h-dvh flex-col bg-[var(--pane)] text-foreground">

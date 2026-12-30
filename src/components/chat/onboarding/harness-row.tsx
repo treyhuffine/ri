@@ -13,7 +13,7 @@ import { HARNESS_IDS, harnessDefinition, type HarnessId } from '@/lib/harness/re
 import { HarnessSignIn } from './harness-sign-in';
 import { SetupRow } from './setup-row';
 import { setSetup } from './setup-store';
-import { useApplyHarness, type SetupHarness } from './use-setup-harness';
+import { useApplyHarness, useSetUpHarness, type SetupHarness } from './use-setup-harness';
 
 /** What Ri runs on. The one line it can't start without. */
 export function HarnessRow({ harness }: { harness: SetupHarness }) {
@@ -90,7 +90,7 @@ const PLANS: Partial<Record<HarnessId, string>> = { claude: 'Claude plan', codex
 function PickHarness({ suggested, reports, problem }: { suggested: HarnessId; reports: HarnessReports; problem: string | null }) {
   // Something was wrong with the one that looked ready, so start there.
   const [picked, setPicked] = useState<HarnessId | null>(problem ? suggested : null);
-  const apply = useApplyHarness();
+  const setUp = useSetUpHarness();
   if (picked) {
     return (
       <HarnessSignIn
@@ -98,7 +98,7 @@ function PickHarness({ suggested, reports, problem }: { suggested: HarnessId; re
         harness={picked}
         problem={picked === suggested ? problem : null}
         onUse={async (choice) => {
-          await apply(choice);
+          await setUp(choice);
           setSetup({ open: null });
         }}
         onBack={() => setPicked(null)}

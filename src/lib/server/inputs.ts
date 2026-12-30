@@ -7,8 +7,8 @@ export const chatOverrideSchema = z.object({
   providerId: z.enum(KNOWN_HARNESS_IDS).optional(), model: z.string().optional(),
   variant: z.string().optional(), serviceTier: z.string().trim().min(1).optional(), ultracode: z.boolean().optional(), effort: z.enum(EFFORT_LEVELS).optional(),
 }).strict();
-/** A new main chat: the composer's switches, and `forApp` for one a connected app asked for (`startNewMainChat`). */
-export const newMainChatSchema = chatOverrideSchema.extend({ forApp: z.boolean().optional(), sourceChatId: z.string().min(1).optional() });
+/** A new main chat: the composer's switches, `forApp` for one a connected app asked for, and `ifEmpty` for first-run setup's (`startNewMainChat`). */
+export const newMainChatSchema = chatOverrideSchema.extend({ forApp: z.boolean().optional(), ifEmpty: z.boolean().optional(), sourceChatId: z.string().min(1).optional() });
 export const contentChatSchema = chatOverrideSchema.extend({
   entityType: z.enum(['task', 'note', 'skill', 'skill-try', 'trigger', 'app-builder']), entityId: z.string().min(1),
 });

@@ -74,7 +74,7 @@ export function SetupCard({ again = false }: { again?: boolean }) {
       <Card padding="none" shadow className="@container" aria-label="Set up" role="region">
         <div className="px-3.5 pt-1.5">
           <HarnessRow harness={harness} />
-          <ProjectsRow />
+          <ProjectsRow again={again} />
           <YouRow />
         </div>
         <div className="mx-3.5 border-t border-border pt-2.5">

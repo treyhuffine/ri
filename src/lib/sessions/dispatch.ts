@@ -814,15 +814,20 @@ async function archiveAdmitted(
  * Whether archiving an execution here removes its folder: only when it is a
  * worktree Ri made, which is only ever for a git agent and never its
  * checkout. Live and imported chats work in the agent's checkout, and a
- * non-git agent's chats in its folder. Those are the person's, and agentex
- * removes a plain folder recursively, so a path that used to be the agent's
- * folder (an import's, kept after the agent's folder moved) must not reach
- * it either, including once that agent's folder has become a git repository.
- * An agent that can't be found removes nothing: what isn't known to be Ri's
- * is left on disk.
+ * non-git agent's chats in its folder. An import can also be in a worktree
+ * the person made. Those are the person's, and agentex removes a plain folder
+ * recursively, so a path that used to be the agent's folder (an import's,
+ * kept after the agent's folder moved) must not reach it either, including
+ * once that agent's folder has become a git repository. An agent that can't
+ * be found removes nothing: what isn't known to be Ri's is left on disk.
+ *
+ * `setupStartedAt` is the proof, and it's the execution's: Ri sets it when it
+ * starts making a worktree, and an import never has one. The chat's own kind
+ * isn't enough, since a second tab beside an imported chat isn't an import
+ * and works in the same folder.
  */
 function removesWorktreeOnArchive(session: ChatSessionWithExecution, ws: WorkspaceRecord | null | undefined): boolean {
-  return !!session.worktreePath && !!ws?.isGit && session.worktreePath !== ws.cwd && session.surfaceKind !== 'imported_agent';
+  return !!session.worktreePath && !!session.setupStartedAt && !!ws?.isGit && session.worktreePath !== ws.cwd && session.surfaceKind !== 'imported_agent';
 }
 
 /** A worktree with work that isn't committed, on another device (P4.5): archiving it would lose that. */
