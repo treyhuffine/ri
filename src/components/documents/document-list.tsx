@@ -56,7 +56,7 @@ export function DocumentList({ kind, onKindChange, area, onAreaChange, showing, 
   const words = query.trim();
 
   return (
-    <div data-slot="document-list" className={cn('flex min-h-0 flex-col bg-background', className)}>
+    <div className={cn('flex min-h-0 flex-col bg-background', className)}>
       <div className="flex shrink-0 flex-col gap-1.5 px-2 pt-2 pb-1.5">
         <SegmentedControl<DocumentKind>
           mode="choice"

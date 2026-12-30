@@ -97,8 +97,9 @@ meaning half works. People's version: `guide/guides/search.md`.
   always returns its nearest records however far off, and sorting by date
   would lead with the recent ones that don't match.
 - **A record's dates are when it was made and when its content last changed**
-  (its newest `entity_versions` row). Never `updated_at`: opening a record or
-  moving it in a list bumps it too, and it put 118 of the owner's tasks in the
+  (its newest `entity_versions` row). Never `updated_at`: moving a record in a
+  list bumps it too, and so did opening one until several windows
+  ([multi-window.md](multi-window.md)). It put 118 of the owner's tasks in the
   past month where 26 had really been made or changed. A team's record saved
   here gets no version when a teammate edits it, so it also goes by when the
   team last changed it (`source.updatedAt`, which a team doesn't bump for

@@ -106,7 +106,7 @@ export function DocumentsPage({ doc }: { doc: DocumentRef | null }) {
   const newLabel = kind === 'task' ? 'New task' : 'New note';
 
   return (
-    <div ref={measure} data-slot="documents-page" className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
+    <div ref={measure} className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
       {listOpen && (
         <>
           {/* Over the document, a click outside puts the list away. */}

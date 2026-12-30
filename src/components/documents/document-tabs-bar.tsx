@@ -65,7 +65,7 @@ export function DocumentTabsBar({ tabs, showing, onShow, onClose, onCloseOthers,
   );
   const keys = tabs.map(documentKey);
   return (
-    <div data-slot="document-tabs" className="flex h-9 shrink-0 items-center gap-1 border-b border-border bg-background px-1.5">
+    <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border bg-background px-1.5">
       <IconButton type="button" label={listOpen ? 'Hide list' : 'Show list'} size="xs" variant="ghost" onClick={onToggleList} aria-expanded={listOpen}>
         {listOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
       </IconButton>
