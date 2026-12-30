@@ -90,15 +90,17 @@ The first thing a new browser asks of someone is to sign in to everything again,
 
 **It reads the other browser on the computer it's asked on.** The desktop app imports into the person's own pages from the laptop it runs on, and the Home into its browsers from the Home's computer. Both use `import/sources.ts` (what's there) and `import/read.ts` (what it has), which touch neither the server nor the database. Listing browsers reads no sign-ins and asks for nothing. `import/give.ts` puts them in.
 
+**On a Mac, listing never opens anything.** Since macOS 27, a program that opens another app's file or lists its folder is held up until the person has answered whether it may (`kTCCServiceSystemPolicyAppDataDetailed`), even for a file with nothing in it but profile names. Every new tab lists the browsers there are, and one read of `Local State` stopped a whole Home until someone sat down at that Mac. Seeing that a file exists is always allowed. So listing only looks for the files (`Default`, `Profile 1` and so on for Chromium), and a browser that may have several profiles is there once, without their names. Once the person has picked it and pressed Import, `cat` and `ls` open what's needed (`import/reach.ts`): they can be left waiting and stopped after three minutes, and Node's few file threads stay free. macOS counts them as Ri. Then the answer is how many sign-ins came in, which profiles there are to pick from, or that macOS said no (`ImportAnswer`).
+
 **The other browser can stay open.** Its database is copied with what it hasn't written into it yet, read, and the copy is removed. A copy made in the middle of a write is made again.
 
 | Browser | What it takes |
 | --- | --- |
-| Chrome, Edge, Brave, Arc, Vivaldi, Opera, Chromium on a Mac | A key from the keychain. macOS asks for the person's password, and says "security" wants it, since Ri reads it with `/usr/bin/security`. The window says so before it happens. |
+| Chrome, Edge, Brave, Arc, Vivaldi, Opera, Chromium on a Mac | Two answers. Whether Ri may use the browser's data, asked in the name of the app, or of "node" for a Home. Then a key from the keychain, for which macOS wants the person's password and says "security" wants it, since Ri reads it with `/usr/bin/security`. The window says both before they happen. |
 | The same on Linux | A key from the keyring (`secret-tool`, then `kwallet-query`), or the fixed one browsers use without a keyring. |
 | The same on Windows | Nothing works. Since 2024 they lock their sign-ins to themselves. They're listed as such, so nobody goes looking for a browser they know they have. |
-| Firefox, Zen | Nothing. |
-| Safari | Full Disk Access for Ri, given in System Settings. |
+| Firefox, Zen | Nothing. On a Mac, the first of those two answers. |
+| Safari | Full Disk Access for Ri, given in System Settings. macOS doesn't ask, so the window says how once it's been refused. |
 
 **The other browser wins, where it's signed in.** A site that's brought in replaces what was here for the whole of it, subdomains included, or it would be told about two people at once. The window says so. Everyone has been to sites in their old browser without signing in, though, and those would sign them out here. A site gives everyone part of what it gives someone who signs in, so when the other browser only has part of the likely sign-ins that are here (`isLess` in `give.ts`), the site stays as it is. Asked for just that one site, it says so instead. When both have the same names nobody can tell from outside, and the browser they've used for years is the better guess. It takes cookies only. What a site keeps in `localStorage` is in a format browsers don't document and change, and nearly every site can sign someone in again from its cookies. Left behind are cookies tied to one browser (a bot check, analytics), ones from a Firefox container or that a site holds inside another site, ones that have ended, and Ri's own.
 

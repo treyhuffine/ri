@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery } from '@tanstack/react-query';
-import type { ImportSource } from '@/lib/browser/import/sources';
+import type { ImportAnswer, ImportSource } from '@/lib/browser/import/sources';
 import type { DesktopBrowserAction } from '@/lib/client/desktop-browser';
 import { trpc, trpcClient } from '@/lib/trpc/client';
 import { profileHere } from './use-native-browser';
@@ -29,7 +29,7 @@ export function useImportSources(browser: string | null, { enabled = true } = {}
 
 export function useImportSignIns(browser: string | null) {
   return useMutation({
-    mutationFn: ({ source, site }: { source: ImportSource; site?: string }): Promise<{ imported: number }> => {
+    mutationFn: ({ source, site }: { source: ImportSource; site?: string }): Promise<ImportAnswer> => {
       const profile = profileHere(browser!);
       if (profile === undefined) return trpcClient.browserView.importSignIns.mutate({ profile: browser!, source: source.id, site });
       return here({ type: 'import', source: source.id, site }, profile);
@@ -37,5 +37,5 @@ export function useImportSignIns(browser: string | null) {
   });
 }
 
-/** Where macOS lets an app read Safari's files. Only the desktop app can take them there. */
+/** Where macOS lets an app read what others keep. Only the desktop app can take them there. */
 export const openDiskAccess = (browser: string): (() => void) | null => (profileHere(browser) === undefined ? null : () => { void here({ type: 'disk-access' }); });

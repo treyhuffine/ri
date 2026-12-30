@@ -5,12 +5,14 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import net, { type AddressInfo } from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { Readable } from 'node:stream';
 import { build } from 'esbuild';
 import { chromium, type BrowserContextOptions, type Page } from 'playwright-core';
 import { nodeHTTPRequestHandler } from '@trpc/server/adapters/node-http';
+import { vi } from 'vitest';
 import type { Attachment } from '@/db/types';
 import { writeAuthConfig } from '@/lib/auth/config-file';
 import { SESSION_COOKIE_NAME } from '@/lib/auth/session';
@@ -90,6 +92,8 @@ function slowNetwork(port: number, ms: number) {
 
 export async function startBrowserViewPage(executablePath: string, { delayMs = 0 } = {}): Promise<BrowserViewPage> {
   const home = await createTestHome({ prefix: 'ri-browser-ui-' });
+  // Import finds other browsers in the person's own folder. A test never gets to see whoever runs it.
+  const person = vi.spyOn(os, 'homedir').mockReturnValue(home.root);
   const identity = await import('@/lib/home/identity');
   identity.resetHomeIdentityCache();
   identity.ensureHomeIdentity();
@@ -164,6 +168,7 @@ export async function startBrowserViewPage(executablePath: string, { delayMs = 0
       // Any that didn't answer above.
       for (const { name } of listBrowserProfiles()) { await closeBrowser(name).catch(() => {}); forgetSession(name); }
       identity.resetHomeIdentityCache();
+      person.mockRestore();
       await home.cleanup();
     },
   };
