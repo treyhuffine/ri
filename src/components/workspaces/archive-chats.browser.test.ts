@@ -290,6 +290,21 @@ it('selects by click, by range and by group, and leaves live, pinned and open ch
   }
 });
 
+it('keeps your place when the arrow keys follow right after the pointer', async () => {
+  const { page, errors } = await open();
+  try {
+    const order = await listed(page);
+    await row(page, order[0]!).click();
+    await page.keyboard.press('ArrowDown');
+    // Longer than a pointer needs to rest on a chat to read it.
+    await page.waitForTimeout(600);
+    expect(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.archiveRow)).toBe(order[1]);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
 it('never takes a live, pinned or open chat in a Shift range, at either end or either way', async () => {
   const { page, errors } = await open();
   try {
