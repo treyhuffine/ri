@@ -76,7 +76,7 @@ agent's tabs. It's the kill switch, not routine cleanup.
 Each agent has its own tabs, and the user sees them beside its chats. The
 browser tools and the signed CLI both use those unless you name another
 profile. When the user asks for the tabs they have open themselves, use the
-signed CLI with their profile, for example `ri agent browser_tabs --input '{"profile":"agent","action":"list"}'`.
+signed CLI with their profile, for example `ri agent browser_tabs --input '{"profile":"Your browser","action":"list"}'`.
 This still connects through Ri, rather than launching another browser.
 
 ## Profiles and logging in

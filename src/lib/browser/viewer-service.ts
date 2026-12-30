@@ -25,7 +25,7 @@ import { clearBrowserHistory, listBrowserHistory, type BrowserHistoryEntry } fro
 import { PageVideo } from './page-video';
 import { PicturePace } from './picture-pace';
 import { browserFor, browserOf, listBrowserIdentities, sharesSignIns, type BrowserIdentity, type ListedBrowser } from './profiles';
-import { addressOf, answerDialog, filledIn, frontPage, getSession, handedBack, hasChatTabs, isClosing, newTab, nextPage, openerOf, openPages, stopBrowser, tabOf, targetIdOf, touchSession, wantedPasskey, type BrowserSession, type SessionView } from './runtime';
+import { addressOf, answerDialog, filledIn, frontPage, getSession, handedBack, hasTabsOpen, isClosing, newTab, nextPage, openerOf, openPages, stopBrowser, tabOf, targetIdOf, touchSession, wantedPasskey, type BrowserSession, type SessionView } from './runtime';
 import { isBrowserOpen } from './session';
 import { passwordBoxOf, signedInto } from './site-password';
 import { listenToPage, type PageSound, type SoundPackets } from './sound';
@@ -171,7 +171,6 @@ interface Room {
   tabs: Array<{ id: string; page: Page }>;
   titles: Map<string, { title: string; url: string }>;
   icons: Map<string, string | null>;
-  iconOf: Map<string, string>;
   frameId: number;
   /** Tabs those clicks opened, and the page they were on. Noted at once: a slow site's tab is ready much later. */
   opened: Map<string, { page: Page; at: number; behind: boolean }>;
@@ -216,7 +215,7 @@ async function openRoom(identity: BrowserIdentity): Promise<Room> {
         for (const viewer of room.viewers) if (viewer.page === page) { viewer.pointers = [...viewer.pointers.slice(-9), { tabId: tabOf(page).id, ...at }]; viewer.wake(); }
       },
     },
-    titles: new Map(), icons: new Map(), iconOf: new Map(), frameId: 0, opened: new Map(), sounds: new Map(),
+    titles: new Map(), icons: new Map(), frameId: 0, opened: new Map(), sounds: new Map(),
     timer: null, stopWatching: () => {}, syncing: null, stale: false, closed: false,
   };
   session.view = room.view;
@@ -242,7 +241,6 @@ async function openRoom(identity: BrowserIdentity): Promise<Room> {
 async function readTitles(room: Room): Promise<void> {
   const { targetInfos } = await room.browserCdp.send('Target.getTargets');
   room.titles = new Map(targetInfos.filter(info => info.type === 'page').map(({ targetId, title, url }) => [targetId, { title, url }]));
-  for (const tabId of room.iconOf.keys()) if (!room.titles.has(tabId)) room.iconOf.delete(tabId);
   publish(room);
 }
 
@@ -480,10 +478,13 @@ function readTrail(room: Room, front: Front): void {
   }).catch(() => {});
 }
 
+const siteOf = (url: string) => URL.parse(url)?.origin ?? '';
+
 async function readIcon(room: Room, front: Front): Promise<void> {
-  if (!/^https?:/.test(front.page.url())) return;
+  const url = front.page.url();
+  if (!/^https?:/.test(url)) return;
   const icon = await readPageIcon(front.cdp, front.tab.id, room.icons).catch(() => null);
-  if (icon) room.iconOf.set(front.tab.id, icon);
+  if (icon) room.session.icons.set(front.page, { site: siteOf(url), icon });
   publish(room);
 }
 
@@ -575,7 +576,8 @@ function publish(room: Room): void {
     // Chromium gives an untitled page its address as a title.
     const title = blank || known?.title === page.url() ? '' : known?.title ?? '';
     const { state } = tabControl(tabOf(page));
-    return { id, url: nowhere ? '' : url, title, icon: nowhere ? null : room.iconOf.get(id) ?? null, blank, ...(state === 'agent' || state === 'asked' ? { agent: state } : {}) };
+    const seen = session.icons.get(page);
+    return { id, url: nowhere ? '' : url, title, icon: seen && !nowhere && seen.site === siteOf(url) ? seen.icon : null, blank, ...(state === 'agent' || state === 'asked' ? { agent: state } : {}) };
   });
   const shared = {
     profile: room.identity.profile,
@@ -1314,9 +1316,9 @@ export async function clearBrowserViewHistory(target: BrowserViewTarget): Promis
   return { cleared: true };
 }
 
-/** `chats`: a chat has a tab there, among the person's own. */
-export function browserViewBrowsers(): Array<ListedBrowser & { chats: boolean }> {
-  return listBrowserIdentities().map(identity => ({ ...identity, chats: hasChatTabs(identity.profile) }));
+/** `open`: a chat has a tab there, or they left a page open. */
+export function browserViewBrowsers(): Array<ListedBrowser & { open: boolean }> {
+  return listBrowserIdentities().map(identity => ({ ...identity, open: hasTabsOpen(identity.profile) }));
 }
 
 /**

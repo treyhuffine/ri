@@ -12,9 +12,12 @@ import type { BrowserContext, CDPSession, Page } from 'playwright-core';
 /**
  * For a browser with no window. A tab may capture itself without asking,
  * because there's nobody at this browser to ask. `HIDE_CAPTURE` keeps
- * that to Ri.
+ * that to Ri. Chromium puts a "sharing this tab" bar on every page while one
+ * is captured. With two captured, going to another page made it look for a bar
+ * that wasn't there and it crashed, all its tabs with it. Nobody sees the bars
+ * here, so there are none.
  */
-export const SOUND_ARGS = ['--disable-audio-output', '--auto-accept-this-tab-capture'];
+export const SOUND_ARGS = ['--disable-audio-output', '--auto-accept-this-tab-capture', '--disable-infobars'];
 
 export interface SoundPackets {
   /** The page it's from, so two that play at once don't get mixed up. */

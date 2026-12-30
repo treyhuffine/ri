@@ -41,7 +41,7 @@ export function useBrowserProfiles() {
     meta: { carriesInput: true },
     onSuccess: made => {
       // There before the list is asked for again, so a view that goes to it right away finds it.
-      client.setQueryData(browsersOptions().queryKey, known => known?.flatMap(browser => (browser.kind === 'incognito' ? [{ ...made, kind: 'profile' as const, chats: false }, browser] : [browser])));
+      client.setQueryData(browsersOptions().queryKey, known => known?.flatMap(browser => (browser.kind === 'incognito' ? [{ ...made, kind: 'profile' as const, open: false }, browser] : [browser])));
       void refresh();
     },
   });

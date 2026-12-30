@@ -374,6 +374,25 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     expect([profileInReach(writing, 'Agent'), profileInReach(billing, 'Your browser')]).toEqual([agent, 'agent']);
   });
 
+  it('gives an agent the browser it named, with a profile called what Ri calls the person\'s own', async () => {
+    const billing = makeAgent('Billing', makeProfile('Agent'));
+    await at('agent', '/person?in=Robin');
+    await at(billing, '/bill?in=Sam');
+    const { POST } = await import('@/app/api/home/browser/[transport]/route');
+    const read = async (own: string, profile?: string) => {
+      const answer = await POST(new Request(`http://home.test/api/home/browser/mcp?profile=${own}`, {
+        method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'browser_read', arguments: { url: `${origin}/account`, ...(profile ? { profile } : {}) } } }),
+      })).then(response => response.text());
+      return /Title: (\w+)|\\"title\\": \\"(\w+)/.exec(answer)?.slice(1).find(Boolean) ?? answer;
+    };
+    expect(await read(billing)).toBe('Sam');
+    expect(await read(billing, 'Your browser')).toBe('Robin');
+    expect(await read('agent', 'Agent')).toBe('Sam');
+    // Ri's main chat, in the person's own.
+    expect(await read('agent')).toBe('Robin');
+  }, 60_000);
+
   it('deletes a profile with everything in it, and its agents use the person\'s own again', async () => {
     const { profile: work } = createProfile('  Client   work ');
     names.push(work);

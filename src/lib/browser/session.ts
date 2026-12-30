@@ -19,7 +19,7 @@ import path from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { ensureBrowserProfileDir, getBrowserProfileDir, ensureBrowserWorkDir } from '@/lib/config/paths';
 import { ActionError } from '@/lib/actions/types';
-import { resolveChromium } from './chromium';
+import { ordinaryUserAgent, resolveChromium } from './chromium';
 import { INCOGNITO } from './agent-profile';
 import { getConfiguredChromiumPath, getHeadlessDefault } from './config';
 import { findProfileBrowserPids, isProfileBrowserPid } from './profile-processes';
@@ -30,6 +30,7 @@ import { untraced } from '@/lib/utils/untraced';
 
 /** Chromium writes the active DevTools port here inside the user-data-dir. */
 const DEVTOOLS_PORT_FILE = 'DevToolsActivePort';
+const HIDDEN_FILE = 'ri-hidden';
 const LAUNCH_TIMEOUT_MS = 20_000;
 const PROBE_TIMEOUT_MS = 1_500;
 /**
@@ -214,7 +215,27 @@ export async function getRunningEndpoint(profile?: string): Promise<string | nul
 /** Whether the browser running on this profile has no window on the computer. Null when none is. */
 export async function isRunningHidden(profile?: string): Promise<boolean | null> {
   const version = await devtools<{ 'User-Agent'?: string }>(profile, 'version');
-  return version ? /HeadlessChrome/.test(version['User-Agent'] ?? '') : null;
+  if (!version) return null;
+  const profileDir = getBrowserProfileDir(profile);
+  // One whose version Ri couldn't tell, or that a Ri from before this started, says so itself.
+  return readPortFile(profileDir)?.wsPath === hiddenBrowser(profileDir) || /HeadlessChrome/.test(version['User-Agent'] ?? '');
+}
+
+/** Which run of the browser Ri started without a window, by its own address. It can outlive Ri, and nothing it answers tells. */
+function hiddenBrowser(profileDir: string): string | null {
+  try {
+    return fs.readFileSync(path.join(/* turbopackIgnore: true */ profileDir, HIDDEN_FILE), 'utf8') || null;
+  } catch { return null; }
+}
+
+function noteHidden(profileDir: string): void {
+  const address = readPortFile(profileDir)?.wsPath;
+  if (!address) return;
+  try {
+    fs.writeFileSync(path.join(/* turbopackIgnore: true */ profileDir, HIDDEN_FILE), address, { mode: 0o600 });
+  } catch {
+    // It's taken for one with a window, which works without its sound.
+  }
 }
 
 /** Tabs by DevTools id, the one last in front first, so reconnecting lands on the page someone was using. */
@@ -327,7 +348,12 @@ async function launch(opts: OpenOptions): Promise<string> {
   // A Mac also asks for its keychain password, on screen, when a test uses a browser it hasn't let in.
   if (process.env.VITEST) args.push('--disable-component-update', '--use-mock-keychain');
   // Hidden, Chromium's own window is 756 by 419, which sites lay out as a phone.
-  if (opts.headless) args.push('--headless=new', '--window-size=1280,960', ...SOUND_ARGS);
+  if (opts.headless) {
+    args.push('--headless=new', '--window-size=1280,960', ...SOUND_ARGS);
+    const userAgent = await ordinaryUserAgent(resolved.executablePath);
+    if (userAgent) args.push(`--user-agent=${userAgent}`);
+    if (opts.closed?.()) throw browserClosed();
+  }
 
   const child = spawn(untraced(resolved.executablePath), args, {
     detached: true,
@@ -344,6 +370,7 @@ async function launch(opts: OpenOptions): Promise<string> {
   if (child.pid) writePidfile(opts.profile, child.pid);
 
   const endpoint = await waitForPortFile(profileDir, () => !exited);
+  if (opts.headless) noteHidden(profileDir);
   if (!opts.startWindowless) await firstTab(opts.profile);
   return endpoint;
 }

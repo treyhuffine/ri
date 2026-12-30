@@ -184,6 +184,8 @@ export interface BrowserSession {
   idle: boolean;
   /** Per tab, the last snapshot the agent saw, so an act can say what is new. */
   baselines: WeakMap<Page, SnapshotBaseline>;
+  /** Each tab's icon as it was last seen, and the site it's of: the next one may have none. */
+  icons: WeakMap<Page, { site: string; icon: string }>;
 }
 
 interface Opening {
@@ -648,7 +650,7 @@ function newSession(browser: OpenBrowser, id: string, page: Page): BrowserSessio
       comeForward(session, page);
     },
     works: new Map(), openers: new WeakMap(), appliedKeys: new Map(), boxes: new Map(), choosers: new Map(),
-    downloads: browser.downloads!.listFor([]), idle: false, baselines: new WeakMap(),
+    downloads: browser.downloads!.listFor([]), idle: false, baselines: new WeakMap(), icons: new WeakMap(),
   };
   sessions.set(id, session);
   browser.sessions.set(id, session);
@@ -1055,8 +1057,11 @@ export function watchWork(chat: string, changed: (at?: PointedAt) => void): () =
   return () => { others.delete(changed); if (!others.size && watching.get(chat) === others) watching.delete(chat); };
 }
 
-/** Whether a chat has used a tab there, among whoever's they are. */
-export const hasChatTabs = (id: string): boolean => [...sessions.get(id)?.works.keys() ?? []].some(Boolean);
+/** Whether there's something to go back to there: a chat's tab, or a page anyone left open. Never opens it to find out. */
+export function hasTabsOpen(id: string): boolean {
+  const session = sessions.get(id);
+  return !!session && ([...session.works.keys()].some(Boolean) || openPages(session).some((page) => !isBlankPage(addressOf(session, page))));
+}
 
 /** Where a chat works now, in whichever browser it last did. */
 export function workOf(chat: string): ChatWork | null {
