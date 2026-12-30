@@ -18,7 +18,7 @@ You don't have to choose. If you leave the card alone, Ri updates when things ar
 
 Changed your mind after **Update when idle**? Select **Don't update yet** in **Settings**. With automatic updates on, Ri asks again after an hour. With them off, it waits until you choose.
 
-In your own Ri, chats that were working when you chose **End them and update** pick up where they left off once Ri is back. Each one gets a message from Ri, so you can see it happened. If another agent, a schedule or a Slack thread asked for the work, the result still goes back there. Commands an agent left running, like a dev server or a test run, end with the update, and so do terminals. In a team, ended chats wait for the next message.
+In your own Ri, chats that were working when you chose **End them and update** pick up where they left off once Ri is back. Each one gets a message from Ri, so you can see it happened. If another agent, a schedule, or a Slack thread asked for the work, the result still goes back there. Commands an agent left running, like a dev server or a test run, end with the update, and so do terminals. In a team, ended chats wait for the next message.
 
 Ri switches over after one minute of inactivity, once running work has finished. There is no countdown. Using Ri starts that quiet minute over. It updates on its own at most once every 12 hours.
 
@@ -75,7 +75,7 @@ Change it in **Settings**, or from a terminal with `ri update --channel latest` 
 
 The desktop app updates itself separately from your Ri. It downloads the new app in the background and switches the next time it opens. On a Mac, a copy of the app that isn't signed by Apple can't update itself: install a new copy from its `.dmg` instead. Your Ri inside it still updates itself either way.
 
-On Windows, Ri doesn't update itself yet. Close Ri and run the newer installer. Your tasks, notes and chats stay.
+On Windows, Ri doesn't update itself yet. Close Ri and run the newer installer. Your tasks, notes, and chats stay.
 
 On Linux, the AppImage updates itself. A copy installed from the `.deb` doesn't: install the newer `.deb` to update the app. A copy installed from the AUR updates when your AUR helper updates the rest of your system, as in `yay -Syu`. On its own, `pacman -Syu` doesn't update AUR packages. Your Ri inside it still updates itself either way.
 
@@ -85,7 +85,7 @@ A source checkout updates only when you ask. Running `pnpm dev` does not downloa
 
 To build and install releases from your checkout, run `ri update --from <folder>`. After that, `ri update` builds the newest committed version of `main`, from your checkout or its remote. It leaves uncommitted changes alone and waits for running chats before switching.
 
-Each build uses the version of Node the checkout names, whatever version your terminal runs. When that version isn't the one running `ri`, the first build downloads it from nodejs.org, checks it against the published checksums and keeps it for the builds after.
+Each build uses the version of Node the checkout names, whatever version your terminal runs. When that version isn't the one running `ri`, the first build downloads it from nodejs.org, checks it against the published checksums, and keeps it for the builds after.
 
 To return to published releases, run `ri update --from published`. Automatic updates then follow the setting in **Settings**, under **Updates**.
 
