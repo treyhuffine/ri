@@ -1365,15 +1365,16 @@ function removePendingChip(editor: Editor, pendingId: string): void {
 
 /**
  * A connected app's message parts as one paragraph's content: text (with
- * its line breaks), titled items as `AppSnippetNode` chips, and files as
- * ordinary file chips, separated by spaces. Exported for tests.
+ * its line breaks), titled items as `AppSnippetNode` chips with any files of
+ * their own inside, and files as ordinary file chips, separated by spaces.
+ * Exported for tests.
  */
 export function appPartsContent(parts: readonly AppDraftPart[]): Record<string, unknown>[] {
   const content: Record<string, unknown>[] = [];
   parts.forEach((part, index) => {
     if (index > 0) content.push({ type: 'text', text: ' ' });
     if (part.type === 'snippet') {
-      content.push({ type: APP_SNIPPET_NAME, attrs: { title: part.title, text: part.text } satisfies AppSnippetAttrs });
+      content.push({ type: APP_SNIPPET_NAME, attrs: { title: part.title, text: part.text, files: part.files ?? [] } satisfies AppSnippetAttrs });
     } else if (part.type === 'file') {
       content.push({ type: FILE_CHIP_NAME, attrs: { ...part.attachment, pending: false, pendingId: '' } satisfies FileChipAttrs });
     } else {
@@ -1395,6 +1396,11 @@ export function buildMarkerOutput(editor: Pick<Editor, 'state'> | null): { text:
   const seenFileNames = new Set<string>();
   const attachments: Attachment[] = [];
   const lines: string[] = [];
+  const attach = (file: Attachment) => {
+    if (seenFileNames.has(file.fileName)) return;
+    seenFileNames.add(file.fileName);
+    attachments.push(file);
+  };
 
   editor.state.doc.descendants((node) => {
     if (node.type.name === FILE_CHIP_NAME) {
@@ -1404,11 +1410,8 @@ export function buildMarkerOutput(editor: Pick<Editor, 'state'> | null): { text:
       // through (Enter pressed during the upload roundtrip), we'd
       // rather drop the placeholder than ship an empty fileName.
       if (attrs.pending || !attrs.fileName) return false;
-      if (!seenFileNames.has(attrs.fileName)) {
-        seenFileNames.add(attrs.fileName);
-        const { pending: _p, pendingId: _pid, ...persisted } = attrs;
-        attachments.push(persisted);
-      }
+      const { pending: _p, pendingId: _pid, ...persisted } = attrs;
+      attach(persisted);
       // Marker token uses a double-bracket prefix so it doesn't collide
       // with real bracketed text the user might type. fileName is
       // `<uuidv7>.<ext>` — safe in a regex character class.
@@ -1451,8 +1454,10 @@ export function buildMarkerOutput(editor: Pick<Editor, 'state'> | null): { text:
       return false;
     }
     if (node.type.name === APP_SNIPPET_NAME) {
-      // A titled app item sends as its text. Its title is only for the person.
-      lines[lines.length - 1] = (lines[lines.length - 1] ?? '') + (node.attrs as AppSnippetAttrs).text;
+      // A titled app item sends as its files and its text. Its title is only for the person.
+      const attrs = node.attrs as AppSnippetAttrs;
+      attrs.files.forEach(attach);
+      lines[lines.length - 1] = (lines[lines.length - 1] ?? '') + [...attrs.files.map(file => `[[file:${file.fileName}]]`), attrs.text].join(' ');
       return false;
     }
     if (node.type.name === ENTITY_CHIP_NAME) {
@@ -1508,20 +1513,24 @@ export function buildUiMessageParts(editor: Pick<Editor, 'state'> | null): {
     }
   };
 
+  // Flush any pending text run, then push the file part immediately after,
+  // so it keeps the position it has in the draft.
+  const pushFile = (file: Attachment) => {
+    flushText();
+    parts.push({
+      type: 'file',
+      mediaType: file.mimeType,
+      filename: file.originalName || file.fileName,
+      url: attachmentUrl(file.fileName),
+    });
+  };
+
   editor.state.doc.descendants((node) => {
     if (node.type.name === FILE_CHIP_NAME) {
-      // Flush any pending text run, then push the chip's file part
-      // immediately after — preserving the position the user pasted.
-      flushText();
       const attrs = node.attrs as FileChipAttrs;
       // Skip pending chips — same rationale as buildMarkerOutput.
       if (attrs.pending || !attrs.fileName) return false;
-      parts.push({
-        type: 'file',
-        mediaType: attrs.mimeType,
-        filename: attrs.originalName || attrs.fileName,
-        url: attachmentUrl(attrs.fileName),
-      });
+      pushFile(attrs);
       return false;
     }
     if (node.type.name === PR_CHIP_NAME) {
@@ -1553,7 +1562,9 @@ export function buildUiMessageParts(editor: Pick<Editor, 'state'> | null): {
       return false;
     }
     if (node.type.name === APP_SNIPPET_NAME) {
-      textBuf += (node.attrs as AppSnippetAttrs).text;
+      const attrs = node.attrs as AppSnippetAttrs;
+      attrs.files.forEach(pushFile);
+      textBuf += attrs.text;
       return false;
     }
     if (node.type.name === ENTITY_CHIP_NAME) {

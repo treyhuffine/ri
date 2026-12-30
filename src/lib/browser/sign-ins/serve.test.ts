@@ -17,9 +17,9 @@ afterEach(() => { if (before === undefined) delete process.env.RI_ROOT; else pro
 const own = { authorization: 'Bearer key', [API_KEY_ID_HEADER]: 'key', [API_KEY_SCOPE_HEADER]: 'viewer', [CALLER_LOCATION_HEADER]: 'elsewhere' };
 const without = (name: string) => Object.fromEntries(Object.entries(own).filter(([key]) => key !== name));
 const nothing = { store: null, seen: 0, from: 0, changes: [] };
-const ask = async (headers: Record<string, string>, body: unknown = nothing) => {
+const ask = async (headers: Record<string, string>, body: unknown = nothing, profile = '') => {
   const { answerSignIns } = await import('./serve');
-  return answerSignIns(new Request('http://home.example/api/browser/sign-ins', { method: 'POST', headers, body: JSON.stringify(body) }));
+  return answerSignIns(new Request(`http://home.example/api/browser/sign-ins${profile && `?profile=${profile}`}`, { method: 'POST', headers, body: JSON.stringify(body) }));
 };
 
 it('answers the person\'s own app', async () => {
@@ -84,4 +84,28 @@ it('says when there is something new, and stops when nobody listens', async () =
   leaving.abort();
   expect((await reader.read()).done).toBe(true);
   expect(store.listeners.size).toBe(0);
+});
+
+it('keeps each of their profiles apart, and says so once one is deleted', async () => {
+  const { followSignIns } = await import('./serve');
+  const { signInStore } = await import('./store');
+  const { cookieKey, cookieValue } = await import('./model');
+  const { createProfile, deleteProfile } = await import('../manage-profiles');
+  const { profile: id } = createProfile('Work');
+  const cookie = { name: 'sid', value: 'x', domain: 'northwind.example', path: '/', expires: null, httpOnly: true, secure: true, sameSite: null, partition: null };
+  const change = { store: signInStore(id).id, seen: 0, from: null, changes: [{ key: cookieKey(cookie), value: cookieValue(cookie), age: 0 }] };
+  const theirs = signInStore('agent').rev;
+  expect((await ask(own, change, id)).status).toBe(200);
+  expect([signInStore(id).entries.size, signInStore('agent').rev]).toEqual([1, theirs]);
+
+  const following = followSignIns(new Request(`http://home.example/api/browser/sign-ins?profile=${id}`, { headers: own }));
+  const reader = following.body!.pipeThrough(new TextDecoderStream()).getReader();
+  await reader.read();
+  await deleteProfile(id);
+  // It's told at once by the end of this, and finds out why when it asks.
+  await vi.waitFor(async () => expect((await reader.read()).done).toBe(true));
+  expect((await ask(own, change, id)).status).toBe(410);
+  expect(followSignIns(new Request(`http://home.example/api/browser/sign-ins?profile=${id}`, { headers: own })).status).toBe(410);
+  // Only ever theirs: not Incognito, and not an agent's from before they were shared.
+  for (const other of ['incognito', 'ws-planning', '../agent']) expect((await ask(own, nothing, other)).status).toBe(410);
 });

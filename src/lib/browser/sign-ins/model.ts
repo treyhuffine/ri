@@ -114,9 +114,34 @@ export function sharedHost(domain: string): boolean {
   return !!host && !isNearby(host);
 }
 
-export function sharedCookie(cookie: JarCookie): boolean {
-  return sharedHost(cookie.domain) && !NOT_A_SIGN_IN.test(cookie.name) && !RI_COOKIE.test(cookie.name)
+/** One that says who is signed in, as far as anyone can tell from outside. */
+export function isSignInCookie(cookie: JarCookie): boolean {
+  return !NOT_A_SIGN_IN.test(cookie.name) && !RI_COOKIE.test(cookie.name)
     && cookie.name.length + cookie.value.length <= MAX_COOKIE_CHARS && !/[\r\n]/.test(cookie.name + cookie.path + cookie.domain);
+}
+
+export const sharedCookie = (cookie: JarCookie): boolean => sharedHost(cookie.domain) && isSignInCookie(cookie);
+
+export const inSite = (host: string, site: string): boolean => host === site || host.endsWith(`.${site}`);
+
+/**
+ * The whole of a site, from one address of it and the domains there are
+ * cookies for. A browser never keeps a cookie for all of `.com` or `.co.uk`,
+ * so the widest one there is marks where the site begins.
+ */
+export const siteOf = (domains: Iterable<string>, host: string): string => sitesOf(domains)(host);
+
+/** The same for many addresses. */
+export function sitesOf(domains: Iterable<string>): (host: string) => string {
+  const wide = new Set([...domains].flatMap(domain => (domain.startsWith('.') ? [domain.slice(1)] : [])));
+  return host => {
+    const parts = host.toLowerCase().replace(/^www\./, '').replace(/:\d+$/, '').split('.');
+    for (let from = parts.length - 2; from > 0; from--) {
+      const parent = parts.slice(from).join('.');
+      if (wide.has(parent)) return parent;
+    }
+    return parts.join('.');
+  };
 }
 
 export function sharedOrigin(url: string): string | null {
@@ -129,6 +154,9 @@ export function sharedOrigin(url: string): string | null {
 /** Sites keep drafts, layouts and caches here too, which each browser should have to itself. */
 const SIGN_IN_NAME = /auth|token|session|\bsess|\bsid\b|login|logged|signed|user|account|identity|credential|jwt|oidc|msal|okta|cognito|amplify|supabase|^sb-|clerk|persist:/i;
 const TOKEN = /(?<![\w-])eyJ[\w-]{10,}\.[\w-]{10,}\./;
+
+/** One a site's scripts can't read, or that says what it is. The rest is mostly choices, such as a theme. */
+export const isLikelySignIn = ({ name, httpOnly }: JarCookie): boolean => httpOnly || SIGN_IN_NAME.test(name);
 
 export interface SiteData { items: Record<string, string>; firebase: Record<string, string> }
 

@@ -226,12 +226,12 @@ describe('runMigrations', () => {
       'ALTER TABLE `t` ADD `a` text REFERENCES p(id) ON DELETE set null;',
       "ALTER TABLE `t` ADD `a` text GENERATED ALWAYS AS ('x') VIRTUAL;",
       'ALTER TABLE `t` RENAME COLUMN "a" TO "b";',
+      'ALTER TABLE `t` DROP COLUMN `a`;',
     ]) expect(keepsRows(sql), sql).toBe(true);
     for (const sql of [
       ...REBUILD_PARENT.filter((statement) => !statement.startsWith('CREATE')),
       'UPDATE `t` SET `a` = 1;',
       'DELETE FROM `t`;',
-      'ALTER TABLE `t` DROP COLUMN `a`;',
       "ALTER TABLE `t` ADD `a` text DEFAULT 'gone' REFERENCES p(id);",
       "ALTER TABLE `t` ADD `a` text GENERATED ALWAYS AS ('gone') VIRTUAL REFERENCES p(id);",
       "ALTER TABLE `t` ADD `a` text AS ('gone') REFERENCES p(id);",
@@ -244,12 +244,24 @@ describe('runMigrations', () => {
     ]) expect(keepsRows(sql), sql).toBe(false);
   });
 
+  it('can count on SQLite to keep a column that a link points at', () => {
+    const db = new Database(':memory:');
+    db.exec(`CREATE TABLE p (id INTEGER PRIMARY KEY, code TEXT UNIQUE, name TEXT); CREATE TABLE c (id INTEGER PRIMARY KEY, code TEXT REFERENCES p(code), other TEXT);
+      INSERT INTO p VALUES (1, 'a', 'A'); INSERT INTO c VALUES (1, 'a', 'x');`);
+    for (const column of ['id', 'code']) expect(() => db.exec(`ALTER TABLE p DROP COLUMN ${column}`), column).toThrow();
+    db.exec('ALTER TABLE p DROP COLUMN name');
+    expect(db.pragma('foreign_key_check')).toEqual([]);
+    db.exec('CREATE UNIQUE INDEX p_other ON p (code)');
+    expect(() => db.exec('ALTER TABLE p DROP COLUMN code')).toThrow();
+    db.close();
+  });
+
   it('reads the migrations Ri has shipped', () => {
     const tags = (JSON.parse(fs.readFileSync('drizzle/meta/_journal.json', 'utf8')) as { entries: { tag: string }[] }).entries.map((entry) => entry.tag);
     const touching = readMigrationFiles({ migrationsFolder: 'drizzle' })
       .flatMap((migration, index) => (migration.sql.every(keepsRows) ? [] : [tags[index].slice(0, 4)]))
-      .filter((tag) => tag <= '0050');
-    expect(touching).toEqual(['0001', '0002', '0006', '0022', '0023', '0032', '0041']);
+      .filter((tag) => tag <= '0062');
+    expect(touching).toEqual(['0001', '0002', '0006', '0022', '0023', '0041']);
   });
 
   it('leaves foreign keys on whether or not anything was pending', () => {

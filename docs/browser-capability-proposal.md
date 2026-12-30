@@ -130,7 +130,7 @@ The one honest caveat, stated so it is a knowing choice. The risk login scope do
 - The risk exists only where a login exists. On a site the profile is not signed into, a script can do nothing the page's own scripts couldn't.
 - The gate was never a wall. On the home, `ri agent browser_act` from an agent's shell runs as a trusted local caller, so any agent with a shell could already evaluate anywhere. The gate only blocked well-behaved agents.
 - It is the integration rule again: connecting an account is the user saying act there.
-- Each agent browses its own profile (`ws-<workspaceId>`). Since December 2026 that's its own tabs in the person's browser, unless they give it sign-ins of its own, so login scope is what the person signs in to here (docs/shared-home-browser.md, "One browser for everyone").
+- Each agent browses its own profile (`ws-<workspaceId>`). Since December 2026 that's its own tabs in the person's browser, unless they put it on another of their profiles, so login scope is what the person signs in to here (docs/shared-home-browser.md, "One browser for everyone").
 
 What evaluate adds is held by guards that block nothing a legitimate script needs (`src/lib/browser/evaluate.ts`):
 
@@ -185,7 +185,7 @@ Later, opt-in adapters behind the same two verbs.
 - A single optional cloud backend for headless scale or stealth scraping, Steel preferred for being open source and self-hostable, never carrying the user's real cookies.
 - An extension relay into the user's real all-sites browser, interactive-only, loud consent.
 - A delegate-the-whole-goal operator for the genuinely long transactional tail.
-- The per-site "ask before acting" seatbelt, and on macOS an optional cookie import so even the one-time login can be skipped for sites already signed into.
+- The per-site "ask before acting" seatbelt. (Importing sign-ins from another browser is built: `docs/shared-home-browser.md`, "Bringing sign-ins in".)
 
 ## 10. Open questions
 

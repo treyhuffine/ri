@@ -10,18 +10,22 @@
  */
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
+import sharp from 'sharp';
 import type { CDPSession, FileChooser, Page } from 'playwright-core';
 import { ActionError } from '@/lib/actions/types';
 import { perfScope } from '@/lib/perf/recorder';
 import { processState } from '@/lib/process-state';
 import { browserAddress, isBlankPage } from './address';
+import { INCOGNITO } from './agent-profile';
 import { getHeadlessDefault, isBrowserEnabled, requireBrowser } from './config';
 import { agentIsRunning, askPerson, beforeAgentUses, dismissRequest, handBackTab, personInput, personIsAt, personWasLast, tabControl, takeAlong, takeTab, watchTabControl, type TabRef } from './control';
 import { agentName, readBrowserRequest } from './hand-back';
 import { deviceSize, takeOffLooks, loseSize } from './looks';
 import { clearBrowserHistory, listBrowserHistory, type BrowserHistoryEntry } from './history';
-import { browserFor, browserIdentity, browserOf, listBrowserIdentities, sharesSignIns, type BrowserIdentity } from './profiles';
-import { addressOf, answerDialog, filledIn, frontPage, getSession, isClosing, newTab, nextPage, openerOf, openPages, tabOf, targetIdOf, touchSession, type BrowserSession, type SessionView } from './runtime';
+import { PageVideo } from './page-video';
+import { PicturePace } from './picture-pace';
+import { browserFor, browserOf, listBrowserIdentities, sharesSignIns, type BrowserIdentity, type ListedBrowser } from './profiles';
+import { addressOf, answerDialog, filledIn, frontPage, getSession, handedBack, hasTabsOpen, isClosing, newTab, nextPage, openerOf, openPages, stopBrowser, tabOf, targetIdOf, touchSession, wantedPasskey, type BrowserSession, type SessionView } from './runtime';
 import { isBrowserOpen } from './session';
 import { passwordBoxOf, signedInto } from './site-password';
 import { listenToPage, type PageSound, type SoundPackets } from './sound';
@@ -34,7 +38,7 @@ import type { BrowserRequestView } from './request-events';
 import { CHOOSE_FROM_LIST, findList, findUnder, PLACE_IN, PLACE_NOW, READ_LIST, READ_SELECTION, READ_SPOTS } from './viewer-page';
 import { isPictureOf } from './picture-size';
 import type {
-  BrowserViewCapture, BrowserViewCommand, BrowserViewEvent, BrowserViewFrame, BrowserViewInput, BrowserViewList, BrowserViewPicture,
+  BrowserViewArea, BrowserViewCapture, BrowserViewCommand, BrowserViewEvent, BrowserViewFrame, BrowserViewInput, BrowserViewList, BrowserViewPicture,
   BrowserViewPoint, BrowserViewPointer, BrowserViewSize, BrowserViewSpot, BrowserViewState, BrowserViewTarget,
 } from './viewer-contract';
 
@@ -59,6 +63,10 @@ const MOST_QUIET_MS = 8_000;
 const SHOT_MS = 2_500;
 /** The window can change size a few times in a row, and each loses the one being taken. */
 const SHOTS = 5;
+/** A picture the video left out is tried again after this. */
+const LEFT_OUT_MS = 30;
+/** A screen that can't play the video this many times gets whole pictures. */
+const MOST_BREAKS = 5;
 /** A sharp picture waits this long for an agent's step to end. */
 const AGENT_STEP_MS = 30_000;
 /** Wide enough that sites lay out for a desktop, so an agent can work at the person's size. */
@@ -88,9 +96,13 @@ interface Viewer {
   /** What to play here, oldest first. `none`: this device can't. */
   sound: 'on' | 'muted' | 'none';
   heard: SoundPackets[];
-  /** Pictures sent and not yet drawn, with when they left. */
-  sent: Map<number, number>;
-  roundTrip: number;
+  pace: PicturePace;
+  /** Makes a video of the pictures for this screen. Null while there isn't one. */
+  video: PageVideo | null;
+  /** How often it broke on the screen. A phone takes the decoder from a page nobody looks at. */
+  broke: number;
+  /** The last picture it was sent as a JPEG, until there's video. */
+  still: string | null;
   failure?: Error;
 }
 
@@ -159,7 +171,6 @@ interface Room {
   tabs: Array<{ id: string; page: Page }>;
   titles: Map<string, { title: string; url: string }>;
   icons: Map<string, string | null>;
-  iconOf: Map<string, string>;
   frameId: number;
   /** Tabs those clicks opened, and the page they were on. Noted at once: a slow site's tab is ready much later. */
   opened: Map<string, { page: Page; at: number; behind: boolean }>;
@@ -204,7 +215,7 @@ async function openRoom(identity: BrowserIdentity): Promise<Room> {
         for (const viewer of room.viewers) if (viewer.page === page) { viewer.pointers = [...viewer.pointers.slice(-9), { tabId: tabOf(page).id, ...at }]; viewer.wake(); }
       },
     },
-    titles: new Map(), icons: new Map(), iconOf: new Map(), frameId: 0, opened: new Map(), sounds: new Map(),
+    titles: new Map(), icons: new Map(), frameId: 0, opened: new Map(), sounds: new Map(),
     timer: null, stopWatching: () => {}, syncing: null, stale: false, closed: false,
   };
   session.view = room.view;
@@ -230,7 +241,6 @@ async function openRoom(identity: BrowserIdentity): Promise<Room> {
 async function readTitles(room: Room): Promise<void> {
   const { targetInfos } = await room.browserCdp.send('Target.getTargets');
   room.titles = new Map(targetInfos.filter(info => info.type === 'page').map(({ targetId, title, url }) => [targetId, { title, url }]));
-  for (const tabId of room.iconOf.keys()) if (!room.titles.has(tabId)) room.iconOf.delete(tabId);
   publish(room);
 }
 
@@ -247,7 +257,7 @@ function isItStuck(room: Room, front: Front): void {
   // A page that's still waiting for its site can't answer, and isn't stuck.
   if (front.crashed || room.session.boxes.has(front.page) || room.session.browser.waiting.has(front.page)) { front.asked = null; return; }
   if (front.asked !== null) return;
-  front.asked = Date.now();
+  front.asked = performance.now();
   const answered = () => { front.asked = null; };
   void front.cdp.send('Runtime.evaluate', { expression: 'navigator.userActivation?.hasBeenActive' }).then(({ result }) => { answered(); if (result.value === true) listen(room, front.page); }, answered);
 }
@@ -468,10 +478,13 @@ function readTrail(room: Room, front: Front): void {
   }).catch(() => {});
 }
 
+const siteOf = (url: string) => URL.parse(url)?.origin ?? '';
+
 async function readIcon(room: Room, front: Front): Promise<void> {
-  if (!/^https?:/.test(front.page.url())) return;
+  const url = front.page.url();
+  if (!/^https?:/.test(url)) return;
   const icon = await readPageIcon(front.cdp, front.tab.id, room.icons).catch(() => null);
-  if (icon) room.iconOf.set(front.tab.id, icon);
+  if (icon) room.session.icons.set(front.page, { site: siteOf(url), icon });
   publish(room);
 }
 
@@ -563,11 +576,13 @@ function publish(room: Room): void {
     // Chromium gives an untitled page its address as a title.
     const title = blank || known?.title === page.url() ? '' : known?.title ?? '';
     const { state } = tabControl(tabOf(page));
-    return { id, url: nowhere ? '' : url, title, icon: nowhere ? null : room.iconOf.get(id) ?? null, blank, ...(state === 'agent' || state === 'asked' ? { agent: state } : {}) };
+    const seen = session.icons.get(page);
+    return { id, url: nowhere ? '' : url, title, icon: seen && !nowhere && seen.site === siteOf(url) ? seen.icon : null, blank, ...(state === 'agent' || state === 'asked' ? { agent: state } : {}) };
   });
   const shared = {
     profile: room.identity.profile,
     name: room.identity.name,
+    signedInAs: room.identity.signedInAs,
     sharesSignIns: room.sharesSignIns,
     tabs,
     downloads: session.downloads.list.map(({ file, ...download }) => ({ ...download, fileName: file?.fileName ?? null, mimeType: file?.mimeType ?? null })),
@@ -599,6 +614,7 @@ function pageState({ session }: Room, front: Front | null) {
       site: siteName(dialog.page()?.url() ?? ''),
     } : null,
     signIn: signIn && { id: signIn.id, site: signIn.site, realm: signIn.realm },
+    passkey: !!front && wantedPasskey(front.page),
     chooser: (front && session.choosers.get(front.page)?.shown) ?? null,
     control: front ? tabControl(front.tab) : NOBODY,
   };
@@ -657,7 +673,7 @@ async function join(identity: BrowserIdentity): Promise<Room> {
 }
 
 export async function* streamBrowserView(
-  target: BrowserViewTarget & { size: BrowserViewSize; mac: boolean; sound: Viewer['sound']; chat?: string }, keyId: string, authorize: () => void, signal?: AbortSignal,
+  target: BrowserViewTarget & { size: BrowserViewSize; mac: boolean; sound: Viewer['sound']; video?: boolean; chat?: string }, keyId: string, authorize: () => void, signal?: AbortSignal,
 ): AsyncGenerator<BrowserViewEvent> {
   authorize();
   requireBrowser();
@@ -666,10 +682,13 @@ export async function* streamBrowserView(
   const page = await opensOn(room.session, chat);
   const viewer: Viewer = {
     id: randomUUID(), keyId, mac: target.mac, size: target.size, room, page, picked: false, chat, authorize, wake: () => {},
-    state: null, told: '', frame: room.fronts.get(page)?.last ?? null, sound: target.sound, heard: [], sent: new Map(), roundTrip: 0, pointers: [],
+    state: null, told: '', frame: room.fronts.get(page)?.last ?? null, sound: target.sound, heard: [], pace: new PicturePace(), video: null, broke: 0, still: null, pointers: [],
   };
   viewers.set(viewer.id, viewer);
   room.viewers.add(viewer);
+  // The first pictures don't wait for it.
+  const video = target.video ? PageVideo.open() : null;
+  void video?.then(ready => { if (viewers.has(viewer.id)) viewer.video = ready; else ready?.close(); });
   const wake = () => viewer.wake();
   signal?.addEventListener('abort', wake, { once: true });
   try {
@@ -687,24 +706,52 @@ export async function* streamBrowserView(
         yield { type: 'state', viewerId: viewer.id, state };
       } else if (viewer.pointers.length) yield { type: 'pointer', pointer: viewer.pointers.shift()! };
       else if (viewer.heard.length) yield { type: 'sound', sound: viewer.heard.shift()! };
-      else if (viewer.frame && viewer.sent.size < (viewer.roundTrip < 300 ? 3 : 1)) {
+      else if (viewer.frame && viewer.pace.ready()) {
         // The newest picture only. A slow connection sees fewer of them, never old ones.
         const frame = viewer.frame;
         viewer.frame = null;
-        viewer.sent.set(frame.id, Date.now());
-        yield { type: 'frame', frame };
+        const next = await nextPicture(viewer, frame);
+        if (!next) {
+          // Left out to keep up. It may be the last one for a while, so it's tried again unless there's a newer one.
+          await new Promise(resolve => setTimeout(resolve, LEFT_OUT_MS));
+          viewer.frame ??= frame;
+          continue;
+        }
+        viewer.pace.left(frame.id, performance.now());
+        yield next;
       } else await new Promise<void>(resolve => { viewer.wake = resolve; });
     }
   } finally {
     signal?.removeEventListener('abort', wake);
     viewers.delete(viewer.id);
     room.viewers.delete(viewer);
+    viewer.video?.close();
     if (room.driver === viewer) room.driver = [...room.viewers].at(-1) ?? null;
     const front = frontOf(viewer);
     if (front) stopDriving(front, viewer);
     if (room.viewers.size) void sync(room);
     else closeRoom(room);
   }
+}
+
+/** For this screen: only what changed as video, or all of it as a JPEG. Null when there's nothing to send after all. */
+async function nextPicture(viewer: Viewer, frame: BrowserViewFrame): Promise<BrowserViewEvent | null> {
+  const { video, still } = viewer;
+  if (video) {
+    try {
+      // It goes on from the one that's on the screen.
+      if (still) { await video.has(still); viewer.still = null; }
+      const picture = await video.add(frame.data);
+      return picture && { type: 'video', frame: { ...frame, ...picture } };
+    } catch { noVideo(viewer); }
+  }
+  viewer.still = frame.data;
+  return { type: 'frame', frame };
+}
+
+function noVideo(viewer: Viewer): void {
+  viewer.video?.close();
+  viewer.video = null;
 }
 
 function viewerOf(viewerId: string, keyId: string): Viewer {
@@ -749,13 +796,17 @@ export function muteBrowserView(viewerId: string, keyId: string, muted: boolean)
   if (viewer.sound !== 'none') viewer.sound = muted ? 'muted' : 'on';
 }
 
-export function acknowledgeBrowserFrame(viewerId: string, keyId: string, frameId: number): void {
+/** `failed`: it couldn't be shown there, so neither can any that needs it. */
+export function acknowledgeBrowserFrame(viewerId: string, keyId: string, frameId: number, failed = false): void {
   const viewer = viewerOf(viewerId, keyId);
-  const sentAt = viewer.sent.get(frameId);
-  if (sentAt === undefined) return;
-  const took = Date.now() - sentAt;
-  viewer.roundTrip = viewer.roundTrip ? viewer.roundTrip * 0.7 + took * 0.3 : took;
-  for (const id of viewer.sent.keys()) if (id <= frameId) viewer.sent.delete(id);
+  if (!viewer.pace.arrived(frameId, performance.now())) return;
+  if (failed && viewer.video) {
+    if (++viewer.broke > MOST_BREAKS) noVideo(viewer); else viewer.video.startOver();
+    // What's still on its way fails too, and says nothing new.
+    viewer.pace.startOver();
+    const last = frontOf(viewer)?.last;
+    if (last) viewer.frame ??= { ...last, id: ++viewer.room.frameId };
+  }
   viewer.wake();
 }
 
@@ -891,7 +942,7 @@ export async function runBrowserCommand(viewerId: string, keyId: string, command
     case 'hand-back': {
       // The one they saw the button for. This screen can be on another by now.
       const handed = room.tabs.find(({ id }) => id === command.tabId);
-      if (handed) handBackTab(tabOf(handed.page), command.request);
+      if (handed) { handBackTab(tabOf(handed.page), command.request); handedBack(session); }
       return { accepted: true };
     }
     case 'dismiss-request': dismissRequest(command.request); return { accepted: true };
@@ -963,7 +1014,8 @@ function tabPage(room: Room, tabId: string): Page {
   return tab.page;
 }
 
-const isStuck = (front: Front) => front.asked !== null && Date.now() - front.asked > BUSY_MS;
+/** Not by the time of day: a computer that slept meanwhile didn't wait for the page. */
+const isStuck = (front: Front) => front.asked !== null && performance.now() - front.asked > BUSY_MS;
 
 /** A stuck page can't be sent anywhere else, so a new tab takes its place. */
 async function visit(viewer: Viewer, front: Front, url: string): Promise<void> {
@@ -997,6 +1049,8 @@ async function closeTab(room: Room, page: Page): Promise<void> {
   const { session } = room;
   const open = room.tabs.filter(tab => !tab.page.isClosed()).map(tab => tab.page);
   const at = open.indexOf(page);
+  // That's how someone says they're done in there.
+  if (room.identity.profile === INCOGNITO && open.length < 2) return void await stopBrowser(INCOGNITO, { whole: true });
   // Closing the last one can close the browser, so there's always a tab.
   const next = openerOf(session, page) ?? open[at + 1] ?? open[at - 1] ?? await within(newTab(session), 10_000);
   if (session.front === page) session.front = next;
@@ -1115,7 +1169,7 @@ async function takePicture(front: Front): Promise<Shot | null> {
 }
 
 /** The page at the screen's own resolution. The view asks once things stop moving. */
-export async function captureBrowserView(viewerId: string, keyId: string, tabId: string): Promise<BrowserViewCapture | null> {
+export async function captureBrowserView(viewerId: string, keyId: string, tabId: string, area?: BrowserViewArea): Promise<BrowserViewCapture | null> {
   const viewer = viewerOf(viewerId, keyId);
   const { room } = viewer;
   const front = frontOf(viewer);
@@ -1130,11 +1184,27 @@ export async function captureBrowserView(viewerId: string, keyId: string, tabId:
     if (tries) await Promise.all([front.taking, new Promise(resolve => setTimeout(resolve, RETAKE_MS))]);
     const after = room.frameId;
     const shot = await picture(room, front);
-    if (shot && !front.gone) return { after, tabId, ...shot };
+    if (shot && !front.gone) return { after, tabId, ...shot, ...await cutOut(shot, area) };
     // A page that's only slow isn't asked again, since the person's clicks wait meanwhile.
     if (!front.wasCut) break;
   }
   return null;
+}
+
+/** A letter they typed doesn't need the whole page again, which can be a megabyte. */
+async function cutOut({ data, width, height }: Shot, area?: BrowserViewArea): Promise<Pick<BrowserViewCapture, 'data' | 'area'>> {
+  if (!area) return { data, area: null };
+  try {
+    const picture = sharp(Buffer.from(data, 'base64'));
+    const { width: across, height: down } = await picture.metadata();
+    const x = across / width, y = down / height;
+    // Whole pixels of it, whatever the screen's scale.
+    const left = Math.max(0, Math.floor(area.left * x)), top = Math.max(0, Math.floor(area.top * y));
+    const right = Math.min(across, Math.ceil((area.left + area.width) * x)), bottom = Math.min(down, Math.ceil((area.top + area.height) * y));
+    if ((right - left) * (bottom - top) > (across * down) / 2) return { data, area: null };
+    const part = await picture.extract({ left, top, width: right - left, height: bottom - top }).jpeg({ quality: 90 }).toBuffer();
+    return { data: part.toString('base64'), area: { left: left / x, top: top / y, width: (right - left) / x, height: (bottom - top) / y } };
+  } catch { return { data, area: null }; }
 }
 
 /** Where things are now, on a page that never stops moving long enough for a sharp picture. */
@@ -1246,8 +1316,9 @@ export async function clearBrowserViewHistory(target: BrowserViewTarget): Promis
   return { cleared: true };
 }
 
-export function browserViewBrowsers(): Array<BrowserIdentity & { mine: boolean }> {
-  return listBrowserIdentities().map((identity, index) => ({ ...identity, mine: index === 0 }));
+/** `open`: a chat has a tab there, or they left a page open. */
+export function browserViewBrowsers(): Array<ListedBrowser & { open: boolean }> {
+  return listBrowserIdentities().map(identity => ({ ...identity, open: hasTabsOpen(identity.profile) }));
 }
 
 /**
@@ -1259,13 +1330,14 @@ export async function openBrowserRequest(eventId: string, keyId: string): Promis
   const request = readBrowserRequest(eventId);
   if (!request) throw new ActionError('not_found', 'That request is gone.');
   const { chat, view } = request;
+  const identity = browserFor({ profile: view.profile });
   // The browser opens either way. At worst they pick the tab themselves.
   const showing = requestedTab(view, chat, keyId).then(page => {
     if (page) askPerson(tabOf(page), { id: eventId, chat, name: agentName(chat), reason: view.reason });
   }).catch(() => {});
   // One that has to start takes a while, and the view they open says so.
   if (await isBrowserOpen(browserOf(view.profile))) await showing;
-  return browserIdentity(view.profile);
+  return identity;
 }
 
 /**

@@ -45,8 +45,10 @@ export function ExecutionTranscript({ session, workspace, isRunning, voiceSentId
   const { data: changes } = useTurnChanges(session.id, !!session.executionId && !isLoading, messages);
   const home = useOptionalHomeContext();
   const readerMemberId = home?.home.kind === 'team' ? home.viewer.id : null;
+  // A `localhost` link in what it says is on the computer it runs on (src/components/browser/use-local-links.ts).
+  const elsewhere = session.location && !session.location.isHome ? session.location.name : undefined;
   return (
-    <>
+    <div className="contents" data-runs-on={elsewhere}>
       <ChatAudience createdByMemberId={session.createdByMemberId} />
       <ChatTranscript
         session={session}
@@ -68,6 +70,6 @@ export function ExecutionTranscript({ session, workspace, isRunning, voiceSentId
         before={<SetupCard session={session} workspace={workspace} />}
         after={<PlanBox key={session.id} sessionId={session.id} isRunning={isRunning} />}
       />
-    </>
+    </div>
   );
 }

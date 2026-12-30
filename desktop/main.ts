@@ -1,6 +1,5 @@
 import { historyMenuItems } from './history-menu';
-import { createBrowserPane } from './browser-pane';
-import { createBrowserSignIns } from './browser-sign-ins';
+import { createBrowserPanes } from './browser-panes';
 import { helpMenu } from './help-menu';
 import { app, BrowserWindow, dialog, type BaseWindow, ipcMain, Menu, nativeImage, nativeTheme, Notification, session, shell, screen, clipboard, globalShortcut, webContents } from 'electron';
 import { fork, execFile, type ChildProcess } from 'node:child_process';
@@ -246,28 +245,24 @@ const localSurface = createLocalWindow({
   onShow: () => { if (window) findBars.close(window); if (quitting) localSurface.close(); else sendLocalTheme(); },
   onError: error => { if (!quitting) dialog.showErrorBox('Desktop settings', error.message); },
 });
-/** The person's own browser: real pages in this window, on this computer (desktop/browser-pane.ts). */
-const browserPane = createBrowserPane({
+/** The person's own browser: real pages in this window, on this computer (desktop/browser-panes.ts). Signed in here is signed in on the Home, and the other way around. */
+const browserPanes = createBrowserPanes({
   window: () => window,
   directory: path.join(profile, 'browser'),
   downloads: () => app.getPath('downloads'),
-  tell: event => { viewerContents()?.send('desktop:browser', event); },
+  tell: (event, of) => { viewerContents()?.send('desktop:browser', { ...event, profile: of }); },
   find: () => { if (window) void findBars.open(window); },
   moved: () => { if (window) findBars.close(window, 'clearSelection'); },
-  visited: (url, title, from) => browserSignIns.visited(url, title, from),
-  forget: () => browserSignIns.forgetVisits(),
   returned: url => void handleDeepLink(url),
 });
-/** Signed in here, signed in on the Home, and the other way around (desktop/browser-sign-ins.ts). */
-const browserSignIns = createBrowserSignIns({ directory: path.join(profile, 'browser'), front: () => browserPane.front(), open: () => browserPane.open() });
 // Find in page searches the app, or a team's page in its own window, never the
 // local settings or startup page covering the app.
 const findBars = createFindBars({
   target: win => {
     if (win !== window) return win.webContents;
-    return appOrigin && !localSurface.isPresented() ? browserPane.page() ?? win.webContents : undefined;
+    return appOrigin && !localSurface.isPresented() ? browserPanes.page() ?? win.webContents : undefined;
   },
-  area: win => (win === window ? browserPane.bounds() ?? undefined : undefined),
+  area: win => (win === window ? browserPanes.bounds() ?? undefined : undefined),
   page: localStyleOptions,
 });
 function findWindow(focused: BaseWindow | undefined) {
@@ -389,9 +384,9 @@ async function canCoverViewer(): Promise<boolean> {
 function quitForAppUpdate() {
   // Before the installer closes the window, or every page would count as a tab they closed.
   riWindows?.leave();
-  browserPane.stopDownloads();
-  browserPane.close();
-  void browserSignIns.close();
+  browserPanes.stopDownloads();
+  browserPanes.close();
+  void browserPanes.closeSignIns();
   quitting = true; finished = true; oauthAbort.abort(); notifications?.stop(); notificationAbort.abort();
   activity?.stop(); captureShortcut?.stop();
   tray?.destroy(); tray = undefined;
@@ -421,7 +416,7 @@ function openFromOutside(raw: string) {
 
 const outsideLinks = createOutsideLinks({
   open: url => {
-    if (!browserPane.openLink(url)) return false;
+    if (!browserPanes.openLink(url)) return false;
     showLink();
     return true;
   },
@@ -431,7 +426,7 @@ let linkTimer: ReturnType<typeof setTimeout> | undefined;
 function showLink() {
   clearTimeout(linkTimer);
   linkTimer = setTimeout(() => {
-    if (quitting || !browserPane.linkWaits() || !appOrigin || !window || window.isDestroyed()) return;
+    if (quitting || !browserPanes.linkWaits() || !appOrigin || !window || window.isDestroyed()) return;
     if (window.webContents.isLoading()) showLink(); else void navigateSafely(`${appOrigin}/`);
   }, 5_000);
 }
@@ -971,7 +966,7 @@ const LEAVING = { quit: ['Quitting Ri', 'Quit'], update: ['Updating Ri', 'Update
 
 /** Ask before quitting stops a download. */
 async function leaveDownloads(why: keyof typeof LEAVING = 'quit'): Promise<boolean> {
-  const names = browserPane.downloading();
+  const names = browserPanes.downloading();
   if (!names.length || !window || window.isDestroyed()) return true;
   showAppWindow();
   const { response } = await dialog.showMessageBox(window, {
@@ -982,14 +977,14 @@ async function leaveDownloads(why: keyof typeof LEAVING = 'quit'): Promise<boole
 }
 /** Tabs come back after quitting, but not what someone was writing in one. Every page is still open while this asks. */
 async function leavePages(why: keyof typeof LEAVING = 'quit', agreed = new Set<string>()): Promise<boolean> {
-  const unsaved = (await browserPane.unsaved()).filter(({ id }) => !agreed.has(id));
+  const unsaved = (await browserPanes.unsaved()).filter(({ id }) => !agreed.has(id));
   if (!unsaved.length || !window || window.isDestroyed()) return true;
   showAppWindow();
   const { response } = await dialog.showMessageBox(window, {
     type: 'question', message: unsaved.length === 1 ? `${unsaved[0].title} has changes that may not be saved` : `${unsaved.length} pages have changes that may not be saved`,
     detail: `${LEAVING[why][0]} closes ${unsaved.length === 1 ? 'it' : `them: ${unsaved.map(({ title }) => title).join(', ')}`}.`, buttons: ['Keep open', `${LEAVING[why][1]} anyway`], defaultId: 0, cancelId: 0,
   });
-  if (response !== 1) { browserPane.bringUp(unsaved[0].id); return false; }
+  if (response !== 1) { browserPanes.bringUp(unsaved[0].id); return false; }
   for (const { id } of unsaved) agreed.add(id);
   return true;
 }
@@ -998,9 +993,9 @@ const prepareAppUpdate = () => {
   let asked = false;
   const agreed = new Set<string>();
   return async (installing = false) => {
-    if (!asked && browserPane.downloading().length) { if (!await leaveDownloads('update')) return false; asked = true; }
+    if (!asked && browserPanes.downloading().length) { if (!await leaveDownloads('update')) return false; asked = true; }
     if (!(await leavePages('update', agreed) && await prepareWindows() && (!installing || await leaveTeams()))) return false;
-    await browserSignIns.settle();
+    await browserPanes.settle();
     return true;
   };
 };
@@ -1024,8 +1019,8 @@ async function quit(skipGuard = false, mainGone = false): Promise<boolean> {
   oauthAbort.abort();
   notifications?.stop(); notificationAbort.abort();
   clearStartupLimit();
-  browserPane.stopDownloads();
-  await browserSignIns.close();
+  browserPanes.stopDownloads();
+  await browserPanes.closeSignIns();
   if (backend && backend.exitCode === null && backend.signalCode === null) {
     const child = backend;
     const stopping = Date.now();
@@ -1047,7 +1042,7 @@ async function quit(skipGuard = false, mainGone = false): Promise<boolean> {
       // The page's last requests reach the session's hooks after the window is gone.
       // Chromium's defaults handle them from here.
       ['release the viewer session', () => configureViewerSession(undefined)],
-      ['close the browser', () => browserPane.close()],
+      ['close the browser', () => browserPanes.close()],
       ['close the local page', () => localSurface.close()],
       ['close the other windows', () => riWindows?.leave()],
       // Keep the native window alive until the helper exits. On macOS, destroying
@@ -1183,7 +1178,7 @@ async function openApp(ready: BackendReady) {
   await viewerTransitions.run(ready, {
     prepare: async previous => {
       if (quitting || preparingClose || !window || window.isDestroyed()) return false;
-      const left = async () => (browserPane.keepsPages(ready.homeId ?? 'local') || await leavePages('connect')) && await prepareWindows();
+      const left = async () => (browserPanes.keepsPages(ready.homeId ?? 'local') || await leavePages('connect')) && await prepareWindows();
       if (previous && (previous.origin !== ready.origin || previous.token !== ready.token) && !(await left())) {
         selectionError = 'Your connection is ready. Finish saving, then choose Open Ri to use the new sign-in.';
         connecting = false;
@@ -1286,12 +1281,10 @@ function activateViewerMonitors(ready: BackendReady, revealViewer: boolean) {
     void navigateSafely(resultLocation(ready.origin, result));
   }, cursor);
   // This installation's own Home, or the one it's paired with.
-  const browsing = browserPane.connect(ready.homeId ?? 'local');
-  const signedIn = browserSignIns.start({
-    ...browsing, origin: ready.origin, here: localViewer,
+  browserPanes.connect({
+    id: ready.homeId ?? 'local', origin: ready.origin, here: localViewer,
     request: (endpoint, init) => ses.fetch(`${ready.origin}${endpoint}`, { ...init, headers: { ...init.headers, authorization: `Bearer ${ready.token}` } }),
   });
-  browserPane.holdPages(signedIn);
   for (const raw of pendingLinks.splice(0)) void handleDeepLink(raw);
   outsideLinks.flush();
   if (!localViewer) updateActivity({ connection: 'connected' });
@@ -1381,9 +1374,9 @@ async function start() {
     if (!senderWindow(event)) throw new Error('Untrusted window');
     return viewerDeviceSettings(raw);
   });
-  ipcMain.handle('desktop:browser', (event, raw: unknown) => {
+  ipcMain.handle('desktop:browser', (event, raw: unknown, of: unknown) => {
     if (!fromMain(event)) throw new Error('Untrusted window');
-    return browserPane.handle(raw);
+    return browserPanes.handle(raw, of ?? null);
   });
   ipcMain.handle('desktop:settings', (event, raw: unknown) => {
     if (!localViewer) throw new Error('Use Ri on this device in the application menu to change local settings.');
@@ -1502,8 +1495,8 @@ async function start() {
       next: focused => { const win = findWindow(focused); if (win) void findBars.step(win, true); },
       previous: focused => { const win = findWindow(focused); if (win) void findBars.step(win, false); },
     }),
-    { label: 'View', submenu: [...historyMenuItems((direction, focused) => { if (focused !== window || !browserPane.engaged()) return false; browserPane.act(direction); return true; }), { type: 'separator' }, { id: 'ri-reload', label: 'Reload', accelerator: 'CmdOrCtrl+R', click: (_item, focused) => {
-      if (focused === window && browserPane.engaged()) browserPane.act('reload'); else (focused as BrowserWindow | undefined)?.webContents?.reload();
+    { label: 'View', submenu: [...historyMenuItems((direction, focused) => { if (focused !== window || !browserPanes.engaged()) return false; browserPanes.act(direction); return true; }), { type: 'separator' }, { id: 'ri-reload', label: 'Reload', accelerator: 'CmdOrCtrl+R', click: (_item, focused) => {
+      if (focused === window && browserPanes.engaged()) browserPanes.act('reload'); else (focused as BrowserWindow | undefined)?.webContents?.reload();
     } }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
     { label: 'Window', role: 'windowMenu', submenu: [
       newWindow, { type: 'separator' },
@@ -1513,7 +1506,7 @@ async function start() {
       { ...commands.hide, accelerator: 'CmdOrCtrl+W', click: (_item, focused) => {
         const front = focused ?? BrowserWindow.getFocusedWindow() ?? window;
         // While they're in the browser it closes the tab, as it does in any browser.
-        if (front === window && browserPane.engaged()) browserPane.act('close-tab'); else front?.close();
+        if (front === window && browserPanes.engaged()) browserPanes.act('close-tab'); else front?.close();
       } },
       ...(process.platform === 'darwin' ? [{ type: 'separator' as const }, { role: 'front' as const }] : []),
     ] },

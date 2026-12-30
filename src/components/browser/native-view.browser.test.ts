@@ -6,6 +6,9 @@
 import type { Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { DesktopBrowserAction, DesktopBrowserEvent, DesktopBrowserState } from '@/lib/client/desktop-browser';
+import { createProfile, deleteProfile } from '@/lib/browser/manage-profiles';
+import { setLocalApps } from '@/lib/local-apps/list';
+import { startTestSite } from '@/test/fixtures/browser-site';
 import { BROWSER_SETUP_MS } from '@/test/fixtures/browser-timeouts';
 import { startBrowserViewPage, type BrowserViewPage } from '@/test/fixtures/browser-view-page';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
@@ -80,6 +83,16 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     await expect.poll(async () => (await placed(page)).engaged).toBe(true);
   });
 
+  it('puts a page as wide as a phone in the middle, and keeps it there as the panel is dragged', async () => {
+    const page = await open({ viewport: { width: 1000, height: 1000 } });
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: 'Phone size' }).click();
+    await expect.poll(async () => (await placed(page)).rect).toMatchObject({ x: 305, width: 390, height: 844 });
+    // Only the panel changes. The page is as wide as it was.
+    await page.locator('main').evaluate(panel => { panel.style.width = '801px'; });
+    await expect.poll(async () => (await placed(page)).rect).toMatchObject({ x: 205, width: 390 });
+  });
+
   it('waits for the connection when Ri\'s page is up before it', async () => {
     const page = await view.open({ before: async page => {
       await page.addInitScript(pretendApp);
@@ -92,6 +105,70 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     await page.getByRole('tab', { name: 'Plans' }).waitFor();
     expect((await placed(page)).covered).toBe(false);
   });
+
+  it('opens what runs on a Home elsewhere in the browser there, since localhost is this computer', async () => {
+    const [site, gone] = await Promise.all([startTestSite(), startTestSite()]);
+    await gone.close();
+    const port = Number(new URL(site.origin).port);
+    setLocalApps({ computer: 'Studio Mac', apps: [{ url: `${site.origin}/`, port, name: 'Shop', runBy: null }] });
+    try {
+      for (const way of ['start', 'failed'] as const) {
+        const page = await open({ away: true });
+        if (way === 'start') {
+          await set(page, { tabs: [{ id: 'one', url: '', title: '', icon: null, blank: true }] });
+          await page.getByRole('region', { name: 'Running on Studio Mac' }).getByRole('button', { name: /^Shop/ }).click();
+        } else {
+          await set(page, { tabs: [{ id: 'one', url: `${gone.origin}/`, title: '', icon: null, blank: false }], failure: { title: 'It refused to connect', detail: 'Nothing answered.' } });
+          await page.getByText('It refused to connect').waitFor();
+          await page.waitForTimeout(500);
+          expect(await page.getByRole('button', { name: 'Open it on Studio Mac' }).count()).toBe(0);
+          await set(page, { tabs: [{ id: 'one', url: `http://localhost:${port}/login`, title: '', icon: null, blank: false }] });
+          await page.getByRole('button', { name: 'Open it on Studio Mac' }).click();
+        }
+        await page.getByRole('img', { name: `The page: ${way === 'start' ? 'Northwind' : 'Sign in'}` }).waitFor({ timeout: 25_000 });
+        await page.getByRole('button', { name: 'Browser: Main chat' }).waitFor();
+        // Not here, where there's nothing at that address.
+        expect(await log(page, 'run')).toEqual([]);
+        await page.context().close();
+      }
+    } finally { setLocalApps({ computer: 'Studio Mac', apps: [] }); await view.closeBrowsers(); await site.close(); }
+  }, 90_000);
+
+  it('opens one in the profile they picked it from, not in their own', async () => {
+    const site = await startTestSite();
+    setLocalApps({ computer: 'Studio Mac', apps: [{ url: `${site.origin}/`, port: Number(new URL(site.origin).port), name: 'Shop', runBy: null }] });
+    const work = createProfile('Work').profile;
+    try {
+      for (const [name, way] of [['Work', 'start'], ['Incognito', 'start'], ['Work', 'failed']] as const) {
+        const page = await view.open({ away: true, before: async page => {
+          await page.addInitScript(pretendApp);
+          await page.addInitScript(({ way, url }) => {
+            const browser = window.riDesktop!.browser!;
+            const { act } = browser;
+            browser.profiles = true;
+            browser.act = async (action, profile = null) => {
+              if (profile === null || action.type !== 'open') return act(action);
+              const tab = { id: 'three', url: way === 'start' ? '' : url, title: '', icon: null, blank: way === 'start' };
+              return { ...window.shell.state, tabs: [tab], activeTabId: 'three', failure: way === 'start' ? null : { title: 'It refused to connect', detail: 'Nothing answered.' } };
+            };
+          }, { way, url: `${site.origin}/` });
+        } });
+        pages.push(page);
+        await page.getByRole('button', { name: 'Browser: Your browser' }).click();
+        await page.getByRole('menuitem', { name, exact: true }).click();
+        await page.getByRole('button', { name: way === 'start' ? /^Shop/ : 'Open it on Studio Mac' }).click();
+        await page.getByRole('img', { name: 'The page: Northwind' }).waitFor({ timeout: 25_000 });
+        // The switcher says where they are, and the way back is beside it.
+        await page.getByRole('button', { name: `Browser: Chats in ${name}` }).click();
+        await page.getByRole('menuitem', { name, exact: true }).click();
+        // And the way there again, for as long as it's open.
+        await page.getByRole('button', { name: `Browser: ${name}` }).click();
+        await page.getByRole('menuitem', { name: `Chats in ${name}` }).click();
+        await page.getByRole('img', { name: 'The page: Northwind' }).waitFor({ timeout: 25_000 });
+        await page.context().close();
+      }
+    } finally { setLocalApps({ computer: 'Studio Mac', apps: [] }); await view.closeBrowsers(); await deleteProfile(work); await site.close(); }
+  }, 120_000);
 
   it('swaps the page for a picture while a menu is over it', async () => {
     const page = await open();
@@ -205,7 +282,23 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     await expect.poll(() => page.locator('[data-outline="part"]').evaluate(({ style }) => [style.left, style.top, style.width, style.height])).toEqual(['80px', '100px', '200px', '60px']);
     await surface.click({ position: { x: 180, y: 130 } });
     await expect.poll(() => view.added(page)).toHaveLength(1);
-    expect((await view.added(page))[0][1]).toEqual({ type: 'snippet', title: 'New plan button', text: 'The button "New plan" on the page "Plans" (https://northwind.example/plans).\nSelector: #new' });
+    expect((await view.added(page))[0]).toEqual([{ type: 'snippet', title: 'New plan button', text: 'The button "New plan" on the page "Plans" (https://northwind.example/plans).\nSelector: #new', files: [expect.objectContaining({ mimeType: 'image/png' })] }]);
+    await expect.poll(async () => (await placed(page)).covered).toBe(false);
+
+    // Or draw around it. The page goes back to where it was after that too.
+    const { rect } = await placed(page);
+    await page.getByRole('button', { name: 'Pick something for the chat' }).click();
+    await page.getByRole('button', { name: 'Draw' }).click();
+    const { x, y } = (await surface.boundingBox())!;
+    await page.locator('.ri-browser-ink').waitFor({ state: 'attached' });
+    await page.mouse.move(x + 70, y + 90);
+    await page.mouse.down();
+    await page.mouse.move(x + 290, y + 170, { steps: 5 });
+    await page.mouse.up();
+    expect((await placed(page)).rect).toEqual(rect);
+    await page.getByRole('button', { name: 'Add to chat' }).click();
+    await expect.poll(() => view.added(page)).toHaveLength(2);
+    expect((await view.added(page))[1][0]).toMatchObject({ title: 'Drawing on Plans', text: expect.stringContaining('Under them: New plan button') });
     await expect.poll(async () => (await placed(page)).covered).toBe(false);
   });
 
@@ -223,9 +316,8 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     await page.waitForTimeout(700);
     await stop.click();
     await expect.poll(() => view.added(page), { timeout: 10_000 }).toHaveLength(1);
-    const [video, picture, words] = (await view.added(page))[0];
-    expect(video).toMatchObject({ attachment: { originalName: expect.stringMatching(/^Plans recording\.(mp4|webm)$/) } });
-    expect(picture).toMatchObject({ attachment: { originalName: 'Plans recording moments.jpg' } });
+    const [words] = (await view.added(page))[0];
+    expect(words).toMatchObject({ files: [{ originalName: expect.stringMatching(/^Plans recording\.(mp4|webm)$/) }, { originalName: 'Plans recording moments.jpg' }] });
     expect(words).toMatchObject({ text: expect.stringMatching(/1\. .*"Plans" \(https:\/\/northwind\.example\/plans\)\n2\. 0:0\d I clicked\n3\. /) });
     expect((await log(page, 'follow-pointer')).at(-1)).toEqual({ type: 'follow-pointer', on: false });
   });
@@ -277,6 +369,103 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     await page.getByRole('button', { name: 'Browser: Main chat' }).click();
     await page.getByRole('menuitem', { name: 'Your browser' }).click();
     await expect.poll(async () => (await placed(page)).rect).not.toBe(null);
+  });
+
+  it('has their profiles in the app too, each with its own tabs', async () => {
+    const work = createProfile('Work').profile;
+    const page = await view.open({ before: async page => {
+      await page.addInitScript(pretendApp);
+      await page.addInitScript(() => {
+        const browser = window.riDesktop!.browser!;
+        const { act } = browser;
+        browser.profiles = true;
+        // Each has pages of its own there. This one says which it was asked for.
+        browser.act = async (action, profile = null) => {
+          if (profile === null) return act(action);
+          if (action.type !== 'open') return true;
+          return { ...window.shell.state, tabs: [{ id: 'three', url: 'https://mail.example/', title: `Mail in ${profile}`, icon: null, blank: false }], activeTabId: 'three' };
+        };
+      });
+    } });
+    pages.push(page);
+    await page.getByRole('tab', { name: 'Plans' }).waitFor();
+    await page.getByRole('button', { name: 'Browser: Your browser' }).click();
+    expect(await page.getByRole('menuitem').allTextContents()).toEqual(['Your browser', 'Work', 'Incognito', 'Main chat', 'New profile…', 'Manage profiles…']);
+    await page.getByRole('menuitem', { name: 'Work' }).click();
+    await page.getByRole('tab', { name: `Mail in ${work}` }).waitFor();
+    await page.getByRole('button', { name: 'Browser: Work' }).waitFor();
+    // Something in their own meanwhile isn't about this one.
+    await set(page, { loading: true });
+    expect(await page.getByRole('button', { name: 'Stop loading' }).count()).toBe(0);
+    await deleteProfile(work);
+    await page.evaluate(profile => window.shell.tell({ type: 'deleted', profile } as never), work);
+    await page.getByRole('tab', { name: 'Plans' }).waitFor();
+    await page.getByRole('button', { name: 'Browser: Your browser' }).waitFor();
+  });
+
+  it('imports from the browsers on this computer, and says what macOS will ask', async () => {
+    const page = await view.open({ before: async page => {
+      await page.addInitScript(pretendApp);
+      await page.addInitScript(() => {
+        const browser = window.riDesktop!.browser!;
+        const { act } = browser;
+        let tries = 0;
+        browser.imports = true;
+        browser.act = async (action, profile) => {
+          const answer = await act(action, profile);
+          const chrome = { browser: 'Chrome', locked: false, asks: 'files-and-key' };
+          if (action.type === 'import-sources') return [{ ...chrome, id: 'chrome', profile: null }, { id: 's', browser: 'Safari', profile: null, locked: false, asks: 'settings' }];
+          if (action.type !== 'import') return answer;
+          if (action.source === 's') return { needsAccess: true };
+          // They say no the first time. Which profiles it has is only known once they've said yes.
+          if (action.source === 'chrome') return tries++ ? { choose: [{ ...chrome, id: 'c1', profile: 'Robin' }, { ...chrome, id: 'c2', profile: 'Client work' }] } : { needsAccess: true };
+          return tries++ > 2 ? { imported: 12 } : { error: 'Try again, and choose Allow when macOS asks.' };
+        };
+      });
+    } });
+    pages.push(page);
+    await page.getByRole('tab', { name: 'Plans' }).waitFor();
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: 'Import sign-ins…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Import sign-ins' });
+    await dialog.getByRole('radio', { name: 'Chrome' }).waitFor();
+    expect(await dialog.getByRole('radio', { name: 'Chrome' }).isChecked()).toBe(true);
+    await dialog.getByText('if Ri can use Chrome\'s data, and if “security” can use Chrome Safe Storage. Both are Ri.').waitFor();
+    // The page is behind it meanwhile.
+    await expect.poll(async () => (await placed(page)).covered).toBe(true);
+
+    await dialog.getByRole('radio', { name: 'Safari' }).click();
+    await dialog.getByText('Safari\'s sign-ins need Full Disk Access').waitFor();
+    await dialog.getByRole('button', { name: 'Import' }).click();
+    await dialog.getByText('Then open Ri again and come back here.').waitFor();
+    expect(await dialog.getByRole('button', { name: /Import|Try again/ }).count()).toBe(0);
+    await dialog.getByRole('button', { name: 'Open System Settings' }).click();
+    await expect.poll(() => log(page, 'disk-access')).toHaveLength(1);
+
+    await dialog.getByRole('radio', { name: 'Chrome' }).click();
+    await dialog.getByRole('radio', { name: 'Only northwind.example' }).click();
+    await dialog.getByRole('button', { name: 'Import' }).click();
+    await dialog.getByText('macOS didn\'t let Ri use Chrome\'s data. Try again and choose Allow.').waitFor();
+    await dialog.getByRole('button', { name: 'Try again' }).click();
+    await dialog.getByText('Chrome has more than one profile. Which one do you want?').waitFor();
+    // Only those, by their own names.
+    expect(await dialog.getByRole('radiogroup', { name: 'From' }).getByRole('radio').count()).toBe(2);
+    // What they chose before is still chosen.
+    expect(await dialog.getByRole('radio', { name: 'Only northwind.example' }).isChecked()).toBe(true);
+    await dialog.getByRole('radio', { name: 'Client work' }).click();
+    await dialog.getByRole('button', { name: 'Import' }).click();
+    await dialog.getByText('Try again, and choose Allow when macOS asks.').waitFor();
+    await dialog.getByRole('button', { name: 'Import' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    expect(await log(page, 'import')).toEqual([{ type: 'import', source: 's' }, ...['chrome', 'chrome', 'c2', 'c2'].map(source => ({ type: 'import', source, site: 'northwind.example' }))]);
+    await expect.poll(async () => (await log(page, 'run')).at(-1)).toEqual({ type: 'run', command: { kind: 'reload' } });
+  });
+
+  it('doesn\'t offer it in an app that\'s too old to', async () => {
+    const page = await open();
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: 'Find on page' }).waitFor();
+    expect(await page.getByRole('menuitem', { name: 'Import sign-ins…' }).count()).toBe(0);
   });
 
   it('leaves an agent\'s browser on the Home', async () => {

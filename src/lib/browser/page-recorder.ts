@@ -155,9 +155,11 @@ export function createRecorder({ frameRate, width: widest, mostBytes }: typeof R
     async stop(keep: number[] = []): Promise<RecorderResult | null> {
       clearInterval(timer);
       if (!recorder) return null;
-      paint();
-      // The last picture takes a moment to reach the recording.
-      await new Promise(resolve => setTimeout(resolve, 2_000 / frameRate));
+      // How it ended stays up for a moment. The recording also leaves out a last picture with nothing after it.
+      for (let left = Math.ceil(frameRate / 2); left; left--) {
+        paint();
+        await new Promise(resolve => setTimeout(resolve, 1_000 / frameRate));
+      }
       const seconds = (performance.now() - began) / 1_000;
       if (recorder.state !== 'inactive') {
         const stopped = new Promise(resolve => { recorder!.onstop = resolve; });

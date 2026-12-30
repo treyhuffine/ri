@@ -1,6 +1,6 @@
 /**
- * Keeps the desktop app's own browser and the ones on a Home on this computer
- * signed in to the same sites (docs/shared-home-browser.md, "One set of
+ * Keeps one profile of the desktop app's own browser, and the same one on a
+ * Home on this computer, signed in to the same sites (docs/shared-home-browser.md, "One set of
  * sign-ins"). A Home on another computer only hears which pages they visited,
  * so Recent is one list.
  *
@@ -11,10 +11,14 @@
 import { WebContentsView, type Session } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createSignInJar, HIDDEN_PAGE, type HiddenPage, type Send, type SignInJar } from '../src/lib/browser/sign-ins/jar';
+import { giveSignIns, type GiveOptions } from '../src/lib/browser/import/give';
+import { createSignInJar, HIDDEN_PAGE, type CookieAccess, type HiddenPage, type Send, type SignInJar } from '../src/lib/browser/sign-ins/jar';
+import type { JarCookie } from '../src/lib/browser/sign-ins/model';
 import { createReplica, newReplica, type Replica, type ReplicaState, type SignInAnswer, type SignInRequest } from '../src/lib/browser/sign-ins/replica';
 
-const ENDPOINT = '/api/browser/sign-ins';
+export const signInsEndpoint = (profile: string | null) => `/api/browser/sign-ins${profile ? `?profile=${profile}` : ''}`;
+/** What the Home answers for a profile that was deleted. */
+export const GONE = 410;
 /** Sites set several cookies as someone signs in. */
 const SETTLE_MS = 1_500;
 /** Signing in needn't load a page, so the one in front is looked at again this often. */
@@ -33,6 +37,10 @@ const MAX_TITLE_CHARS = 1024;
 const FIRST_MS = 5_000;
 
 export interface BrowserSignInsOptions {
+  /** One they made. Null is their own. */
+  profile: string | null;
+  /** They deleted it, here or on another device. */
+  gone: () => void;
   /** Where this computer keeps its marks, one file per Home. */
   directory: string;
   /** The page in front, while someone can see it. */
@@ -56,6 +64,7 @@ export type BrowserSignIns = ReturnType<typeof createBrowserSignIns>;
 
 export function createBrowserSignIns(options: BrowserSignInsOptions) {
   let current: ReturnType<typeof begin> | null = null;
+  const endpoint = signInsEndpoint(options.profile);
 
   /** A cookie that ends with the browser is gone once the app has quit, but not when it only connects again. */
   const started = new Set<string>();
@@ -112,22 +121,23 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
     }
 
     const homeHost = new URL(home.origin).hostname;
+    const cookies: CookieAccess = {
+      read: async () => (await (await page()).send('Network.getAllCookies')).cookies,
+      write: async some => (await page()).send('Network.setCookies', { cookies: some }),
+    };
     const jar: SignInJar = createSignInJar({
-      page,
-      cookies: {
-        read: async () => (await (await page()).send('Network.getAllCookies')).cookies,
-        write: async cookies => (await page()).send('Network.setCookies', { cookies }),
-      },
+      page, cookies,
       skip: host => !home.here || host === homeHost,
     });
     const exchange = async (request: SignInRequest): Promise<SignInAnswer> => {
       const seen = [...visits].slice(0, MAX_VISITS).map(([url, title]) => ({ url, title }));
-      const told = reach(ENDPOINT, {
+      const told = reach(endpoint, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...request, visits: seen }),
         signal: AbortSignal.any([over.signal, AbortSignal.timeout(ANSWER_MS)]),
       });
       telling = told.catch(() => {});
       const response = await told;
+      if (response.status === GONE) options.gone();
       if (!response.ok) throw new Error(`The Home answered ${response.status}`);
       for (const { url, title } of seen) if (visits.get(url) === title) visits.delete(url);
       return await response.json() as SignInAnswer;
@@ -169,7 +179,8 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
         const listening = () => { clearTimeout(alarm); alarm = setTimeout(() => silent.abort(), SILENCE_MS); };
         try {
           listening();
-          const response = await reach(ENDPOINT, { signal: AbortSignal.any([over.signal, silent.signal]) });
+          const response = await reach(endpoint, { signal: AbortSignal.any([over.signal, silent.signal]) });
+          if (response.status === GONE) return options.gone();
           if (!response.ok || !response.body) throw new Error(`The Home answered ${response.status}`);
           const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
           for (let buffer = ''; ;) {
@@ -218,6 +229,15 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
         jar.touch(url);
         changed();
       },
+      /** From another browser on this computer. A Home here has them too by the time they look. */
+      async give(some: JarCookie[], from: GiveOptions): Promise<number> {
+        // Until it's in step with the Home, what's put in it counts as old.
+        await this.ready;
+        const given = await giveSignIns(cookies, some, from);
+        await home.session.cookies.flushStore();
+        changed();
+        return given;
+      },
       /** The Home is about to clear them, and one that got there after would come back. */
       async forgetVisits(): Promise<void> { visits.clear(); await Promise.race([telling, new Promise(resolve => setTimeout(resolve, LEAVING_MS))]); },
       /**
@@ -254,6 +274,10 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
     },
     visited(url: string, title: string, from: string | null): void { current?.visited(url, title, from); },
     async forgetVisits(): Promise<void> { await current?.forgetVisits(); },
+    async give(cookies: JarCookie[], from: GiveOptions): Promise<number> {
+      if (!current) throw new Error('The browser opens once Ri is connected.');
+      return current.give(cookies, from);
+    },
     /** Tell the Home what happened just now, while the pages are still there. A Home that can't be reached hears it next time. */
     async settle(): Promise<void> {
       if (current) await Promise.race([current.settle(), new Promise(resolve => setTimeout(resolve, LEAVING_MS))]);
@@ -264,6 +288,8 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
       if (current === leaving) current = null;
       leaving?.stop();
     },
+    /** Without a last look, for a profile that's gone or a Home they left. */
+    stop(): void { current?.stop(); current = null; },
   };
 }
 

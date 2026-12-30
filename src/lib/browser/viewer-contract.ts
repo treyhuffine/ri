@@ -66,9 +66,11 @@ export interface BrowserViewSignIn { id: string; site: string; realm: string }
 
 export interface BrowserViewState {
   profile: string;
-  /** "Your browser", or the agent's name. */
+  /** "Your browser", what they called the profile, or the agent's name. */
   name: string;
-  /** Signing in here signs in all their agents. */
+  /** The profile an agent is signed in with, when it isn't the person's own. */
+  signedInAs: string | null;
+  /** Signing in here signs in their agents too. */
   sharesSignIns: boolean;
   tabs: BrowserViewTab[];
   activeTabId: string | null;
@@ -80,6 +82,8 @@ export interface BrowserViewState {
   dialog: BrowserViewDialog | null;
   /** The site wants a name and password before it shows anything. */
   signIn: BrowserViewSignIn | null;
+  /** The page asked for a passkey, and can't have one. */
+  passkey: boolean;
   chooser: BrowserViewChooser | null;
   /** Newest first. */
   downloads: BrowserViewDownload[];
@@ -99,12 +103,31 @@ export interface BrowserViewFrame {
   height: number;
 }
 
+/** What pictures are compared by, in their own pixels. */
+export const PICTURE_TILE = 32;
+/** All of a pixel but the last bit of each color. Brave flips a few of those whenever a page reads a picture back, so sites can't tell people apart by it. */
+export const PIXEL_BITS = 0xfefefe;
+/** VP9, which every Chromium makes and every browser with WebCodecs plays. It never holds a picture back for the next one, which some H.264 players do. */
+export const VIDEO_CODEC = 'vp09.00.51.08';
+
+/** The same picture as video: what it takes to get there from the one before. */
+export interface BrowserViewVideo extends BrowserViewFrame {
+  /** It doesn't need the one before. */
+  key: boolean;
+  /** The tiles that differ from the last picture, or null for all of it. Video is never exactly the same twice, so the Home says. */
+  changed: number[] | null;
+  /** How big the picture is, in its own pixels. Video is rounded up to an even size. */
+  across: number;
+  down: number;
+}
+
 /** Where on the page an agent is about to do something, in the page's CSS pixels. */
 export interface BrowserViewPointer { tabId: string; x: number; y: number; click: boolean }
 
 export type BrowserViewEvent =
   | { type: 'state'; viewerId: string; state: BrowserViewState }
   | { type: 'frame'; frame: BrowserViewFrame }
+  | { type: 'video'; frame: BrowserViewVideo }
   | { type: 'sound'; sound: SoundPackets }
   | { type: 'pointer'; pointer: BrowserViewPointer }
   /** The browser was closed. Nothing starts it again until the person asks. */
@@ -119,14 +142,19 @@ export interface BrowserViewSpot {
   height: number;
 }
 
+export interface BrowserViewArea { left: number; top: number; width: number; height: number }
+
 /** The page at the screen's full resolution, taken once it stops moving. */
 export interface BrowserViewCapture {
   /** The last ordinary picture sent before this one was taken. */
   after: number;
   tabId: string;
   data: string;
+  /** The page's, in CSS pixels. */
   width: number;
   height: number;
+  /** The part of the page the picture is of, or null for all of it. */
+  area: BrowserViewArea | null;
   spots: BrowserViewSpot[];
 }
 
@@ -208,6 +236,8 @@ export const browserViewStreamSchema = browserViewTargetSchema.extend({
   mac: z.boolean(),
   /** `none`: this device can't play it. */
   sound: z.enum(['on', 'muted', 'none']),
+  /** It's on another device, and can play video. */
+  video: z.boolean().optional(),
   /** The chat this is beside. It opens on that chat's tab, and goes along when the chat goes on in another. */
   chat: id.optional(),
 }).strict();
@@ -215,12 +245,17 @@ export const browserViewStreamSchema = browserViewTargetSchema.extend({
 const viewer = z.object({ viewerId: id }).strict();
 /** The page a chat's agent is on, small, for a corner of the chat. */
 export interface BrowserPeek { url: string; title: string; /** JPEG, base64. */ data: string }
-export const browserPeekSchema = z.object({ chat: id }).strict();
+export const browserPeekSchema = z.object({ chat: id, /** For a window of its own, which they can make as big as they like. */ large: z.boolean().optional() }).strict();
+export type BrowserPeekInput = z.infer<typeof browserPeekSchema>;
 export const browserViewerSchema = viewer;
-export const browserViewerAckSchema = viewer.extend({ frameId: z.number().int().positive() }).strict();
+export const browserViewerAckSchema = viewer.extend({ frameId: z.number().int().positive(), /** The video doesn't play here after all. */ failed: z.boolean().optional() }).strict();
 export const browserViewerResizeSchema = viewer.extend({ size: browserViewSizeSchema }).strict();
 export const browserViewerInputSchema = viewer.extend({ tabId: id, events: z.array(browserViewInputSchema).min(1).max(200) }).strict();
 export const browserViewerTabSchema = viewer.extend({ tabId: id }).strict();
+const from = z.number().min(0).max(20_000);
+const across = z.number().positive().max(20_000);
+/** `area`: the part that isn't sharp yet, in the page's CSS pixels. All of it when left out. */
+export const browserViewerCaptureSchema = viewer.extend({ tabId: id, area: z.object({ left: from, top: from, width: across, height: across }).strict().optional() }).strict();
 export const browserViewerDescribeSchema = viewer.extend({ tabId: id, index: z.number().int().min(0).max(100_000) }).strict();
 export const browserViewerFindSchema = viewer.extend({ tabId: id, words: z.string().max(500), step: z.enum(['here', 'next', 'previous']) }).strict();
 export const browserViewerCopySchema = viewer.extend({ tabId: id, cut: z.boolean().optional() }).strict();
@@ -238,3 +273,15 @@ export const browserViewHistorySchema = browserViewTargetSchema.extend({
   limit: z.number().int().min(1).max(200).optional(),
 }).strict();
 export const browserViewRequestSchema = z.object({ eventId: id }).strict();
+export const browserLocalPortSchema = z.object({ port: z.number().int().min(1).max(65_535) }).strict();
+
+export const MAX_PROFILE_NAME = 40;
+const profileName = z.string().trim().min(1).max(MAX_PROFILE_NAME);
+export const browserProfileCreateSchema = z.object({ name: profileName }).strict();
+export const browserProfileRenameSchema = z.object({ id, name: profileName }).strict();
+export const browserImportSchema = browserViewTargetSchema.extend({
+  source: z.string().min(1).max(4096),
+  /** Only this site, by an address of it. */
+  site: z.string().min(1).max(253).optional(),
+}).strict();
+export const browserProfileDeleteSchema = z.object({ id }).strict();

@@ -472,8 +472,8 @@ export async function buildSessionSpec(args: SessionSpecInput, target: SpecTarge
       }
       // Agent browser, when the app allows it AND the workspace opted in (default
       // on). Its chats have the agent's own profile: tabs apart from the person's,
-      // and the person's sign-ins unless they gave it its own. The profile is
-      // forced by the browser MCP route, the execution cannot switch it.
+      // with the person's sign-ins or those of the profile they put it on. The
+      // browser MCP route keeps them to it.
       const browserOn = isBrowserEnabled() && (workspace ? workspace.browserEnabled : true);
       if (browserOn && args.surfaceKind !== 'result_review') {
         const profile = agentBrowserProfile(args.workspaceId);
