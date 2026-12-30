@@ -16,7 +16,7 @@ import {
 import { cn } from '@/lib/utils';
 import { IconButton } from './icon-button';
 import { Button } from './button';
-import { overlayVariants, frameHeightVariants, stayOpenForToasts, type FrameHeight, type OverlayDrawing } from './overlay';
+import { exceptToasts, overlayVariants, frameHeightVariants, type FrameHeight, type OverlayDrawing } from './overlay';
 export { Dialog, DialogTrigger, DialogPortal, DialogClose };
 
 const dialogVariants = cva('ri-dialog', {
@@ -68,13 +68,13 @@ export function DialogFrame({
     <DialogContentPrimitive
       data-slot="dialog-content"
       data-motion={animated || undefined}
-      onInteractOutside={stayOpenForToasts(onInteractOutside)}
       className={cn(
         overlayVariants({ kind: 'dialog', padding }),
         placement !== 'custom' && dialogVariants({ placement, size }),
         frameHeightVariants({ height }),
         className,
       )}
+      onInteractOutside={exceptToasts(onInteractOutside)}
       {...props}
     />
   );

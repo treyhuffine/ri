@@ -223,9 +223,8 @@
   padding: 16px;
   font: 400 13px/1.5 var(--font-sans);
 }
-/* An open window turns off clicks on everything outside it, and a toast is drawn
-   over the window, so its Undo has to keep working (stayOpenForToasts). */
-[data-sonner-toaster] [data-sonner-toast]:not([data-visible='false']) {
+/* A modal window turns off clicks on the page, and a toast above it still takes them. */
+[data-sonner-toast][data-visible='true'].ri-toast {
   pointer-events: auto;
 }
 [data-sonner-toast] .ri-toast-title {

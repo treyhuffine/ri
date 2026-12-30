@@ -9,6 +9,7 @@ import { Field } from '@/components/system/field';
 import { IconButton } from '@/components/system/icon-button';
 import { Button } from '@/components/system/button';
 import { useOptionalHomeContext } from '@/components/home/home-context';
+import { useRecordShare } from '@/components/entities/record-share';
 import { useSpace } from '@/components/spaces/space-root';
 import { homeResourceHref } from '@/lib/home/resource-href';
 
@@ -93,6 +94,7 @@ export function TaskRow({
   const [editingRecurrence, setEditingRecurrence] = useState(false);
   const [blockPopoverOpen, setBlockPopoverOpen] = useState(false);
   const afterMenu = useRef<(() => void) | null>(null);
+  const share = useRecordShare({ kind: 'task', id: task.id, title: task.title });
   const blockInputRef = useRef<HTMLInputElement>(null);
   const isDone = task.status === 'done';
 
@@ -159,7 +161,7 @@ export function TaskRow({
   const EnergyIcon = task.energy ? ENERGY_ICONS[task.energy] : null;
 
   return (
-    <ChoiceRow asChild density="list" surface="plain" selected={isHighlighted}><div
+    <><ChoiceRow asChild density="list" surface="plain" selected={isHighlighted}><div
       ref={setNodeRef}
       style={style}
       {...attributes}
@@ -399,6 +401,7 @@ export function TaskRow({
             onClick={(e) => e.stopPropagation()}
             // A popover waits for the menu to go. A closing menu moves focus, which the popover would take for leaving.
             onCloseAutoFocus={(e) => {
+              share.onCloseAutoFocus();
               if (!afterMenu.current) return;
               e.preventDefault();
               afterMenu.current();
@@ -409,7 +412,7 @@ export function TaskRow({
               <>
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger>
-                    <ArrowUpDown size={12} className="mr-2" /> Priority
+                    <ArrowUpDown size={12} /> Priority
                   </DropdownMenuSubTrigger>
                   <DropdownMenuSubContent className="w-32">
                     {BUCKET_OPTIONS.map(opt => (
@@ -431,13 +434,13 @@ export function TaskRow({
             )}
             {privatePlanning && <>
             <MenuAction kind="menu" onClick={() => onSnooze(task.id, 1)} >
-              <Timer size={12} className="mr-2" /> Snooze 1 day
+              <Timer size={12} /> Snooze 1 day
             </MenuAction>
             <MenuAction kind="menu" onClick={() => onSnooze(task.id, 3)} >
-              <Timer size={12} className="mr-2" /> Snooze 3 days
+              <Timer size={12} /> Snooze 3 days
             </MenuAction>
             <MenuAction kind="menu" onClick={() => onSnooze(task.id, 7)} >
-              <Timer size={12} className="mr-2" /> Snooze 1 week
+              <Timer size={12} /> Snooze 1 week
             </MenuAction>
             <DropdownMenuSeparator />
             {!task.effort && (
@@ -448,12 +451,12 @@ export function TaskRow({
             </>}
             {!task.hardDeadline && (
               <MenuAction kind="menu" onClick={() => { afterMenu.current = () => setEditingDeadline(true); }} >
-                <Clock size={12} className="mr-2" /> Set deadline
+                <Clock size={12} /> Set deadline
               </MenuAction>
             )}
             {canRepeat && !task.recurrence && task.status !== 'done' && task.status !== 'archived' && (
               <MenuAction kind="menu" onClick={() => { afterMenu.current = () => setEditingRecurrence(true); }} >
-                <Repeat size={12} className="mr-2" /> Repeat
+                <Repeat size={12} /> Repeat
               </MenuAction>
             )}
             {privatePlanning && !task.blockedOn && (
@@ -461,7 +464,7 @@ export function TaskRow({
                 onClick={() => { afterMenu.current = () => setBlockPopoverOpen(true); }}
 
               >
-                <Lock size={12} className="mr-2" /> Block
+                <Lock size={12} /> Block
               </MenuAction>
             )}
             {privatePlanning && task.blockedOn && (
@@ -472,15 +475,17 @@ export function TaskRow({
                 }}
 
               >
-                <ShieldAlert size={12} className="mr-2" /> Unblock
+                <ShieldAlert size={12} /> Unblock
               </MenuAction>
             )}
+            <DropdownMenuSeparator />
+            {share.items}
             <DropdownMenuSeparator />
             <MenuAction tone="error" kind="menu"
               onClick={() => onArchive(task.id)}
 
             >
-              <Archive size={12} className="mr-2" /> Archive
+              <Archive size={12} /> Archive
             </MenuAction>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -527,6 +532,6 @@ export function TaskRow({
           </PopoverContent>
         </Popover>
       </div>
-    </div></ChoiceRow>
+    </div></ChoiceRow>{share.window}</>
   );
 }

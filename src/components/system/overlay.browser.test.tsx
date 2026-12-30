@@ -200,7 +200,7 @@ for(const width of [390,900])for(const dark of [false,true])for(const wide of [f
 }
 
 let toastFixture: Awaited<ReturnType<typeof browserFixture>>;
-beforeAll(async()=>{toastFixture=await browserFixture(`import{createRoot}from'react-dom/client';import{toast}from'sonner';import{Toaster}from'@/components/ui/sonner';import{Dialog,DialogContent,DialogTitle}from'@/components/system/dialog';import{Sheet,SheetContent,SheetTitle}from'@/components/system/sheet';import{Button}from'@/components/system/button';
+beforeAll(async()=>{toastFixture=await browserFixture(`import{createRoot}from'react-dom/client';import{toast}from'sonner';import{Toaster}from'@/components/system/toast';import{Dialog,DialogContent,DialogTitle}from'@/components/system/dialog';import{Sheet,SheetContent,SheetTitle}from'@/components/system/sheet';import{Button}from'@/components/system/button';
  const sheet=new URLSearchParams(location.search).has('sheet');const [Root,Frame,Title]=sheet?[Sheet,SheetContent,SheetTitle]:[Dialog,DialogContent,DialogTitle];window.undone=0;
  createRoot(document.getElementById('root')).render(<><Root defaultOpen><Frame aria-describedby={undefined}><Title>Edit</Title><Button onClick={()=>toast('Removed',{duration:60000,action:{label:'Undo',onClick:()=>{window.undone++}}})}>Remove</Button></Frame></Root><Toaster position="bottom-left"/></>);`,[],{css:true})},120_000);
 afterAll(async()=>{await toastFixture?.close()});

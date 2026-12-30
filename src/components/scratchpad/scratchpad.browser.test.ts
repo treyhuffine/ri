@@ -53,7 +53,7 @@ beforeAll(async () => {
           window.moves=[];
           window.writes=[];
           let record={body:'Call the printer\\n\\nReview the launch checklist\\n\\n## This week\\n\\n- [ ] Outline the release notes\\n- [ ] Choose the launch screenshots\\n- [ ] Try onboarding on my phone\\n\\n## Later\\n\\n- Collect feedback from the first users\\n- Review the calendar layout',updatedAt:'2026-11-11T09:00:00Z'};
-          export const useOptionalHomeContext=()=>({capabilities:{privatePlanning:true}});
+          export const useOptionalHomeContext=()=>({home:{id:'home-1',kind:'personal'},capabilities:{privatePlanning:true}});
           export const useHomeStorageScope=()=>null;
           export const useDeadlines=()=>({data:undefined});
           export const useDashboard=()=>({goHome(){},showPanelTab(){}});

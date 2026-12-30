@@ -66,7 +66,7 @@ beforeAll(async () => {
     import { createRoot } from 'react-dom/client';
     import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
     import { TipProvider } from '@/components/ui/tip';
-    import { Toaster } from '@/components/ui/sonner';
+    import { Toaster } from '@/components/system/toast';
     import { ConfirmProvider } from '@/components/system/confirm-dialog';
     import { WorkContext } from '@/contexts/work-context';
     import { useDashboard } from '@/contexts/dashboard-context';
