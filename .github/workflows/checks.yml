@@ -33,6 +33,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm ts
+        # Checking every type takes a little over 4 GB, and the build checks them once more.
         env:
           NODE_OPTIONS: --max-old-space-size=6144
       - run: pnpm lint

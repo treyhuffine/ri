@@ -1,228 +1,184 @@
-# First run: the main chat
+# First run: the setup card
 
-A new home has no setup wizard. It opens straight on the dashboard, and its main chat walks the
-person through setup as a conversation: the coordinator introduces itself and asks, one message at
-a time, only what this home doesn't have yet. Then it hands over to the starters.
+A new home has no setup wizard and no scripted conversation. It opens straight on the dashboard,
+and its main chat shows one card with everything there is to set up: what Ri needs is already
+filled in from the computer, what's optional is one click away, and **Start** works right away.
 
-Built 2026-10-01. Code: `src/components/chat/onboarding/` (the steps and their order in
-`onboarding-flow.ts`, the conversation in `main-chat-onboarding.tsx`, one file per step that needs
-more than a field), the shared identity editor in `src/components/coordinator/`, and the harness
-picker in `src/components/onboarding/`.
+Built 2026-12-29, replacing the question-by-question conversation of 2026-10-01. Code:
+`src/components/chat/onboarding/` (the card in `setup-card.tsx`, one file per line, what happens
+after Start in `setup-done.tsx`, what's going on in `setup-store.ts`), the shared identity editor
+in `src/components/coordinator/`, and the choice of AI tool in `src/components/onboarding/`.
 
-## What a home actually needs
+## Why a card
 
-Only a harness that answers: a coding CLI (Codex, Claude Code, Cursor, OpenCode or Antigravity), installed,
-signed in, and responding to a real request. Everything else has a default or can wait:
+The conversation asked up to nine things one at a time, each after a typing beat, with no sign of
+how many were left. It felt slow, and most of its questions had an answer on the computer already.
+A card shows the whole of it at once, so a person sees that there's little to do and can do any of
+it in any order. Nothing waits for anything else, and nothing is asked that can be looked up.
 
-- The model and effort: the harness's defaults, said in one line with a way to change them (below).
-- The agent skill: installed without a question as the conversation opens, before the harness step, into every
-  harness's skill folder (docs/skills.md), as the wizard does. Settings tells the person it's on and takes it off in
-  one click, at the end of Ri in other agents.
-- Areas, imports, apps, a first agent: useful, asked in the conversation, all skippable.
+It stays in the chat because the chat is what they'll use. The card is the main chat's empty state,
+the message box is under it, and once Start is pressed the same chat asks for the first task.
 
-So the harness is the only step that can't be skipped, and usually the person never sees it.
+## The lines
 
-## The conversation
-
-Each step shows only when it applies to this home (`stepApplies`).
-
-| Step | Shown when | It asks | What the answer writes |
+| Line | Filled in with | Opens to | Saves |
 |---|---|---|---|
-| Name and look | Always | "What should I go by?" Name, a look (emoji, a picture, art made in the app, a color), ideas to start from. For a new home, a note about `ri connect` for people who meant to connect another computer. | `coordinatorName`, `coordinatorEmoji`, `coordinatorColor`, `coordinatorImage` |
-| Harness | A home that was never set up, and the background check couldn't set one up | "I need a way to think." The harness picker (sign-in check, billing choice for API keys, a real test request, model) | The active harness and its default model, user state's default tuple |
-| You | Always | "What should I call you?" | `user_state.name` |
-| Import | History from Claude Code, Codex or OpenCode in a folder still on disk (shown while the search runs, and finished silently if it finds nothing) | "I found 1,604 chats across 685 projects. Want to bring in the ones you're working on now?" The eight most recent projects, the latest three worked in within two weeks already ticked. Bringing them in starts the import in the background and moves straight on | Agents (one per project) and their chats |
-| What you're working on | There's history to draft from and no description yet | A one or two sentence draft written from the recent projects and their chat titles, to confirm ("That's right"), fix or skip. Never a blank box: with no history it isn't asked | `user_state.description` |
-| Areas | No areas yet | "Want me to keep things in areas?" Suggestions from what you said and the projects you brought in, Work and Personal, or your own | Areas |
-| Apps | Always | Popular apps in a row and a search over all of them. Notes that it checks before sending anything or doing anything that can't be undone (the default Ask first policy) | Connections, through Settings |
-| A first agent | No agents yet, and no import bringing some in | The New agent dialog, or Later | A workspace |
-| Done | Always | "You're all set", then the starters (the first task first, with no tasks yet), then Use Ri on your phone without a paired phone | `coordinatorIntroducedAt`, and `onboardedAt` for a new home |
+| Runs on | The AI tool that's signed in on a plan and answered a real request | The same editor as Settings' Default model. With nothing ready: which plan they have, then that tool's own setup | The home's default tool, model and effort |
+| Projects | Every active project on this computer, from the chats Claude Code, Codex and OpenCode kept | The list, with the rest of the folders | On Start: one agent per project, with all its chats |
+| You | Their first name, from git or the computer's account | It's a field | `user_state.name` |
+| Phone | Whether one is paired | The code to scan, after an address for this computer if it has none. Once it's in, the home screen | The address, and a device once the phone signs in |
+| Voice | Whether there's a model | English or 25 languages | The model, downloaded in the background |
+| Apps | What's connected | Popular apps and a search over all of them | Connections, through Settings |
+| Personalize | Ri's name and face | The shared identity editor | `coordinatorName` and the look |
 
-Each answer shows as the user's reply bubble, and the next message picks up whichever answer came
-last (`acknowledge`), since which steps came before depends on the home. A short typing beat
-separates steps (skipped under reduced motion). "Skip setup" ends it at any point once a harness is
-set up. Before that, nothing would work, so it isn't offered.
+The last four sit under "Optional, now or any time". There are seven and there shouldn't be more: a
+new thing to set up goes in Settings, and earns a line here only by replacing one.
 
-## Running ahead of the steps
+Only **Runs on** is needed. One line opens at a time. Every line is a setting, saved as it's chosen,
+so there's nothing to submit. Areas, what you're working on and a first agent aren't asked any more:
+Ri learns them from use, and projects bring their agents.
 
-Three things start in the background so the steps that need them rarely wait:
+### Runs on
 
-- **The harness check** (`use-harness-check.ts`), from the first message, for a home that was never
-  set up: every harness's sign-in at once (fast), then one real request to the one it can set up
-  without asking (`autoHarness`: Codex on a subscription, then Claude Code on a subscription or
-  Bedrock, in registry order). An unknown status or a local credential file cannot prove a subscription.
-  The picker waits for API billing consent before testing a key, including a key that overrides
-  a Claude subscription. The server checks again before execution. The final authentication
-  result must still qualify before setup can finish automatically. Cursor,
-  OpenCode and Antigravity need a model picked, so those go to the person. The picker also suggests
-  the first installed harness in enabled registry order. Existing homes skip this setup and keep
-  their saved choices. When the check passes, the step saves the setup and
-  finishes without a question (an empty reply, so the step itself isn't shown). If the empty main
-  chat was made on anything else, it's started over on this one.
-- **The model line** (`onboarding-default-model.tsx`). Wherever the harness was settled, after the
-  naming when the check did it, after the person's answer when they picked, one quiet line says
-  what's now the default: "Found Claude Code. Default set to Opus, medium effort." Change opens the
-  model menus' list (every harness with its sign-in state, so one that isn't signed in can't be
-  picked) and the effort ladder for the picked model, inline: the same editor as Settings' "Default
-  model" (`DefaultSelectionEditor`). Save makes it the default through `setDefaultSelection`
-  and starts the empty main chat over on it. It's
-  never a question: the conversation goes on past it either way, and it doesn't come back once the
-  chat is used (the model menus' "Make default" and Settings change it after).
-- **The search for history** (`useImportDiscovery`), from the first message, under the same cache key
-  as the import panel. It can take up to 90 seconds.
-- **The import itself** (`import-runner.ts`), once projects are picked: module-level, so the
-  conversation, and even leaving the chat, never waits on it. A progress line sits under the newest
-  message and a toast says when it's done.
-- **The "working on" draft** (`POST /api/onboarding/about-suggestion`,
-  `src/lib/onboarding/about-suggestion.ts`), once the history is known and a harness is set up: one
-  fast call over the recent project names and chat titles. A failed call leaves a plain field.
-- **Area suggestions** (`POST /api/onboarding/area-suggestions`, `src/lib/onboarding/area-suggestions.ts`),
-  once what you're working on is settled: one fast, tool-less call
-  through the harness, two to four areas in your own words. The step shows Work and Personal at once
-  and adds the suggestions when they land. A failed call answers with no suggestions.
+`use-harness-check.ts` starts as the card opens: every tool's sign-in at once, then one short real
+request to each tool Ri can set up without asking, in order, until one answers (`autoHarness`: Codex
+on a subscription, then Claude Code on a subscription or Bedrock). One that's signed in but doesn't
+answer never holds up the next. An unknown status or a local credential file can't prove a
+subscription. The server checks again before it runs the request, and the last report has to qualify
+too. The result is cached for the page's life. A home that already has a default keeps it.
 
-## Decisions
+When none is ready the line opens by itself, Start is off and **Look around first** puts the card
+away for this visit. `harness-sign-in.tsx` then shows only the step the tool is at: install it, sign
+in, agree to pay per use when an API key is the only way in, and the test request. It looks again
+every few seconds, so an install or a sign-in done in a terminal is noticed, and a tool with a
+default model is used the moment it answers. Cursor, OpenCode and Antigravity need a model picked
+first. Setup asks about money in one case, and once: when a key would pay where someone expects their plan
+to (`setup-auth.ts`). Someone who connected providers in OpenCode, or pointed Claude Code at Bedrock,
+already chose how it's billed.
 
-- **Confirm, don't compose.** "What are you working on?" as a blank box was the step people stalled
-  on. The history usually already says it, so the step offers a draft to accept or fix, and isn't
-  asked at all when there's nothing to draft from (the coordinator learns from use, and Settings,
-  Profile keeps the field).
-- **Recent projects, not everything.** A machine can hold hundreds of project folders (every
-  worktree is one). The step offers the eight most recent and ticks the ones in use, and Settings,
-  Imports has the rest.
+A chat's tool, model and effort are fixed when it's made, and a new home's first chat is made before
+any tool is known. So saving the tool starts the empty chat over on it (`useApplyHarness`). The card is
+redrawn from nothing in the new chat, which is why its state lives in `setup-store.ts` and not in the
+components. What was typed in the message box goes along, and so does the cursor in the name field.
 
-- **No wizard.** The old `/welcome` asked five screens of things, only one of which a home needs
-  before it works. The route now redirects home, so old links and sign-in returns still land.
-- **Scripted, not stored.** The messages are drawn with the transcript's own components but aren't
-  chat events. The harness conversation starts clean (events the model never saw would leave Ri's
-  record and the harness's out of step), and every answer lands in settings the coordinator already
-  reads. Sending a message replaces the conversation with the real transcript, as it does the usual
-  intro.
-- **Connecting reuses Settings.** Every way of connecting already lives on a provider's page in
-  Settings, Plugins. An app tile opens that page directly (`anchor: 'integrations:<id>'`), and closing
-  Settings or returning from a sign-in page refreshes what the step shows.
-- **Art is made in the app.** "Make art" draws soft color fields from a seed
-  (`src/lib/coordinator/art.ts`), instantly and for free, uploaded as SVG only if kept.
-- **One editor everywhere.** The name and look step, Settings, Profile ("Your assistant") and the
-  dialog behind the pencil on the rail's home row are the same `IdentityEditor`.
-- **An empty chat isn't use.** `describeHomeUse` (what lets `ri connect` set a fresh home aside)
-  counts only chats with something said in them, since a new home makes its main chat on first load.
+Two faults in the test request kept a working Codex out, both fixed with the card: `codex exec` refuses
+a folder that isn't a git repository (`ONE_SHOT_ARGS` in `src/lib/harness/one-shot-args.ts`), and agentex
+took a sign-in line logged by one of the person's MCP servers for Codex's own (fixed in 0.0.65).
 
-## After setup
+### Projects
 
-What a person came for is their own work, so that's where first run ends. The starters depend on
-one thing, whether this Ri has a task yet (`useAppMainChatIntro` in
-`src/components/chat/main-chat-intro.tsx`):
+`setupProjects` (`project-selection.ts`) ticks a folder used in the last 30 days with 3 or more chats.
+There's no limit on how many, since a cap would be a guess about which of someone's projects matter.
+Git isn't needed. The rest are in the list, unticked, with Select all, Select none and Add a folder.
 
-- **No tasks yet:** the first chat ends on something real. The closing line asks "What's one thing
-  you need to get done?", and Capture your first task is the primary starter: it puts "Add my first
-  task: " in the composer for the person to finish (`FIRST_TASK_PROMPT`,
-  `src/lib/coordinator/first-task.ts`). The coordinator's brief names that prompt, so the reply is
-  one task made with `create_task` from their words and its `[[task:UUID]]` chip, which opens it.
-  Plan my day with me and What can you do for me? stay beside it as secondary starters.
+Two things keep the list to real projects (`src/lib/import/project-folder.ts`):
+
+- **A worktree counts as its repository.** Its chats go to the repository's agent, and each chat stays in
+  the folder it ran in. On a computer where agents work in worktrees this is the difference between
+  12 agents and 86. A worktree that already has an agent keeps it. That includes worktrees another Ri made of a
+  repository here: they're work on that repository, wherever they're kept. Archiving a chat never removes a worktree
+  it was brought in from (`removesWorktreeOnArchive` in `src/lib/sessions/dispatch.ts`).
+- **Folders that aren't projects are never offered:** the home folder and what's above it, Downloads,
+  temporary folders, and any Ri home with everything in it. Settings, Imports still lists them.
+
+Start hands the ticked folders to `import-runner.ts` and moves on. The newest chat of each project comes
+in first, so every agent is there within seconds with its latest work. The home counts
+(`src/lib/import/progress.ts`, `imports.progress`), so a page that's reloaded picks the count up again. One
+reloaded while the projects are still being looked for looks again (`useResumeImport`). An import that failed says so
+with **Try again**, which skips what's already in. A few chats that couldn't be read are only worth a toast.
+
+Start is what brings the ticked ones in, so once it's pressed the line has no list to tick. It says what came in, and
+**Add more** opens Settings, Imports.
+
+### Phone
+
+With an https address the code comes up at once. Without one, one button signs this computer in to Beamd,
+opens an address and keeps it on, and the code follows by itself. **Only on this Wi-Fi** pairs over the
+local address, and says that the microphone and notifications won't work there. **Use my own address** opens
+the address in Settings, Devices.
+
+The code is a pairing link (docs/homes-build.md, "Pairing links work once"). It works once, for 30 minutes, and the
+phone is a device here only after it signs in, so a code nobody opened leaves nothing to clean up. It's kept while
+the page is open, so closing the line or pressing Start doesn't spoil one about to be scanned, and never stored.
+`usePairingLink` says what became of it, for this card and for Settings: used, and the code comes down for the home
+screen steps, or run out, and one click makes a new one. **Make another link** is for the app on an iPhone's home
+screen, which keeps its own sign-in. It adds a key to the phone that's already here.
+
+On a phone the line is about the home screen instead.
+
+### Voice
+
+The same models and rules as the card behind the microphone (`voice-models.ts`, docs/voice.md). Looking
+costs nothing. A download starts only when they click it, and carries on after Start.
+
+## After Start
+
+Start saves the name, starts the import and records that the home is set up. If it's
+pressed while the AI tool is still being checked, it waits for that and goes on by itself.
+
+The card folds to one line that says what's still going on ("12 projects, 140 of 397 chats in, voice ready"),
+with **Change** to open it again and **Try again** when the import failed. Under it is one question, "What's
+one thing you need to get done?", and the starters. What a person came for is their own work, so that's where first run ends. The starters depend on
+one thing, whether this Ri has a task yet (`useAppMainChatIntro` in `src/components/chat/main-chat-intro.tsx`):
+
+- **No tasks yet:** Capture your first task is the primary starter. It puts "Add my first task: " in the
+  message box for the person to finish (`FIRST_TASK_PROMPT`, `src/lib/coordinator/first-task.ts`). The
+  coordinator's brief names that prompt, so the reply is one task made with `create_task` from their words
+  and its `[[task:UUID]]` chip, which opens it.
 - **Otherwise:** the usual starters, which read the plate, the agents and the stream.
 
-Under the starters at the end of the conversation, a home with no paired phone (one whose key has
-signed in, `hasPairedPhone` in `src/lib/devices/phone.ts`) gets one quiet line, Use Ri on your
-phone (`PhoneOffer`, `onboarding-phone.tsx`). It isn't a step and is never asked. Opened, with an
-https remote address it shows Settings' own pairing form (`PairDeviceForm`, fixed to a phone) and
-pairing panel with the QR code, then watches the devices until the phone signs in. Without one it
-explains Set up phone access (the microphone needs https, and the remote address works away from
-home) and opens Settings, Devices on the remote address (`PHONE_SETUP_ANCHOR`), where a callout
-offers Back to pairing. The address saved there lands in the shared base-URL cache, so the line
-in the chat turns into the pairing form by itself.
-
-Settings has its Get started checklist again (removed 2026-11-18, back 2026-12-07). While
-anything is left, a generic open lands on it: tell your assistant about you, pick a default model,
-set a remote URL, turn on notifications, connect an app, set up the agent browser, and choose where
-backups go (`use-setup-checklist.ts`). It was removed after a tester without the background spent
-his first evening trusting certificates to connect an agent Ri already ran on. Trey's reading on
-2026-12-07: the checklist was fine, and the problem was Ri in other agents (MCP), which read as how
-you add agents to Ri. So that one stays out of Get started. The main chat also offers each extra
-once, when what the person says calls for it (`EXTRAS_SECTION` in
-`src/lib/coordinator/harness-surface.ts`). The heartbeat is one of them: while it's off, the main
-chat offers it when the person connects an account worth watching or mentions missing things there
-(docs/heartbeat-spec.md §17).
+The Deck beside the chat says "Your day goes here" until there's a task, and the first few tasks start today's
+deck without a model planning it (`src/lib/deck/first-deck.ts`).
 
 ## When it shows
 
-Every empty main chat asks `MainChatOnboarding` what to show, once, from fresh user state (a message
-sent elsewhere may have skipped a step since it was cached):
+`MainChatOnboarding` is every empty main chat's empty state. It shows, from fresh user state (another window may
+have finished setup since it was cached):
 
-- **The conversation**, for a home whose `coordinator_introduced_at` is null and that has a step
-  left to ask. A home that has answered nothing opens with the welcome. One that has answered some
-  of it, in an earlier chat or before steps were recorded, opens with "A few things are left from
-  setting up" and only the steps still open. Steps finished in an earlier chat aren't replayed.
-- **The usual intro with one quiet line**, for a home that finished and has no record of a step:
-  one added after it finished. "New · Connect the apps you use · Set up · Not now", under the
-  starters. Set up opens that step's card in place. Not now lets it go for good. It never brings
-  back the welcome or the conversation.
-- **The usual intro**, otherwise. A home that never finished but has nothing left to ask is
-  recorded as finished.
+- **The card**, for a home with neither `coordinator_introduced_at` nor `onboarded_at`.
+- **The folded line and the question**, in the chat Start was pressed in, until that chat is used.
+- **The usual intro**, in every other empty chat.
 
-Reaching the end, or "Skip setup", fills in every step not yet finished and records
-`coordinator_introduced_at` (and `onboarded_at` for a new home). The conversation that just
-finished stays up, starters and all, until the chat is used.
+Writing in the chat instead of pressing Start is fine. It leaves setup open, and the next empty main chat offers the
+card again with everything already chosen still filled in.
 
-Writing in the chat instead of answering means "not now" for the question on screen. The client
-tells the home which question is on screen and in which chat (`onboardingProgress.show`), and when
-a person's message reaches that chat, the server marks that step skipped
-(`skipOnboardingStepOnScreen` in the send path, so a message from any device counts). The rest
-come back on the next new chat. Each pass moves forward, so setup always ends, and no question
-comes back after being passed over. Only a human message counts, never one another chat sent. The
-harness step is never skipped this way, since a new home can't do without it.
+Ri's skills go into every tool's skill folder as a new home opens, before one is picked (docs/skills.md).
 
-## Progress
+## What's kept, and where
 
-Kept on the home, step by step, in `user_state.onboarding` (`src/lib/onboarding/progress.ts`), so
-the desktop app, a browser and a phone all pick up at the same place, a reload or an
-integration's sign-in redirect included. It belongs to the person and the home, not the machine,
-so it isn't in the config folder (which is machine-local and never synced).
+- **On the home:** only that it's set up. `onboarding.finish` fills in `coordinator_introduced_at` and
+  `onboarded_at` if they're empty. Every choice is the setting it is. `onboarded_at` is what `describeHomeUse`
+  reads, so `ri connect` can still set aside a home someone started by mistake.
+- **For the visit:** which line is open, the ticked folders, a name being typed and the chat Start was pressed in,
+  in session storage, so coming back from a sign-in page or a reload changes nothing. So is that an import was asked
+  for, until it's over.
+- **Nowhere:** the phone's code.
 
-```ts
-interface OnboardingRecord {
-  current?: { step: OnboardingStepName; chatId: string };      // the question on screen
-  steps: Partial<Record<OnboardingStepName, {
-    status: 'answered' | 'skipped' | 'not_asked';
-    reply?: string;   // what they said, replayed in that chat
-    chatId?: string;  // the chat it was finished in
-    at: string;
-  }>>;
-}
-```
+`user_state.onboarding` held the old conversation's steps. Nothing reads or writes it. The column stays: it costs
+nothing, and dropping it would only take away something an older version still reads.
 
-- **Keyed by name, never position.** The order lives in `STEP_ORDER`, so steps can be reordered
-  freely. A step's name is what it asks: reword a question and it keeps its name, change what it
-  asks and give it a new name, so old answers don't count for it. Reads drop names this version
-  doesn't know, so removing a step needs nothing else.
-- **Adding a step** reaches homes still going through setup as part of the conversation, and homes
-  that finished as the one quiet line above. Finishing records every step, so a step with no
-  record is new to that home.
-- **Homes that finished before steps were recorded** have no record. They count as having been
-  through every step there was then (`STEPS_BEFORE_RECORDS`, never to be added to), and the first
-  write seeds those, so only later steps are new to them.
-- **Answers already on file count**: a name for the assistant or for the person finishes those
-  steps (`stepsOnFile`). Description, areas and agents already keep their steps from applying.
-- **Written one change at a time** through `onboardingProgress.show | record | finish | moveChat`
-  (tRPC), each a single read-and-write transaction on the server (`changeOnboarding` in
-  `queries.ts`), so two windows can't overwrite each other's answers. The client shows each
-  change at once and settles with what the server stored, taking only the onboarding fields.
-- **The harness step can replace the empty chat** (a chat's harness, model and effort are fixed
-  when it's made). The conversation moves to the new chat (`moveChat`) before that chat is shown,
-  so its answers are still there, after a reload too.
+## Decisions
 
-## Storage
+- **Filled in beats asked.** Each line starts from what the computer knows and can be changed. Asking comes last.
+- **Every active project, not a few.** The conversation ticked the latest three of eight. Any number would have been
+  a guess, so the rule is what "working on" means and the list shows all of it.
+- **Optional things are visible, not deferred.** Phone and voice are why some people stay, and one came last while
+  the other was only in Settings. They're one click here, and none of them holds up Start.
+- **Not stored as messages.** The card is drawn, not saved as chat events, so the harness's conversation starts clean.
+- **One editor everywhere.** The identity editor, the model editor, the voice models and the pairing calls are the ones
+  Settings uses.
 
-`user_state` gained `coordinator_emoji`, `coordinator_image` (an attachment, snake_case on disk
-and hydrated by `getUserState` / `updateUserState`), `coordinator_color` and
-`coordinator_introduced_at`, with `coordinator_name`, in migration 0004. `onboarding` (the
-progress above) came in 0008. All nullable, no schema defaults: null progress means a home that
-never started, or one that finished before steps were recorded.
-`PATCH /api/user-state` checks them through `parseCoordinatorLook`. `onboarded_at` now means the
-first run finished in a home that was new, and is still what `describeHomeUse` reads.
+Settings has a Get started checklist for what's left after this: `use-setup-checklist.ts`. It was removed on
+2026-11-18, after a tester without the background spent a first evening trusting certificates to connect an agent Ri
+already ran on, and came back on 2026-12-07 without that item. The main chat also offers each extra once, when what
+the person says calls for it (`EXTRAS_SECTION` in `src/lib/coordinator/harness-surface.ts`), the heartbeat among
+them (docs/heartbeat-spec.md §17).
 
-## Not built
+## Tests
 
-- Art made by a model. The local generator covers "make me something" without a wait or usage.
-- Workday hours and time zone. The deck asks where they matter, and the time zone is read from the
-  browser.
+- `setup-card.browser.test.ts` runs the whole card in a real browser at 320, 390 and 1000 px against a made-up home.
+- `harness-sign-in.browser.test.ts` covers getting a tool ready, and that nothing billed is sent before consent
+  (`setup-auth.test.ts` has the rule).
+- `project-selection`, `import-runner`, `setup-store` and `setup-done` have unit tests, as do
+  `src/lib/import/project-folder` and `progress`. `external-agents.worktrees.test.ts` imports from real worktrees.
+- `src/lib/harness/codex-signed-in.test.ts` guards the Codex fix.

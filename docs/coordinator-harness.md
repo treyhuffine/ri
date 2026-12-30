@@ -85,7 +85,7 @@ The `ri agent` CLI itself stays: executions, scripts and you still use it.
 
 ## The coordinator's name
 
-The user names the app's main chat (its first-run conversation,
+The user names the app's main chat (the first-run setup card,
 `docs/main-chat-onboarding.md`, then Settings → Profile, "Your assistant", or
 the pencil on the rail's home row, all one editor that also sets its look:
 an emoji on a color, a picture, or art made in the app). It's stored on

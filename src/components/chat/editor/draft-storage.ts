@@ -9,7 +9,6 @@ import { homeDocumentKey } from '@/lib/home/document-scope';
 import type { DocumentBinding } from '@/lib/home/document-binding';
 
 export const DRAFT_STORAGE_PREFIX = 'ri:chat-draft:';
-export const DRAFT_SAVE_DEBOUNCE_MS = 300;
 
 export type DraftStorageAction = 'save' | 'remove' | 'skip';
 
@@ -49,9 +48,23 @@ export function hasDraft(draftKey: string, scope: DocumentBinding | null): boole
   catch { return false; }
 }
 
+/** Whether a change to what the browser stores (`StorageEvent.key`) was to this draft. */
+export function isDraftOf(storageKey: string | null, draftKey: string, scope: DocumentBinding | null): boolean {
+  return storageKey === DRAFT_STORAGE_PREFIX + scopedDraftKey(draftKey, scope);
+}
+
 export function removeDraft(draftKey: string, scope: DocumentBinding | null): void {
   try { window.localStorage.removeItem(DRAFT_STORAGE_PREFIX + scopedDraftKey(draftKey, scope)); }
   catch { /* Nothing was kept there. */ }
+}
+
+/** Put what's in one chat's box in another's, for a chat that takes over from an empty one. */
+export function copyChatDraft(fromChatId: string, toChatId: string, scope: DocumentBinding | null, personal: boolean): void {
+  if (!hasDraft(`exec:${fromChatId}`, scope)) return;
+  try {
+    const doc = restoreChatDraft(window.localStorage, scopedDraftKey(`exec:${fromChatId}`, scope), scope, personal);
+    if (doc) saveChatDraft(toChatId, doc, scope);
+  } catch { /* Best effort, like every draft save. */ }
 }
 
 type DraftNode = { type?: string; text?: string; content?: DraftNode[] };
@@ -119,23 +132,28 @@ export function restoreChatDraft(storage: Pick<Storage, 'getItem' | 'setItem' | 
  * The bug this guards against: on mount a freshly-created (empty) editor
  * fires a transient `onUpdate` *before* the restore effect has loaded the
  * draft. Acting on that update would `removeItem` the very draft we're
- * about to read back, so a page reload silently lost the draft. The
- * `hydrated` flag means "this editor has already loaded (or confirmed the
- * absence of) the stored draft for this key" — only then is an empty
- * editor a real signal that the user cleared their draft.
+ * about to read back, so a page reload silently lost the draft. A
+ * draft is only `kept` once this editor has loaded it (or confirmed there
+ * is none, `null`), so only then is an empty editor a real signal that the
+ * user cleared their draft.
  *
- * - not hydrated         → 'skip'   (don't touch storage while populating)
- * - hydrated + empty      → 'remove' (user cleared it / message was sent)
- * - otherwise             → 'save'
+ * - not loaded, or nothing changed here → 'skip'
+ * - changed + empty                     → 'remove' (user cleared it / message was sent)
+ * - otherwise                           → 'save'
  *
  * What's saved leaves out files still on their way up (`draftDoc`): a
  * restored spinner would be stuck, and the words around it still matter.
+ *
+ * The same chat can be open in another window, or twice in this one, and
+ * they all keep its one draft. So an editor only writes what changed in it:
+ * `kept` is the draft as it last read or wrote it, and one that still holds
+ * that has nothing to add. An empty box used to clear what another window
+ * had typed.
  */
 export function draftStorageAction(state: {
-  isEmpty: boolean;
-  hydrated: boolean;
+  draft: string | null;
+  kept: string | null | undefined;
 }): DraftStorageAction {
-  if (!state.hydrated) return 'skip';
-  if (state.isEmpty) return 'remove';
-  return 'save';
+  if (state.kept === undefined || state.draft === state.kept) return 'skip';
+  return state.draft === null ? 'remove' : 'save';
 }

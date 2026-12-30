@@ -30,6 +30,8 @@ import { cn } from '@/lib/utils';
 import { BACKGROUND_DOT, BACKGROUND_LABEL, UNREAD_WHILE_WORKING_DOT, UNREAD_WITH_BACKGROUND_DOT } from '@/components/workspaces/activity-style';
 import { rollUpChat } from '@/lib/sessions/chat-rollup';
 import { Tip } from '@/components/ui/tip';
+import { executionView } from '@/lib/client/active-view';
+import { opensInWindow } from '@/lib/client/open-window';
 
 type RowState = 'approve' | 'unread' | 'working' | 'idle';
 
@@ -249,6 +251,7 @@ function ExecutionRow({ session, inactive = false }: { session: RailSession; ina
     <div
       role="button"
       tabIndex={0}
+      {...opensInWindow(executionView(openTabId))}
       onClick={() => openExecution(openTabId)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {

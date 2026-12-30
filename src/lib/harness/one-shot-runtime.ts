@@ -7,6 +7,7 @@ import { getProvider } from '@agentex/agent';
 import { getAppRoot } from '@/lib/config/paths';
 import { backgroundHarnessUnavailableReason } from '@/lib/executor/harness';
 import { harnessDefinition, type HarnessId } from './registry';
+import { ONE_SHOT_ARGS } from './one-shot-args';
 import { runtimeContextForHarness } from './runtime';
 import { harnessHasUltracode } from './ultracode';
 import type { HarnessOneShotOpts, HarnessOneShotResult } from './one-shot';
@@ -24,6 +25,7 @@ export async function executeHarnessTextOnDevice(
   const runtime = await runtimeContextForHarness(opts.harness, { cwd });
   const hasMcp = (opts.mcpServers?.length ?? 0) > 0;
   const skipPermissions = opts.skipPermissions ?? !hasMcp;
+  const extraArgs = [...ONE_SHOT_ARGS[opts.harness], ...(opts.extraArgs ?? [])];
   const result = await getProvider(providerType).execute({
     ...(opts.signal ? { signal: opts.signal } : {}),
     prompt: opts.system ? `${opts.system}\n\n---\n\n${opts.prompt}` : opts.prompt,
@@ -38,7 +40,7 @@ export async function executeHarnessTextOnDevice(
       // Background work never spawns workflows of subagents, even when the
       // person's own Claude settings turn Ultracode on for their chats.
       ...(harnessHasUltracode(opts.harness) ? { ultracode: false } : {}),
-      ...(opts.extraArgs ? { extraArgs: opts.extraArgs } : {}),
+      ...(extraArgs.length ? { extraArgs } : {}),
       ...(opts.planMode !== undefined ? { planMode: opts.planMode } : {}),
       ...(hasMcp ? { mcpServers: opts.mcpServers } : {}),
       ...(opts.allowedTools?.length ? { allowedTools: opts.allowedTools } : {}),

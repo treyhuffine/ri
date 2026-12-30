@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { readWindowChoice, writeWindowChoice } from '@/lib/client/window-state';
 
 /**
  * Drag-to-resize for floating panels (slideouts, drawers, sidebars).
@@ -14,8 +15,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  *   - Clamps against [min, max] AND the current viewport, so a slideout sized on
  *     a wide monitor doesn't overflow when the window is resized smaller or moved
  *     to a smaller screen.
- *   - Optional localStorage persistence, debounced so a single drag doesn't write
- *     hundreds of times.
+ *   - Optionally remembered, for this window (window-state.ts), debounced so a
+ *     single drag doesn't write hundreds of times.
  */
 
 type Edge = 'left' | 'right' | 'top' | 'bottom';
@@ -26,7 +27,7 @@ interface UseDragResizeOptions {
   min: number;
   max: number;
   defaultSize: number;
-  /** localStorage key. Omit to disable persistence. */
+  /** What it's remembered under. Omit to forget it. */
   storageKey?: string;
 }
 
@@ -56,15 +57,8 @@ function clamp(value: number, min: number, max: number, edge: Edge): number {
 
 function readStored(key: string | undefined, fallback: number, edge: Edge, min: number, max: number): number {
   if (!key || typeof window === 'undefined') return clamp(fallback, min, max, edge);
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return clamp(fallback, min, max, edge);
-    const parsed = Number(raw);
-    if (!Number.isFinite(parsed) || parsed <= 0) return clamp(fallback, min, max, edge);
-    return clamp(parsed, min, max, edge);
-  } catch {
-    return clamp(fallback, min, max, edge);
-  }
+  const kept = Number(readWindowChoice(key));
+  return clamp(Number.isFinite(kept) && kept > 0 ? kept : fallback, min, max, edge);
 }
 
 export function useDragResize({
@@ -85,13 +79,7 @@ export function useDragResize({
     (next: number) => {
       if (!storageKey || typeof window === 'undefined') return;
       if (writeTimerRef.current) clearTimeout(writeTimerRef.current);
-      writeTimerRef.current = setTimeout(() => {
-        try {
-          window.localStorage.setItem(storageKey, String(next));
-        } catch {
-          /* quota or unavailable — drop the write */
-        }
-      }, WRITE_DEBOUNCE_MS);
+      writeTimerRef.current = setTimeout(() => writeWindowChoice(storageKey, String(next)), WRITE_DEBOUNCE_MS);
     },
     [storageKey],
   );

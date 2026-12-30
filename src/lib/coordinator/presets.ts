@@ -1,6 +1,6 @@
 /**
  * Names to start from, offered while the user names the coordinator (the
- * main chat's first run and the edit dialog). Picking one fills the name and
+ * setup card and the edit dialog). Picking one fills the name and
  * the look, and everything stays editable after. The first is the default,
  * drawn with the Ri mark. The rest mix plain titles, names that aren't a
  * person, and homages from fiction and computing.

@@ -1,3 +1,7 @@
+# agentex: whether an AI tool is signed in
+
+`@agentex__agent@0.0.65.patch` makes a sign-in check that couldn't find out say `unknown` instead of `disconnected`, so a slow or broken check never reads as a sign-out. It goes when Ri moves to an agentex version that has it.
+
 # macOS signing traversal
 
 `@electron__osx-sign@1.3.3.patch` applies existing signing ignore rules before

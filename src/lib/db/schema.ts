@@ -14,7 +14,6 @@ import type { SnakeizeKeys } from '@/lib/case/keys';
 import { TASK_STATUSES } from '@/lib/tasks/lifecycle';
 import { PERMISSION_MODES } from '@/lib/permissions/modes';
 import { KNOWN_HARNESS_IDS } from '@/lib/harness/registry';
-import type { OnboardingRecord } from '@/lib/onboarding/progress';
 import type { ChatTurnStatus } from '@/lib/sessions/turn-status';
 import type { ChatGoal } from '@/lib/goals/goal';
 import type { ForkedFrom } from '@/lib/forks/types';
@@ -184,13 +183,12 @@ export const userState = sqliteTable('user_state', {
   coordinatorEmoji: text(),
   coordinatorImage: text({ mode: 'json' }).$type<StoredAttachment>(),
   coordinatorColor: text(),
-  // When the main chat's first-run conversation (docs/main-chat-onboarding.md)
-  // was finished or skipped. Null → an empty main chat opens with it.
+  // When first-run setup (docs/main-chat-onboarding.md) was finished. Null →
+  // an empty main chat opens with it.
   coordinatorIntroducedAt: text(),
-  // Where this home is in that conversation, step by step, keyed by step name
-  // (src/lib/onboarding/progress.ts). On the home so every window agrees.
-  // Null → never started, or finished before steps were recorded.
-  onboarding: text({ mode: 'json' }).$type<OnboardingRecord>(),
+  // Unused. Setup was once a conversation that recorded each answer here.
+  // It's one card now, whose rows show the settings themselves.
+  onboarding: text({ mode: 'json' }).$type<Record<string, unknown>>(),
   // Which levels highlight Usage in the top bar (docs/subscription-usage.md).
   // NULL follows each level's product default. Preferences, never DB defaults.
   usageWarningAboveZero: integer({ mode: 'boolean' }),

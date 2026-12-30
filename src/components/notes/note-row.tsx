@@ -21,24 +21,9 @@ import { useRecordShare } from '@/components/entities/record-share';
 import { AreaSelect } from '@/components/shared/area-select';
 import { TaskPicker } from '@/components/shared/task-picker';
 
+import { noteLabel, stripMarkdown } from '@/lib/notes/label';
+import { opensInWindow } from '@/lib/client/open-window';
 import type { NoteListDTO } from '@/lib/api/dto/entity-list';
-
-/** Strip markdown syntax for plain-text previews */
-function stripMarkdown(text: string): string {
-  return text
-    .replace(/^#{1,6}\s+/gm, '')       // headings
-    .replace(/(\*\*|__)(.*?)\1/g, '$2') // bold
-    .replace(/(\*|_)(.*?)\1/g, '$2')    // italic
-    .replace(/~~(.*?)~~/g, '$1')        // strikethrough
-    .replace(/`{1,3}[^`]*`{1,3}/g, (m) => m.replace(/`/g, '')) // inline code
-    .replace(/^\s*[-*+]\s+/gm, '')      // unordered list markers
-    .replace(/^\s*\d+\.\s+/gm, '')      // ordered list markers
-    .replace(/^\s*>\s?/gm, '')          // blockquotes
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1') // links
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1') // images
-    .replace(/\n{2,}/g, ' ')            // collapse blank lines to space
-    .trim();
-}
 
 function formatRelativeDate(iso: string): string {
   const d = new Date(iso);
@@ -63,20 +48,15 @@ export function NoteRow({ note, onUpdate, onArchive, onOpen, privatePlanning = t
   const home = useOptionalHomeContext();
   const space = useSpace();
   const share = useRecordShare({ kind: 'note', id: note.id, title: note.title });
-  const displayTitle = note.title || stripMarkdown((note.bodyExcerpt ?? '').split('\n')[0]).slice(0, 80);
+  const displayTitle = noteLabel(note.title, note.bodyExcerpt);
   const rawPreview = note.title ? (note.bodyExcerpt ?? '') : (note.bodyExcerpt ?? '').split('\n').slice(1).join('\n');
   const bodyPreview = rawPreview ? stripMarkdown(rawPreview) : '';
 
   return (
     <><ChoiceRow asChild density="list" surface="plain"><div
       className="group flex items-start gap-1.5 cursor-pointer"
-      onClick={(e) => {
-        if (e.metaKey || e.ctrlKey) {
-          window.open(homeResourceHref('note', note.id, { kind: home?.home.kind ?? 'personal', spaceId: space?.id }), '_blank')
-        } else {
-          onOpen?.(note.id)
-        }
-      }}
+      {...opensInWindow(homeResourceHref('note', note.id, { kind: home?.home.kind ?? 'personal', spaceId: space?.id }))}
+      onClick={() => onOpen?.(note.id)}
     >
       {/* Icon */}
       <div className="mt-0.5 text-muted-foreground/50 flex-shrink-0">

@@ -1,71 +1,191 @@
 'use client';
 
-import { invalidateWorkspaceViews } from '@/lib/query/work-view-invalidation';
 import { DISCOVERY_KEY } from '@/components/settings/sections/imports-section';
 import { apiErrorText } from '@/lib/api/client';
+import { invalidateWorkspaceViews } from '@/lib/query/work-view-invalidation';
 import { trpcClient } from '@/lib/trpc/client';
 import { rpcOptions } from '@/lib/trpc/request-options';
-import type { QueryClient } from '@tanstack/react-query';
-import { useSyncExternalStore } from 'react';
+import { queryOptions, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useEffect, useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
-import { listJoin } from './onboarding-flow';
+import { chosenProjects, importOrder, nameSome, plural, setupProjects } from './project-selection';
+import { getSetup, setSetup, type ImportingProject } from './setup-store';
 
 /**
- * An import started from the first run, carried on in the background. Bringing
- * in a project's chats can take minutes, and the conversation shouldn't wait
- * on it: the step hands the work here and moves on. Module-level, outside any
- * component, so leaving the chat (or finishing the conversation) never drops
- * it. The conversation shows its progress, and a toast says when it's done.
+ * Bringing in the projects chosen in first-run setup, carried on in the
+ * background. It can take minutes, and nothing waits on it. The home does all
+ * of it in one request and keeps count (`src/lib/import/progress.ts`), so it
+ * finishes whatever happens to this page, and one that was reloaded or lost
+ * its connection halfway picks up what's going on. Module-level, outside any
+ * component, so leaving the chat never drops it.
  */
 export interface ImportRun {
-  status: 'running' | 'done' | 'failed';
-  projects: string[];
-  /** Chats asked for. */
-  chats: number;
-  /** Chats brought in, once done. */
-  imported?: number;
+  /** `looking`: Start was pressed before the search for projects was over. */
+  status: 'looking' | 'running' | 'done' | 'failed';
+  projects: ImportingProject[];
+  /** How many chats have been through so far, while it runs. */
+  progress?: { done: number; total: number };
   error?: string;
 }
 
+/** How often to ask how it's going. */
+const PROGRESS_MS = 3_000;
+
 let run: ImportRun | null = null;
 const listeners = new Set<() => void>();
-const emit = () => listeners.forEach((l) => l());
 
-function set(next: ImportRun) {
+function set(next: ImportRun | null) {
   run = next;
-  emit();
+  for (const listener of listeners) listener();
 }
 
-const plural = (n: number, one: string) => `${n.toLocaleString()} ${n === 1 ? one : `${one}s`}`;
+const isBusy = () => run?.status === 'looking' || run?.status === 'running';
 
-export function startImport(qc: QueryClient, input: { sessionKeys: string[]; projects: string[] }): void {
-  if (run?.status === 'running' || input.sessionKeys.length === 0) return;
-  set({ status: 'running', projects: input.projects, chats: input.sessionKeys.length });
-  trpcClient.imports.agentsPost.mutate({body: { sessionKeys: input.sessionKeys }}, rpcOptions({ timeoutMs: 30 * 60_000 }))
-    .then(async (result) => {
-      const imported = result.importedSessions + result.syncedSessions;
-      set({ status: 'done', projects: input.projects, chats: input.sessionKeys.length, imported });
-      toast.success(`Brought in ${plural(imported, 'chat')}`, { description: `From ${listJoin(input.projects)}` });
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: DISCOVERY_KEY }),
-        invalidateWorkspaceViews(qc),
-        qc.invalidateQueries({ queryKey: ['sessions', 'rail'] }),
-      ]);
-    })
-    .catch((err) => {
-      const error = apiErrorText(err);
-      set({ status: 'failed', projects: input.projects, chats: input.sessionKeys.length, error });
-      toast.error('Couldn’t bring those chats in', { description: error });
-    });
+/**
+ * This computer's projects from other AI tools, looked for as soon as the
+ * card opens (it can take a while), under the same cache key as Settings,
+ * Imports so either shows what the other found.
+ */
+export function importDiscoveryQuery() {
+  return queryOptions({
+    queryKey: [...DISCOVERY_KEY, 'here'],
+    // A long history on a busy computer takes a while, and nothing waits on it.
+    queryFn: () => trpcClient.imports.agentsGet.query({}, rpcOptions({ timeoutMs: 5 * 60_000 })),
+    staleTime: 30_000,
+    retry: false,
+  });
 }
+
+/** Bring in the ticked folders (`picked`, null for the active ones), waiting for the search first when it isn't over. */
+export async function bringInProjects(qc: QueryClient, picked: string[] | null): Promise<void> {
+  if (isBusy() || picked?.length === 0) return;
+  setSetup({ importing: [] });
+  set({ status: 'looking', projects: [] });
+  const query = importDiscoveryQuery();
+  let discovery = qc.getQueryData(query.queryKey);
+  try {
+    discovery ??= await qc.fetchQuery(query);
+  } catch (err) {
+    // Still asked for: a reload cancels the search too, and the next page looks again.
+    return set({ status: 'failed', projects: [], error: apiErrorText(err) });
+  }
+  const chosen = chosenProjects(setupProjects(discovery), picked);
+  if (chosen.length === 0) {
+    setSetup({ importing: null });
+    return set(null);
+  }
+
+  const projects = chosen.map(({ folder, name }) => ({ folder, name }));
+  setSetup({ importing: projects });
+  set({ status: 'running', projects });
+  let answered = false;
+  void follow(qc, () => answered);
+  try {
+    const result = await trpcClient.imports.agentsPost.mutate(
+      { body: { sessionKeys: importOrder(chosen) } },
+      rpcOptions({ timeoutMs: 60 * 60_000 }),
+    );
+    answered = true;
+    finish(qc, projects, { imported: result.importedSessions + result.syncedSessions, missed: result.failures.length });
+  } catch {
+    answered = true;
+    // Losing the answer isn't losing the work: the home carries on with it.
+    await outcome(qc, projects);
+  }
+}
+
+/** A page opened while they were coming in: go on from where the home is, or look again if it was never asked. */
+export function resumeImport(qc: QueryClient): void {
+  const projects = getSetup().importing;
+  if (run || !projects) return;
+  if (projects.length === 0) return void bringInProjects(qc, getSetup().projects);
+  set({ status: 'running', projects });
+  void outcome(qc, projects);
+}
+
+/** For the main chat, used or not: a reload never loses what Start asked for. */
+export function useResumeImport(enabled = true): void {
+  const qc = useQueryClient();
+  useEffect(() => { if (enabled) resumeImport(qc); }, [enabled, qc]);
+}
+
+/** Again, with whatever hasn't come in yet. */
+export async function retryImport(qc: QueryClient): Promise<void> {
+  if (run?.status !== 'failed') return;
+  const folders = run.projects.map((project) => project.folder);
+  qc.removeQueries({ queryKey: importDiscoveryQuery().queryKey });
+  await bringInProjects(qc, folders.length > 0 ? folders : getSetup().projects);
+}
+
+/** Wait for the home to be done, and take the result from there. It has none when it restarted halfway. */
+async function outcome(qc: QueryClient, projects: ImportingProject[]): Promise<void> {
+  const last = await follow(qc);
+  if (last) finish(qc, projects, last);
+  else fail(qc, projects, 'It stopped before all of them were in.');
+}
+
+/**
+ * Keep the count and the list of agents up to date while the home works.
+ * Ends when nothing is coming in any more, with how the last import ended, or
+ * when `stop` says the answer came another way.
+ */
+async function follow(qc: QueryClient, stop?: () => boolean): Promise<{ imported: number; missed: number } | null> {
+  let seen = -1;
+  for (;;) {
+    // A home that can't be reached is restarting or out of reach. Ask again.
+    const now = await trpcClient.imports.progress.query().catch(() => undefined);
+    if (stop?.()) return null;
+    if (now?.running && now.running.done !== seen) {
+      seen = now.running.done;
+      if (run?.status === 'running') set({ ...run, progress: now.running });
+      if (seen > 0) void refreshAgents(qc);
+    }
+    if (now && !now.running && !stop) return now.last;
+    await new Promise((resolve) => setTimeout(resolve, PROGRESS_MS));
+    if (stop?.()) return null;
+  }
+}
+
+function finish(qc: QueryClient, projects: ImportingProject[], { imported, missed }: { imported: number; missed: number }) {
+  if (imported === 0 && missed > 0) return fail(qc, projects, 'None of their chats could be read.');
+  const from = `From ${nameSome(projects.map((project) => project.name))}`;
+  set({ status: 'done', projects });
+  settle(qc);
+  toast.success(`Brought in ${plural(imported, 'chat')}`, {
+    description: missed > 0 ? `${from}. ${plural(missed, 'chat')} couldn’t come in. Try again in Settings, Imports.` : from,
+  });
+}
+
+function fail(qc: QueryClient, projects: ImportingProject[], error: string) {
+  set({ status: 'failed', projects, error });
+  settle(qc);
+  toast.error('Couldn’t bring all your projects in', { description: error });
+}
+
+function settle(qc: QueryClient) {
+  setSetup({ importing: null });
+  void refreshAgents(qc);
+  void qc.invalidateQueries({ queryKey: DISCOVERY_KEY });
+}
+
+const refreshAgents = (qc: QueryClient) =>
+  Promise.all([invalidateWorkspaceViews(qc), qc.invalidateQueries({ queryKey: ['sessions', 'rail'] })]);
+
+/** How it's going, for code outside a component. */
+export const currentImportRun = (): ImportRun | null => run;
 
 export function useImportRun(): ImportRun | null {
   return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
     },
-    () => run,
+    currentImportRun,
     () => null,
   );
+}
+
+/** For tests: nothing running. */
+export function resetImportRun(): void {
+  run = null;
 }

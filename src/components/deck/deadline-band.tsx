@@ -17,6 +17,8 @@ import { cn } from '@/lib/utils';
 import type { DeadlineTask } from '@/db/types';
 import { ChoiceRow } from '@/components/system/choice-row';
 import { HideBadgeControl } from './deadline-badge-picker';
+import { documentsView } from '@/lib/client/active-view';
+import { opensInWindow } from '@/lib/client/open-window';
 
 /**
  * Deadline band — the always-on trust floor above the deck.
@@ -124,6 +126,7 @@ function DeadlineRow({ d, onOpen }: { d: DeadlineTask; onOpen: (id: string) => v
         {/* Stretched over the row, so a click anywhere but the date or the
             timer opens the task. */}
         <InlineAction
+          {...opensInWindow(documentsView({ type: 'task', id: d.id }))}
           onClick={() => onOpen(d.id)}
           className="block w-full text-left before:absolute before:inset-0 before:content-['']"
         >

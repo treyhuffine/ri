@@ -4,7 +4,8 @@ import { Callout } from '@/components/system/callout';
 import { Button } from '@/components/system/button';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { apiErrorCode, apiErrorDetails, apiErrorStatus, apiErrorText } from '@/lib/api/client';
+import { apiErrorStatus, apiErrorText } from '@/lib/api/client';
+import { bodyConflict } from '@/lib/api/body-conflict';
 import { patchEntityCaches } from '@/lib/query/optimistic-entity';
 import type { Attachment } from '@/db/types';
 import { bodyForDocument, bodyForTeam, currentSpaceId } from '@/lib/spaces/document';
@@ -22,12 +23,8 @@ type Kind = 'task' | 'note';
 
 function readFailure(error: unknown): WriteFailure {
   const status = apiErrorStatus(error) ?? undefined;
-  if (status === 409 && apiErrorCode(error) === 'body_conflict') {
-    const current = apiErrorDetails<{ body?: string | null; bodyRevision?: number }>(error);
-    if (current && typeof current.bodyRevision === 'number') {
-      return { status, conflict: { body: current.body ?? '', bodyRevision: current.bodyRevision } };
-    }
-  }
+  const conflict = bodyConflict(error);
+  if (conflict) return { status, conflict };
   return { status, message: status ? apiErrorText(error) : undefined };
 }
 

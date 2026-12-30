@@ -442,12 +442,12 @@ describe('renderCoordinatorBrief', () => {
     expect(brief).toContain('browser_read');
     expect(brief).toContain(AGENT_BROWSER_SKILL_NAME);
   });
-  it('offers extras when they help, with no setup checklist to point at', () => {
+  it('offers extras when they help, and never as steps to finish', () => {
     const brief = renderCoordinatorBrief().replace(/\s+/g, ' ');
     expect(brief).toContain('## Extras, when they\'d help');
-    expect(brief).toContain(`${APP_NAME} has no setup checklist.`);
+    expect(brief).toContain('all it needs is an AI tool to run on. Everything else is an extra.');
+    expect(brief).toContain('Settings → Get started lists what\'s left of them, and nobody has to finish it.');
     expect(brief).toContain(`Settings → ${APP_NAME} in other agents. Nobody needs it to use ${APP_NAME}.`);
-    expect(brief).not.toContain('Get started');
   });
 
   it('offers the heartbeat once, at a moment it would help, while it is off', () => {

@@ -7,24 +7,11 @@ import { Button } from '@/components/system/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/system/popover';
 import { ProgressBar } from '@/components/system/progress-bar';
 import { PARAKEET_V3_LANGUAGES } from '@/constants/voice-models';
-import { useSpeechAction } from '@/hooks/use-managed-speech';
-import { useUpdateUserState } from '@/hooks/use-user-state';
 import { checkVoice, checkVoiceChoice, isDownloading, useVoiceProviders } from '@/hooks/use-voice-providers';
-import type { SpeechModelStatus } from '@/lib/stt/managed/manager';
 import { megabytes } from '@/lib/stt/managed/model';
 import type { SpeechSetup } from '@/lib/stt/transcribe';
+import { useVoiceModels } from './voice-models';
 
-/** Each model as what a person picks between: what they can speak, and when they see it. */
-const CHOICES: Record<SpeechModelStatus['id'], { speak: string; words: string }> = {
-  'local/parakeet-unified-en-0.6b': { speak: 'English', words: 'Your words appear as you speak.' },
-  'local/parakeet-tdt-0.6b-v3': { speak: `${PARAKEET_V3_LANGUAGES.length} languages`, words: 'Your words appear when you stop.' },
-};
-/** English first, unless their browser is in another language the bigger list has. */
-const byLanguage = (models: SpeechModelStatus[]) => {
-  const theirs = navigator.language.toLowerCase().split('-')[0];
-  const english = theirs === 'en' || !PARAKEET_V3_LANGUAGES.some((code) => code === theirs);
-  return [...models].sort((a, b) => Number(b.live === english) - Number(a.live === english));
-};
 const languageNames = () => {
   const names = new Intl.DisplayNames('en', { type: 'language' });
   return PARAKEET_V3_LANGUAGES.map((code) => names.of(code) ?? code).sort().join(', ');
@@ -57,8 +44,7 @@ export function VoiceSetup({ trigger, onSettings }: { trigger: (progress: number
 }
 
 function VoiceSetupCard({ speech, onSettings }: { speech: SpeechSetup; onSettings: () => void }) {
-  const { pending, run } = useSpeechAction();
-  const update = useUpdateUserState();
+  const { models, pending, pick, pause } = useVoiceModels(speech);
   const [listed, setListed] = useState(false);
 
   if (isDownloading(speech)) return <div className="space-y-2.5">
@@ -69,7 +55,7 @@ function VoiceSetupCard({ speech, onSettings }: { speech: SpeechSetup; onSetting
     <ProgressBar value={speech.downloadedBytes} max={speech.totalBytes} aria-label="Speech model download" />
     <div className="flex items-center justify-between gap-2">
       <p role="status" className="text-xs tabular-nums text-muted-foreground">{speech.phase === 'verifying' ? 'Checking the download' : `${megabytes(speech.downloadedBytes)} of ${megabytes(speech.totalBytes)}`}</p>
-      <Button type="button" variant="secondary" size="sm" disabled={pending} onClick={() => void run({ action: 'cancel' })}>Pause</Button>
+      <Button type="button" variant="secondary" size="sm" disabled={pending} onClick={() => void pause()}>Pause</Button>
     </div>
   </div>;
 
@@ -86,26 +72,17 @@ function VoiceSetupCard({ speech, onSettings }: { speech: SpeechSetup; onSetting
           : 'Download a speech model once, and the computer that runs Ri turns what you say into text. The sound stays there.'}</p>
     </div>
     <ul className="divide-y divide-border rounded-md border border-border">
-      {byLanguage(speech.models).map((model, index) => {
-        const { speak, words } = CHOICES[model.id];
-        const problem = speech.downloading === model.id ? speech.downloadError : model.error;
+      {models.map((model, index) => {
+        const { speak, words, problem, verb, size } = model;
         // Picking what they speak is the choice of model. There's no second step.
-        const usable = model.installed && !model.error;
-        const choose = () => update.mutate({ voiceModel: model.id });
-        const pick = async () => {
-          if (usable && speech.enabled) choose();
-          // Only once it's on its way. Another device may be downloading the other one.
-          else if (await run(usable ? { action: 'configure', enabled: true } : { action: 'install', model: model.id })) choose();
-        };
-        const verb = usable ? 'Use' : model.partial ? 'Resume' : model.error ? 'Repair' : 'Download';
         return <li key={model.id} className="flex items-center justify-between gap-3 p-2.5">
           <div className="min-w-0 text-xs text-muted-foreground">
             <p className="text-[13px] leading-snug font-medium text-foreground">{speak}</p>
             {!model.live && <p>{listed ? `${languageNames()}.` : <>English, Spanish, French, German and more. <Button type="button" variant="link" size="sm" onClick={() => setListed(true)}>See all</Button></>}</p>}
-            <p>{words}{verb !== 'Use' && ` ${megabytes(model.bytes)}.`}</p>
+            <p>{words}{verb !== 'Use' && ` ${size}.`}</p>
             {problem && <p role="alert" className="mt-1 text-amber-600 dark:text-amber-500">{problem}</p>}
           </div>
-          <Button type="button" size="sm" className="shrink-0" variant={index === 0 ? 'primary' : 'secondary'} disabled={pending} aria-label={`${verb} ${speak}`} onClick={() => void pick()}>{verb}</Button>
+          <Button type="button" size="sm" className="shrink-0" variant={index === 0 ? 'primary' : 'secondary'} disabled={pending} aria-label={`${verb} ${speak}`} onClick={() => void pick(model.id)}>{verb}</Button>
         </li>;
       })}
     </ul>

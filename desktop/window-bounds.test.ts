@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { initialWindowBounds, type Area } from './window-bounds';
+import { cascadedBounds, initialWindowBounds, type Area } from './window-bounds';
 
 // A 1024x768 Mac, as on CI's Apple-chip runner: menu bar 25 points, Dock 59.
 const smallMac: Area = { x: 0, y: 25, width: 1024, height: 684 };
@@ -39,4 +39,16 @@ it('opens a first window instead when the saved place is gone, too small or unre
   for (const saved of [null, 'window', { x: 10, y: 40, width: 1000 }, { x: 10, y: 40, width: Number.NaN, height: 650 }]) {
     expect(initialWindowBounds(saved, [smallMac], smallMac)).toEqual(fallback);
   }
+});
+
+it('opens a new window a little down and right of the one it came from, the same size', () => {
+  expect(cascadedBounds({ x: 100, y: 100, width: 1200, height: 800 }, [studio, external], studio)).toEqual({ x: 124, y: 124, width: 1200, height: 800 });
+  // On the display that window is on.
+  expect(cascadedBounds({ x: 2700, y: 40, width: 1200, height: 800 }, [studio, external], studio)).toEqual({ x: 2724, y: 64, width: 1200, height: 800 });
+});
+
+it('starts again at the top left of the display where it would run off it', () => {
+  expect(cascadedBounds({ x: 3470, y: 200, width: 1000, height: 800 }, [studio, external], studio)).toEqual({ x: 2560, y: 0, width: 1000, height: 800 });
+  // A window that fills its display.
+  expect(cascadedBounds(smallMac, [smallMac], smallMac)).toEqual(smallMac);
 });

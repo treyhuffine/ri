@@ -35,6 +35,8 @@ import { useOpenChatAgentId } from '@/hooks/use-open-chat-agent';
 import { Tip } from '@/components/ui/tip';
 import { AgentChatsFlyout } from './agent-chats-flyout';
 import { openArchiveChats } from './archive-chats-store';
+import { agentView } from '@/lib/client/active-view';
+import { opensInWindow } from '@/lib/client/open-window';
 
 interface AgentRailRowProps {
   workspace: WorkspaceWithCounts;
@@ -227,6 +229,7 @@ export function AgentRailRow({ workspace, onOpenSettings, onCreateExecution, onO
     >
       <div
         ref={header}
+        {...opensInWindow(agentView(workspace.id))}
         {...attributes}
         {...listeners}
         className={cn(
@@ -236,6 +239,7 @@ export function AgentRailRow({ workspace, onOpenSettings, onCreateExecution, onO
         )}
       >
         <Button
+          {...opensInWindow(agentView(workspace.id))}
           onClick={open}
           aria-label={activity ? `${workspace.name}: ${PRESENCE[activity].label}` : `Open ${workspace.name}`}
           aria-current={current}
@@ -263,6 +267,7 @@ export function AgentRailRow({ workspace, onOpenSettings, onCreateExecution, onO
           trigger={({ ref, onClick }) => (
             <InlineAction
               ref={ref}
+              {...opensInWindow(agentView(workspace.id))}
               onClick={onClick}
               className="flex-1 min-w-0 text-left"
               aria-current={current}

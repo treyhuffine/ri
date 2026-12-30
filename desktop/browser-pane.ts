@@ -21,6 +21,7 @@ import { describeItem, FIND_ITEMS } from '../src/lib/browser/page-items';
 import { NO_PASSKEYS } from '../src/lib/browser/passkeys';
 import type { BrowserViewCommand, BrowserViewDownload } from '../src/lib/browser/viewer-contract';
 import { desktopBrowserActionSchema, type DesktopBrowserAsk, type DesktopBrowserEvent, type DesktopBrowserState } from '../src/lib/client/desktop-browser';
+import { HOLDS_CHANGES } from './close-guard';
 import { appLink, pageFailure } from './browser-failure';
 import { freeName, markFromWeb } from './browser-files';
 import { browserKey, type BrowserKey } from './browser-keys';
@@ -34,17 +35,6 @@ const MAX_ICON_BYTES = 64 * 1024;
 const MAX_DOWNLOADS = 30;
 /** A page that takes longer than this to say whether it holds something isn't asked again. */
 const ASKED_MS = 1_000;
-/**
- * Whether a page has something unsaved, asked the way a browser asks as it
- * closes one, without closing it. Like Chrome, only a page they've used counts.
- */
-const HOLDS_CHANGES = `(() => {
-  if (!navigator.userActivation?.hasBeenActive) return false;
-  const event = document.createEvent('BeforeUnloadEvent');
-  event.initEvent('beforeunload', false, true);
-  dispatchEvent(event);
-  return event.defaultPrevented || !!event.returnValue;
-})()`;
 /** How long a click lets a page open something, as in Chrome. */
 const CLICKED_MS = 5_000;
 const ZOOMS = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2];

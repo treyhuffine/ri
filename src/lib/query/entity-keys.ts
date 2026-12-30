@@ -1,4 +1,4 @@
-import type { QueryKey, QueryFilters } from '@tanstack/react-query';
+import { hashKey, type QueryKey, type QueryFilters } from '@tanstack/react-query';
 import { trpc } from '@/lib/trpc/client';
 import type { TaskFilter } from '@/db/types';
 
@@ -23,9 +23,12 @@ export function taskListFilter(key: QueryKey): TaskFilter | undefined {
   return options?.input;
 }
 
-export function entityQueryFilter(root: EntityRoot): QueryFilters {
+/** Every list of a kind, and its records: all of them, or only `id`. */
+export function entityQueryFilter(root: EntityRoot, id?: string): QueryFilters {
+  const record = id === undefined ? undefined : hashKey(entityKeys[root].detail(id));
   return {
     queryKey: entityKeys[root].all,
-    predicate: (q) => isEntityProcedureKey(q.queryKey, root, 'get') || isEntityProcedureKey(q.queryKey, root, 'list'),
+    predicate: (q) => isEntityProcedureKey(q.queryKey, root, 'list')
+      || (record === undefined ? isEntityProcedureKey(q.queryKey, root, 'get') : hashKey(q.queryKey) === record),
   };
 }

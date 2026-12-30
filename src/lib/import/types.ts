@@ -35,6 +35,12 @@ export interface ExternalAgentProjectCandidate {
   name: string;
   cwd: string;
   pathExists: boolean;
+  /**
+   * Whether the folder is a project someone works on, rather than somewhere a
+   * chat happened to run, such as the home folder or a temporary one. Absent
+   * for a connected device, which only imports into agents already there.
+   */
+  isProject?: boolean;
   sessions: ExternalAgentSessionCandidate[];
   /** From a connected device: the agent set up in this folder there, which its sessions import into. */
   agent?: { id: string; name: string } | null;

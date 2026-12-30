@@ -1,4 +1,4 @@
-import { AGENT_TABS, type ActiveView, type AgentTab } from '@/types/dashboard';
+import { AGENT_TABS, type ActiveView, type AgentTab, type DocumentRef } from '@/types/dashboard';
 
 /**
  * Building, comparing and URL-encoding the dashboard's active view
@@ -6,7 +6,8 @@ import { AGENT_TABS, type ActiveView, type AgentTab } from '@/types/dashboard';
  * owner: `?session=` for an execution, `?agent=` (plus `&tab=`, and
  * `&chat=` for a chat open beside its main chat) for an agent's view,
  * `?skill=` for a skill's builder, none of them for Home. `session` wins
- * if a URL somehow carries more than one, then `agent`.
+ * if a URL somehow carries more than one, then `agent`. Apps and the Notes &
+ * tasks page are paths of their own.
  */
 
 export const HOME_VIEW: ActiveView = { kind: 'home' };
@@ -41,6 +42,20 @@ export const agentView = (id: string, tab?: AgentTab, chat?: string, message?: s
 
 export const skillView = (ref: string): ActiveView => ({ kind: 'skill', ref });
 
+/** The Notes & tasks page, on one note or task, or with none open. */
+export const documentsView = (doc?: DocumentRef): ActiveView => ({ kind: 'documents', ...(doc ? { doc } : {}) });
+
+/** The Notes & tasks page with nothing open. With one, the path is the note's or task's own. */
+const DOCUMENTS_PATH = '/notes';
+
+/** The note or task a path names, null for the page alone, undefined for any other path. */
+function documentFromPath(pathname: string): DocumentRef | null | undefined {
+  if (pathname === DOCUMENTS_PATH) return null;
+  const [, type, id] = /^\/(note|task)\/([^/]+)\/?$/.exec(pathname) ?? [];
+  if (!type) return undefined;
+  try { return { type: type as DocumentRef['type'], id: decodeURIComponent(id) }; } catch { return undefined; }
+}
+
 export function isAgentTab(value: unknown): value is AgentTab {
   return typeof value === 'string' && (AGENT_TABS as readonly string[]).includes(value);
 }
@@ -52,6 +67,8 @@ export function viewFromSearchParams(params: Pick<URLSearchParams, 'get' | 'toSt
     for (const key of NATIVE_QUERY_KEYS) query.delete(key);
     return { kind: 'apps', route: pathname.slice(6), ...(query.size ? {query:Object.fromEntries(query)} : {}) };
   }
+  const doc = documentFromPath(pathname);
+  if (doc !== undefined) return documentsView(doc ?? undefined);
   const session = params.get('session');
   if (session) return executionView(session, params.get('message') ?? undefined, params.get('history') === '1');
   const agent = params.get('agent');
@@ -64,13 +81,20 @@ export function viewFromSearchParams(params: Pick<URLSearchParams, 'get' | 'toSt
   return HOME_VIEW;
 }
 
+/** The path a view lives at. Most share the root and say which they are in the query. */
+export function viewPath(view: ActiveView): string {
+  if (view.kind === 'apps') return `/apps${view.route ? '/' + view.route : ''}`;
+  if (view.kind === 'documents') return view.doc ? `/${view.doc.type}/${encodeURIComponent(view.doc.id)}` : DOCUMENTS_PATH;
+  return '/';
+}
+
 /**
- * The URL of a view on its own, for a page outside the dashboard (the
- * standalone task and note pages) that has no view state to change.
+ * The URL of a view on its own, for opening it in another window, or from a
+ * page outside the dashboard that has no view state to change.
  */
 export function viewHref(view: ActiveView): string {
   const qs = applyViewToSearchParams(new URLSearchParams(), view).toString();
-  const path = view.kind === 'apps' ? `/apps${view.route ? '/' + view.route : ''}` : '/';
+  const path = viewPath(view);
   return qs ? `${path}?${qs}` : path;
 }
 
@@ -114,6 +138,8 @@ export function viewKey(view: ActiveView): string {
       return `agent:${view.id}:${view.tab ?? ''}${view.chat ? `:chat:${view.chat}${view.message ? `:${view.message}` : ''}` : ''}`;
     case 'skill':
       return `skill:${view.ref}`;
+    case 'documents':
+      return view.doc ? `documents:${view.doc.type}:${view.doc.id}` : 'documents';
   }
 }
 
@@ -135,8 +161,9 @@ export function activeAgentIdOf(view: ActiveView): string | null {
  * The phone tab a view lives under, or null to leave the tab alone: an
  * execution, an agent or a skill's builder is shown full screen under
  * Agents, so opening one from anywhere (a link, Back/Forward, a chip in the
- * main chat) moves the tab there. Home belongs to no tab in particular.
+ * main chat) moves the tab there. Home belongs to no tab in particular, and a
+ * note or task covers whichever tab it was opened from.
  */
 export function mobileTabForView(view: ActiveView): 'agents' | null {
-  return view.kind === 'home' ? null : 'agents';
+  return view.kind === 'home' || view.kind === 'documents' ? null : 'agents';
 }

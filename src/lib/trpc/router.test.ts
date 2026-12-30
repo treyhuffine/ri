@@ -100,6 +100,9 @@ describe('typed UI API over the authenticated HTTP adapter', () => {
     expect(notes[0]).not.toHaveProperty('body');
     expect(counts.todo).toBe(1);
     expect(await client.tasks.get.query({ id: task.id })).toMatchObject({ body: 'a'.repeat(600) });
+    // Reading it again isn't a view. The page showing it says so.
+    expect(q.getTask(task.id)?.lastViewedAt).toBeNull();
+    await client.tasks.viewed.mutate({ id: task.id });
     expect(q.getTask(task.id)?.lastViewedAt).toBeTruthy();
     expect(await client.notes.update.mutate({ id: note.id, patch: { body: '# Verbatim\n\nText  ' } })).toMatchObject({ body: '# Verbatim\n\nText  ' });
     expect(await client.areas.update.mutate({ id: area.id, patch: { description: 'Updated' } })).toMatchObject({ description: 'Updated' });

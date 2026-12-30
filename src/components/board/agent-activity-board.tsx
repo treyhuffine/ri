@@ -23,6 +23,8 @@ import { cn } from '@/lib/utils';
 import { ColumnPicker, HiddenColumnsEmpty } from './column-picker';
 import { ListToolbar } from '@/components/shared/list-toolbar';
 import { OlderChatsToggle } from '@/components/workspaces/older-chats-toggle';
+import { agentView, executionView } from '@/lib/client/active-view';
+import { opensInWindow } from '@/lib/client/open-window';
 
 const COLUMN_OPTIONS = BUCKET_ORDER.map((id) => ({ id, label: BUCKET_CONFIG[id].label }));
 
@@ -114,7 +116,7 @@ function ActivityCard({ row, showFrom = true }: { row: ActivityItem; showFrom?: 
   const ago = formatCompactRelative(at);
   const destination = activityDestination(row);
   // The column says the state, so the card carries no status line. Time rides the agent row.
-  return <Card as="button" padding="md" shadow  type="button" onClick={() => {
+  return <Card as="button" padding="md" shadow type="button" {...opensInWindow(destination.kind === 'agent' ? agentView(destination.id) : executionView(destination.id))} onClick={() => {
     closeTaskBoard();
     if (destination.kind === 'agent') openAgent(destination.id);
     else openExecution(destination.id);

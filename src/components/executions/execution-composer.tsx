@@ -578,7 +578,8 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
           editor.clear();
           cameBack.current = false;
           if (typingHere) editor.focus();
-          setHasContent(false);
+          // A draft from another window can have been waiting behind a recalled message.
+          setHasContent(!editor.isEmpty());
         }
         clearVoiceError();
         // The box stays open while a message goes, so what's been typed since is

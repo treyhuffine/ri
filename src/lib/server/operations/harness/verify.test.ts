@@ -39,3 +39,10 @@ it('requires a known method even if the CLI reports a successful login', async (
   expect(result).toMatchObject({ ok: false, status: 'skipped' });
   expect(execute).not.toHaveBeenCalled();
 });
+
+it('tests Codex where Ri works, which is not a git repository on a new computer', async () => {
+  const execute = vi.spyOn(getProvider('codex'), 'execute').mockResolvedValue({ status: 'completed' } as never);
+  vi.mocked(readHarnessAuthentication).mockResolvedValue({ ...key, hasApiKey: false, hasSubscription: true });
+  expect(unwrapOperation(await POST({ body: { harness: 'codex' } }, request))).toMatchObject({ ok: true });
+  expect(execute.mock.calls[0]![0].config?.extraArgs).toEqual(['--skip-git-repo-check']);
+});
