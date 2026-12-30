@@ -4,9 +4,7 @@
 
 <h1 align="center">Ri</h1>
 
-<p align="center"><strong>One app for all your AI agents.<br>Give Ri your hardest tasks.</strong></p>
-
-<p align="center">Your agents write the code, work in Gmail and your other tools, and build you your own apps.</p>
+<p align="center"><strong>One app for all your AI agents.</strong><br>They write your code, work in Gmail and your other tools, and build you your own apps.</p>
 
 <p align="center">
   <a href="https://www.ri.app/download"><strong>Download for Mac, Windows, and Linux</strong></a> ·
@@ -33,6 +31,10 @@
 - Use the AI plans you already pay for.
 - Use it alone or with your team. Your personal work stays private.
 - Completely free and open source.
+
+## Give Ri your hardest tasks
+
+The big refactor, the 2,000 unread emails, and the app you wish existed. Your agents split up the work and bring it back finished.
 
 ## A software factory on autopilot
 
