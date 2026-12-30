@@ -1,13 +1,13 @@
 ---
 title: Code review
-description: Review GitHub changes beside your chat, ask the agent privately and post comments on GitHub.
+description: Review GitHub changes beside your chat, ask the agent privately, and post comments on GitHub.
 ---
 
-Open **Code review** from the sidebar of your personal Home or search for **Open code review**. The pull request opens beside your chat. You can also find it under **Tools** in a chat, in an agent's tools or under **More** in a Home panel. On a phone, use **More** on Home, **Tools** in a chat or **PRs** on an agent.
+Open **Code review** from the sidebar of your personal Home or search for **Open code review**. The pull request opens beside your chat. You can also find it under **Tools** in a chat, in an agent's tools, or under **More** in a Home panel. On a phone, use **More** on Home, **Tools** in a chat, or **PRs** on an agent.
 
 Ri uses the GitHub account signed in on your Home computer. If it asks you to sign in, install [GitHub CLI](https://cli.github.com/) there and run `gh auth login`. Check the account name below the list.
 
-Click a GitHub pull request link in a chat to open it in Code review. On a phone the review opens full screen. To open these links on GitHub instead, choose **Settings**, **General**, **Pull request links in chat**. This setting applies to this browser. Command-click or Ctrl-click opens GitHub for just that link. Links to specific files, checks and comments still take you to the right spot on GitHub.
+Click a GitHub pull request link in a chat to open it in Code review. On a phone the review opens full screen. To open these links on GitHub instead, choose **Settings**, **General**, **Pull request links in chat**. This setting applies to this browser. Command-click or Ctrl-click opens GitHub for just that link. Links to specific files, checks, and comments still take you to the right spot on GitHub.
 
 ## Find a pull request
 
@@ -15,13 +15,13 @@ Beside a chat, the list starts with **This chat**: the pull requests it created 
 
 A chat with a known pull request can open it directly. Use the back arrow in a narrow panel to see the list. Leave a chat with a pull request open, and it's still open when you come back.
 
-In the full list, **Needs my review** comes first. **Authored by me** shows your open pull requests, including drafts. Search by title, repository, author, branch or number. You can also paste a GitHub pull request link and press Enter, even for one outside those lists.
+In the full list, **Needs my review** comes first. **Authored by me** shows your open pull requests, including drafts. Search by title, repository, author, branch, or number. You can also paste a GitHub pull request link and press Enter, even for one outside those lists.
 
-Ri shows a saved copy while it checks GitHub. Use **Refresh pull requests** to check the list again. The three dots on a pull request let you refresh it, copy its link or open it on GitHub.
+Ri shows a saved copy while it checks GitHub. Use **Refresh pull requests** to check the list again. The three dots on a pull request let you refresh it, copy its link, or open it on GitHub.
 
 ## Work on several changes
 
-Open a pull request from a message or a handoff. To bring it up again, type `@` in your message. **Pull requests in this chat** suggests up to three. Search by number, title, branch or repository. Type `@#` for the full list, including issues and finished work.
+Open a pull request from a message or a handoff. To bring it up again, type `@` in your message. **Pull requests in this chat** suggests up to three. Search by number, title, branch, or repository. Type `@#` for the full list, including issues and finished work.
 
 Pick more than one to ask the agent to compare them. Each reference includes the repository, so even two pull requests with the same number stay distinct.
 
@@ -37,7 +37,7 @@ To start a separate chat, choose **New chat with this pull request** under the t
 
 ## Leave a comment on GitHub
 
-**Summary** shows the description, branches, reviewers, checks and labels. If you can change the pull request, the plus beside **Reviewers** asks someone to review it, with GitHub's suggestions first, and the plus beside **Labels** adds or removes labels. These go straight to GitHub, the way they do there. **Comments** shows the discussion, reviews and line threads. Write a general comment there or choose **Reply** under a line thread. **Post on GitHub** shares it with people who can read the pull request.
+**Summary** shows the description, branches, reviewers, checks, and labels. If you can change the pull request, the plus beside **Reviewers** asks someone to review it, with GitHub's suggestions first, and the plus beside **Labels** adds or removes labels. These go straight to GitHub, the way they do there. **Comments** shows the discussion, reviews, and line threads. Write a general comment there or choose **Reply** under a line thread. **Post on GitHub** shares it with people who can read the pull request.
 
 **Changes** shows every changed file in one scroll, each under its own header with the lines it adds and removes. On a wide panel the files are listed beside the changes, so you can jump to one, and on a narrow one they're in a menu at the top. A file you've finished with can be hidden from its header. A very large file, like a lockfile, starts hidden, and its header says how many lines it changes.
 
@@ -49,4 +49,4 @@ Ri compares committed code without switching branches or touching your edits. Wi
 
 **Review** opens a form for a review comment or a request for changes. You can also **Approve** someone else's work. On a phone, choose **Approve** under **Review**. **Mark ready** takes a draft out of draft, and **Convert to draft**, in the menu beside **Add to chat**, puts it back. **Merge** lets you choose a method the repository allows. Each action asks you to confirm. Before a merge, Ri tells you if checks failed or are still running, or if a reviewer asked for changes. If that happens after you open the form, Ri stops and tells you, and you decide whether to merge anyway. If the code changed while you were reviewing it, refresh and check the changes again.
 
-To leave the waiting to Ri, ask a chat to [watch the pull request](/docs/concepts/chats#have-a-chat-watch-a-pull-request). It can fix failing checks, merge once they pass or just tell you when it's ready.
+To leave the waiting to Ri, ask a chat to [watch the pull request](/docs/concepts/chats#have-a-chat-watch-a-pull-request). It can fix failing checks, merge once they pass, or just tell you when it's ready.

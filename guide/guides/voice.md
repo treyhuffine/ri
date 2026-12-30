@@ -1,6 +1,6 @@
 ---
 title: Voice
-description: Talk to Ri instead of typing, with speech recognition on your own computer, in the cloud or in your browser.
+description: Talk to Ri instead of typing, with speech recognition on your own computer, in the cloud, or in your browser.
 ---
 
 Saying a thought is faster than typing it, especially on a phone. Tap the microphone in any chat to speak your message, or use **Speak** in Quick Capture.
@@ -10,7 +10,7 @@ Saying a thought is faster than typing it, especially on a phone. Tap the microp
 Ri needs a speech model before it can listen. The first time you tap the microphone, it offers two:
 
 - **English** shows your words while you speak.
-- **25 languages** is for speaking another language, or switching between them. Your words appear when you stop. It knows Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish and Ukrainian.
+- **25 languages** is for speaking another language, or switching between them. Your words appear when you stop. It knows Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish, and Ukrainian.
 
 Click **Download** beside the one you want. It takes a few minutes on most connections. You can close the card and keep working, and the microphone shows how it's going. When it's done, tap the microphone and speak.
 
@@ -45,7 +45,7 @@ Opening another chat while you speak turns the microphone off, just like stop. Y
 
 A recording can be 20 minutes long. Ri warns you in the last minute, then stops and keeps what you said.
 
-With auto-send on, Ri sends everything in the box, what you typed and what you said, once. If a recording ends without you, because the microphone was unplugged, your browser stopped listening or the 20 minutes ran out, your words wait in the box for you to check. If a photo or file is still uploading, Ri waits for it and sends everything together. If the upload fails, your message stays in the box. A message that couldn't be sent comes back to the box too, and Ri won't send it along with your next words by itself.
+With auto-send on, Ri sends everything in the box, what you typed and what you said, once. If a recording ends without you, because the microphone was unplugged, your browser stopped listening, or the 20 minutes ran out, your words wait in the box for you to check. If a photo or file is still uploading, Ri waits for it and sends everything together. If the upload fails, your message stays in the box. A message that couldn't be sent comes back to the box too, and Ri won't send it along with your next words by itself.
 
 ## When something goes wrong
 
@@ -57,7 +57,7 @@ If the computer can't keep up while you speak, the preview stops. The box says s
 
 Local speech keeps your audio on your computer. Tap the microphone to get your first model, or click **Download** beside one under **Speech on this computer** in the Voice settings. Ri starts using the first one by itself. If you add the other, click **Use** to switch to it. There's nothing else to install. You can pause a download and carry on later, and Ri checks the file before using it. Have about 1 GB of disk free for each model.
 
-It works on Macs, Linux and Windows PCs with an Intel or AMD processor. Macs with Apple silicon are fastest, since they use the graphics part of the chip. Others use the processor, so words arrive a few seconds behind you. An older computer may show them only when you stop, and can take as long as you spoke to write them down. The model leaves memory after five quiet minutes.
+It works on Macs, Linux, and Windows PCs with an Intel or AMD processor. Macs with Apple silicon are fastest, since they use the graphics part of the chip. Others use the processor, so words arrive a few seconds behind you. An older computer may show them only when you stop, and can take as long as you spoke to write them down. The model leaves memory after five quiet minutes.
 
 If Settings says Ri has a new speech engine, download a model again. The one you have was made for the old engine. Ri removes it once the new one is in place, or you can remove it there.
 
@@ -71,7 +71,7 @@ Names and unusual words are where speech recognition slips. Under **Your words**
 
 ## Audio files
 
-Attach an M4A, MP3, WAV, Ogg, WebM, FLAC or other audio file to a message, and Ri gives your agent the transcript. Local speech reads files up to an hour long. If you have Parakeet V3, Ri uses it for files, since it knows the most languages. Files follow the same rule as speaking: if you chose a model on your computer, they're never sent to Groq.
+Attach an M4A, MP3, WAV, Ogg, WebM, FLAC, or other audio file to a message, and Ri gives your agent the transcript. Local speech reads files up to an hour long. If you have Parakeet V3, Ri uses it for files, since it knows the most languages. Files follow the same rule as speaking: if you chose a model on your computer, they're never sent to Groq.
 
 ## Groq
 

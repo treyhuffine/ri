@@ -1,6 +1,6 @@
 ---
 title: Install Ri
-description: Get Ri on your Mac, Windows or Linux computer, or on a server that stays on.
+description: Get Ri on your Mac, Windows, or Linux computer, or on a server that stays on.
 ---
 
 Ri runs on one computer. That computer holds your data and runs your agents, and your phone and other computers connect to it. The computer you use every day is fine to start with. A computer that stays on, like a Mac mini or a server, keeps your agents working while your laptop sleeps, and you can [move your Home](/docs/guides/data-and-backups) there later.
@@ -35,7 +35,7 @@ On a Mac and on Linux, Ri keeps running after you close the window, and after yo
 
 ### Windows is a preview
 
-On Windows, Ri runs only while the app is open. Closing the window stops your Ri and its agents. Ri doesn't start when you log in and doesn't update itself. To update, close Ri and run the newer installer. Your tasks, notes and chats stay on the computer.
+On Windows, Ri runs only while the app is open. Closing the window stops your Ri and its agents. Ri doesn't start when you log in and doesn't update itself. To update, close Ri and run the newer installer. Your tasks, notes, and chats stay on the computer.
 
 ## On a server
 
@@ -48,7 +48,7 @@ ri start
 
 The installer asks no questions. It checks the download's signature and every file before it installs anything, then puts the `ri` command in `~/.local/bin` and makes sure a new terminal runs it, even if Ruby's own `ri` command is installed. Open a new terminal before you run `ri start`.
 
-The first time, `ri start` asks whether to **Start using Ri here** or **Connect to your existing Ri**. Starting here creates your Home in `~/ri` and sets Ri to run in the background: it keeps running after the terminal closes and starts again after a restart. It prints the address Ri runs at, which is port 4224, and a pairing link that opens Ri in your browser.
+The first time, `ri start` asks whether to **Start using Ri here** or **Connect to your existing Ri**. Starting here creates your Home in `~/ri` and sets Ri to run in the background: it keeps running after the terminal closes and starts again after a restart. It prints the address Ri runs at, which is port 4224, and a link that opens Ri in a browser on that computer. Keep that link to yourself, since it always works. For your phone or another computer, make a pairing link instead.
 
 Ri on a server listens on your network over plain HTTP. To reach it from your phone or from outside your network, give it an HTTPS address. See [Your phone and other devices](/docs/getting-started/devices).
 
