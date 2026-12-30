@@ -3,6 +3,7 @@
  * network's delay on it, and a real browser on the other side. What it shows
  * and what reaches the page are checked in that other browser, not in the state.
  */
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,7 +19,7 @@ import { askPerson, setBrowserHandBack, tabControl, withAgentTurn } from '@/lib/
 import { performAct } from '@/lib/browser/act';
 import { getSession, moveTo, newTab, tabOf, workFor } from '@/lib/browser/runtime';
 import { captureSnapshot } from '@/lib/browser/snapshot';
-import { lock, makeChromium } from '@/lib/browser/import/fixtures';
+import { lock, makeChromium, makeFirefox } from '@/lib/browser/import/fixtures';
 import type { Computer } from '@/lib/browser/import/sources';
 import { closeBrowser, isBrowserOpen } from '@/lib/browser/session';
 import { INCOGNITO } from '@/lib/browser/agent-profile';
@@ -455,7 +456,25 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
       await dialog.getByRole('button', { name: 'Import' }).waitFor();
       expect(await dialog.getByText('Ri couldn\'t read what Chrome has.').count()).toBe(0);
       await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+      // On a Mac it can wait for them to answer. Changing their mind then stops it, so nothing comes in later.
+      computer.platform = 'darwin';
+      const firefox = path.join(computer.home, 'Library', 'Application Support', 'Firefox', 'Profiles', 'a.default', 'cookies.sqlite');
+      makeFirefox(firefox, [{ domain: '.northwind.example', name: 'who', value: 'Kim' }]);
+      execFileSync('mkfifo', [`${firefox}-wal`]);
+      const waiting = () => execFileSync('ps', ['-Ao', 'command']).toString().includes(`cat ${firefox}-wal`);
+      await page.getByRole('button', { name: 'More' }).click();
+      await page.getByRole('menuitem', { name: 'Import sign-ins…' }).click();
+      await dialog.getByRole('radio', { name: 'Firefox' }).click();
+      await dialog.getByRole('button', { name: 'Import' }).click();
+      await vi.waitFor(() => expect(waiting()).toBe(true), 5_000);
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await vi.waitFor(() => expect(waiting()).toBe(false), 5_000);
+      await dialog.waitFor({ state: 'detached' });
+      expect(await cookies()).toEqual(['.northwind.example Pat', '127.0.0.1 Pat']);
+      view.complaints.splice(0);
     } finally {
+      computer.platform = 'linux';
       await deleteProfile(profile);
       fs.rmSync(computer.home, { recursive: true, force: true });
       computer.home = '/nowhere';

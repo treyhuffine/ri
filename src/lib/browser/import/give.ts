@@ -31,7 +31,9 @@ function isLess(theirs: JarCookie[], ours: JarCookie[]): boolean {
 /**
  * A site that's brought in replaces what was here for it, or it would be told
  * about two people at once. One the other browser isn't signed in to stays as
- * it was, and so does every site it doesn't have. How many are in place after.
+ * it was, and so does every site it doesn't have. So does one where this
+ * browser refuses part of the sign-in: half of theirs isn't worth what works
+ * here. How many are in place after.
  */
 export async function giveSignIns({ read, write }: CookieAccess, cookies: JarCookie[], { browser, site }: { browser: string; site?: string }): Promise<number> {
   const had = (await read()).filter(raw => !raw.partitionKeyOpaque).map(fromRaw).filter(cookie => !cookie.partition && isSignInCookie(cookie));
@@ -40,14 +42,25 @@ export async function giveSignIns({ read, write }: CookieAccess, cookies: JarCoo
   const coming = [...bySite(cookies, siteOf)].filter(([name, theirs]) => !isLess(theirs, here.get(name) ?? []));
   if (site && !coming.length) throw new ImportProblem(`You aren't signed in to ${site} in ${browser}, or only until you close it. Your sign-in here stays as it is.`);
   const given = coming.flatMap(([, theirs]) => theirs);
-  const keys = new Set(given.map(cookieKey));
-  const old = coming.flatMap(([name]) => here.get(name) ?? []).filter(cookie => !keys.has(cookieKey(cookie)));
-  // One that ended in the past is how a browser is told to drop it.
-  const all = [...old.map(cookie => toRaw({ ...cookie, expires: 1 })), ...given.map(toRaw)];
-  for (let from = 0; from < all.length; from += AT_ONCE) {
-    const some = all.slice(from, from + AT_ONCE);
-    await write(some).catch(async () => { for (const one of some) await write([one]).catch(() => { /* it stays behind */ }); });
-  }
+  const put = async (all: object[]) => {
+    for (let from = 0; from < all.length; from += AT_ONCE) {
+      const some = all.slice(from, from + AT_ONCE);
+      await write(some).catch(async () => { for (const one of some) await write([one]).catch(() => { /* it stays behind */ }); });
+    }
+  };
+  await put(given.map(toRaw));
   const now = new Map((await read()).map(fromRaw).map(cookie => [cookieKey(cookie), cookie.value]));
-  return given.filter(cookie => now.get(cookieKey(cookie)) === cookie.value).length;
+  const isIn = (cookie: JarCookie) => now.get(cookieKey(cookie)) === cookie.value;
+  let count = 0;
+  await put(coming.flatMap(([name, theirs]) => {
+    const ours = here.get(name) ?? [];
+    const keep = ours.some(isLikelySignIn) && !theirs.filter(isLikelySignIn).every(isIn);
+    if (!keep) count += theirs.filter(isIn).length;
+    const [staying, leaving] = keep ? [ours, theirs] : [theirs, ours];
+    const keys = new Set(staying.map(cookieKey));
+    // One that ended in the past is how a browser is told to drop it.
+    return [...leaving.filter(cookie => !keys.has(cookieKey(cookie))).map(cookie => toRaw({ ...cookie, expires: 1 })), ...(keep ? ours.map(toRaw) : [])];
+  }));
+  if (given.length && !count) throw new ImportProblem(site ? `Ri's browser couldn't take your sign-in to ${site} from ${browser}. The one here stays as it is.` : `Ri's browser couldn't take your sign-ins from ${browser}. Nothing here changed.`);
+  return count;
 }

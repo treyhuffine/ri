@@ -52,7 +52,7 @@ The questions show up on the screen of the computer you're importing from, so be
 
 Windows keeps other apps out of the sign-ins in Chrome, Edge, and Brave, so there it works with Firefox only.
 
-Sign-ins come from the computer that browser runs on. In the desktop app that's yours. On your phone or on the web it's your Home's computer. If you're already signed in to a site in Ri, it changes to the account the other browser has. A site you've only visited there, without signing in, stays as it is. A few sites, such as some banks, still ask you to sign in.
+Sign-ins come from the computer that browser runs on. In the desktop app that's yours. On your phone or on the web it's your Home's computer. If you're already signed in to a site in Ri, it changes to the account the other browser has. If the other browser isn't signed in to a site, Ri usually leaves yours as it is. It can't always tell, so you may have to sign in to a site again. A few sites, such as some banks, still ask you to sign in.
 
 ### Keep accounts apart with profiles
 
