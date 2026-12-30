@@ -73,8 +73,7 @@ beforeAll(async () => {
     name: 'stand-ins',
     setup(build) {
       build.onResolve({ filter: /.*/ }, ({ path, resolveDir }) => {
-        const name = path === './entity-agent-view' ? '@/components/entities/entity-agent-view' : path;
-        return name in STAND_INS ? { path: name, namespace: 'stand-in', pluginData: { resolveDir } } : undefined;
+        return path in STAND_INS ? { path, namespace: 'stand-in', pluginData: { resolveDir } } : undefined;
       });
       build.onLoad({ filter: /.*/, namespace: 'stand-in' }, ({ path, pluginData }) => ({ contents: STAND_INS[path], loader: 'js', resolveDir: pluginData.resolveDir }));
     },

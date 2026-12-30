@@ -11,7 +11,7 @@ import { TeamAudience, TeamEntityHistory } from '@/components/team/team-document
 import { resolveEntityView, useEntityViewMode, type EntityViewMode } from '@/lib/client/entity-view-mode';
 import { cn } from '@/lib/utils';
 import type { DocumentRef } from '@/types/dashboard';
-import { EntityAgentView } from './entity-agent-view';
+import { EntityAgentView } from '@/components/entities/entity-agent-view';
 import { EntityDetailHeader } from './entity-detail-header';
 import { EntityViewToggle } from './entity-view-toggle';
 
