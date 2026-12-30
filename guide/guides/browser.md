@@ -42,12 +42,12 @@ That means an agent can act as you on any site you've signed in to. If you don't
 
 You don't have to start by signing in to everything again. Open a new tab and choose **Import sign-ins from another browser**, or find **Import sign-ins** in the three-dot menu. Pick the browser, then all its sites or only the one you're on. The other browser can stay open, and nothing in it changes.
 
-It works with Chrome, Edge, Brave, Arc, Safari, Firefox and others like them. On a Mac, macOS asks you first:
+It works with Chrome, Edge, Brave, Arc, Safari, Firefox, and others like them. On a Mac, macOS asks you first:
 
 - **Chrome and its relatives:** a message says that "security" wants to use the browser's Safe Storage. That's Ri. Enter your Mac's password and choose **Allow**.
 - **Safari:** Ri needs Full Disk Access, which is in System Settings under Privacy & Security. Turn it on for Ri, open Ri again, and import. If you use Ri in a web browser, restart Ri instead.
 
-Windows keeps other apps out of the sign-ins in Chrome, Edge and Brave, so there it works with Firefox only.
+Windows keeps other apps out of the sign-ins in Chrome, Edge, and Brave, so there it works with Firefox only.
 
 Sign-ins come from the computer that browser runs on. In the desktop app that's yours. On your phone or on the web it's your Home's computer. If you're already signed in to a site in Ri, it changes to the account the other browser has. A site you've only visited there, without signing in, stays as it is. A few sites, such as some banks, still ask you to sign in.
 
