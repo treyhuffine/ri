@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import sharp from 'sharp';
 import { randomUUID } from 'node:crypto';
 import { attachmentPath } from '@/lib/attachments/save';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { closeBrowsers, DESKTOP_SIZE, startBrowserHome, TestScreen } from '@/test/fixtures/browser-home';
 import { startTestSite, type TestSite } from '@/test/fixtures/browser-site';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
@@ -196,6 +196,19 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     await screen.until('busy again', view => view.state!.page === 'busy', 12_000);
     await run(screen, { kind: 'close-tab', tabId: screen.state!.activeTabId! });
     await screen.until('the other tab', view => view.state!.tabs.length === 1 && view.tab?.title === 'Still' && view.state!.page === 'ready');
+  });
+
+  it('keeps a tab whose page was only busy while the computer slept', async () => {
+    const screen = await open('slept', '/freeze?ms=3000');
+    const tab = screen.state!.activeTabId;
+    await screen.click(100, 44);
+    // Long enough to have been asked whether it's stuck, and not to be.
+    await new Promise(resolve => setTimeout(resolve, 1_800));
+    const now = Date.now;
+    const later = vi.spyOn(Date, 'now').mockImplementation(() => now() + 3_600_000);
+    try { await run(screen, { kind: 'go', address: `${site.origin}/plan` }); } finally { later.mockRestore(); }
+    await screen.until('the other site', view => view.tab?.title === 'Plan' && view.state!.canGoBack);
+    expect(screen.state!).toMatchObject({ activeTabId: tab, tabs: [{ id: tab }] });
   });
 
   it('comes back from a page that crashed', async () => {
