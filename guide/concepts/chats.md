@@ -86,7 +86,25 @@ Under each turn, a line lists the files that changed while the agent worked. Ope
 
 When a chat ends a turn, it writes one line under its title: what it did and what, if anything, it needs from you. A chip says how much of your time that takes: **Quick for you**, **Few min for you** or **Needs your time**. Sending it a new message clears the line. Status lines are a trial and on by default. Turn them off in **Settings**, under **General**.
 
-The top bar sorts your chats so you can see at a glance what needs you: **Needs approval**, **Unread**, **Waiting response** and **Working**. **Board**, under **Agent Activity**, shows the same lists larger. In both, a chat shows the line its agent left when it stopped and how much of your time it needs. A chat counts as read once you engage with it or leave it.
+The top bar sorts your chats so you can see at a glance what needs you: **Needs approval**, **Unread**, **Waiting response** and **Working**. A chat shows the line its agent left when it stopped and how much of your time it needs. A chat counts as read once you engage with it or leave it.
+
+### Answer your agents from Board
+
+When several agents have come back to you, **Board**, under **Agent Activity**, lets you answer them one after another without losing your place. It sorts chats by what they want from you:
+
+- **Needs you:** a question an agent is stopped on, or something it asked for when it finished. The quick ones come first, so a few short answers get the most agents going again.
+- **Finished:** new replies that ask nothing.
+- **Working:** agents in the middle of something.
+
+Each card says what the chat needs and how its last reply starts. Reply right on the card, or use a button when the agent left its next step or a choice for you.
+
+Click a card to read more. The chat slides over the board, with everything the full chat has. Once you answer, the next one comes up, and after the last you're back at the board. The arrows at the top move through the column without answering. **Full view** opens the chat by itself, and Back returns you to the board.
+
+If you already did what a chat asked, choose **Already done**. It leaves **Needs you** without sending a message. When all a chat wanted was for you to merge a pull request, merging it does the same.
+
+**Columns** adds **Quiet**, for chats with nothing new. This Board is a trial and on by default. To go back to a board that takes you to each chat, open **Settings**, then **General**, and turn off **Work from Board**. The choice belongs to the browser or app you set it in. A team's Board shows tasks only.
+
+### How chats are counted and sorted
 
 In the rail, the top bar and Board, each chat counts once, however many tabs it has. Its dot shows what it most needs from you: a question in any tab first, then a new reply, then work going on. A new reply while another tab works is an amber dot with a green ring. Open the chat from any list and you land on the tab that needs you. The line on its row is what that tab's agent said. When several tabs have new replies, one that asks for something comes before one that only reports. Reading one tab leaves the others unread, and the tabs show which ones are left. **Mark as read** on a chat's row clears all its tabs.
 

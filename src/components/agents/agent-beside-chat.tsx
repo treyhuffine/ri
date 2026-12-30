@@ -46,6 +46,10 @@ import { cn } from '@/lib/utils';
  * changes) stay in the full view, one click away on Full view. The git
  * chip comes along, since it's where the work ends up.
  *
+ * Board shows chats this way too, over the board (docs/board-trial.md). There
+ * it's in no agent's view, so it always names the chat's agent, and it opens
+ * with the caret in the composer, since you came to answer.
+ *
  * Put away with the × on its tab. Putting it away never closes or
  * archives the chat, but archiving it puts it away (the agent view's
  * `leaveChat`). Links inside it open here too, replacing it.
@@ -57,10 +61,12 @@ export function AgentBesideChat({
   onOpenChat,
   onOpenFull,
   onClose,
+  label = 'Chat beside the agent',
+  autoFocus = false,
 }: {
   chatId: string;
-  /** The agent whose view this is. A chat in another agent names its agent. */
-  agent: WorkspaceRecord;
+  /** The agent whose view this is, or null outside one. A chat in another agent names its agent. */
+  agent: WorkspaceRecord | null;
   /** Its tab is in front, so it's being looked at: viewing is the read receipt. */
   active: boolean;
   /** Show another chat here (a sibling on the execution, a new one). */
@@ -68,6 +74,10 @@ export function AgentBesideChat({
   /** Leave for the chat's full view. */
   onOpenFull: (chatId: string) => void;
   onClose: () => void;
+  /** What the region is called. */
+  label?: string;
+  /** Put the caret in the composer as it opens. Beside an agent, looking comes first and the main chat keeps it. */
+  autoFocus?: boolean;
 }) {
   const { data: session, error, fetchStatus, refetch } = useSession(chatId);
 
@@ -92,13 +102,13 @@ export function AgentBesideChat({
       <ChatLookupState paused={fetchStatus === 'paused'} error={error} retry={() => void refetch()} />
     );
   } else if (session.type === 'execution' || session.executionId) {
-    body = <BesideExecutionChat key={chatId} session={session} agent={agent} active={active} onOpenChat={onOpenChat} onOpenFull={onOpenFull} />;
+    body = <BesideExecutionChat key={chatId} session={session} agent={agent} active={active} onOpenChat={onOpenChat} onOpenFull={onOpenFull} autoFocus={autoFocus} />;
   } else {
-    body = <BesideOtherChat key={chatId} session={session} agent={agent} active={active} />;
+    body = <BesideOtherChat key={chatId} session={session} agent={agent} active={active} autoFocus={autoFocus} />;
   }
 
   return (
-    <section aria-label="Chat beside the agent" className="flex h-full min-h-0 min-w-0 flex-col bg-background">
+    <section aria-label={label} className="flex h-full min-h-0 min-w-0 flex-col bg-background">
       {body}
     </section>
   );
@@ -115,10 +125,12 @@ function BesideExecutionChat({
   active,
   onOpenChat,
   onOpenFull,
+  autoFocus,
 }: {
   session: ChatSessionWithExecution;
-  agent: WorkspaceRecord;
+  agent: WorkspaceRecord | null;
   active: boolean;
+  autoFocus: boolean;
   onOpenChat: (chatId: string) => void;
   onOpenFull: (chatId: string) => void;
 }) {
@@ -159,10 +171,9 @@ function BesideExecutionChat({
         <ExecutionChatColumn
           chat={chat}
           composerRef={composerRef}
-          // Opening it beside is for looking first: the main chat keeps the caret.
-          autoFocus={false}
+          autoFocus={autoFocus}
           // Short, for the narrower column, and about what you do from here.
-          placeholder="Steer this chat"
+          placeholder={agent ? 'Steer this chat' : 'Reply'}
           composerDisabledReason={archived ? (continueWork.isPending ? 'Resuming…' : 'Continue this chat to reply') : undefined}
           notice={archived && <ArchivedChatNotice reopen={continueWork} />}
           onSwitchProvider={newChat.start}
@@ -189,7 +200,7 @@ function BesideHeader({
   onOpenFull,
 }: {
   session: ChatSessionWithExecution;
-  agent: WorkspaceRecord;
+  agent: WorkspaceRecord | null;
   chat: ExecutionChatState;
   onOpenChat: (chatId: string) => void;
   onOpenFull: () => void;
@@ -203,7 +214,7 @@ function BesideHeader({
   const { data: chats } = useExecutionChats(session.executionId ?? null, session.id, { refetchInterval: 30_000 });
   const entries = (chats?.sessions ?? []).map((s) => ({ ...s, isCurrent: s.id === session.id }));
   const rename = useChatRename(session, { untitled: 'Untitled chat' });
-  const elsewhere = session.workspaceId && session.workspaceId !== agent.id ? chat.workspace?.name : null;
+  const elsewhere = session.workspaceId && session.workspaceId !== agent?.id ? chat.workspace?.name : null;
 
   return (
     <header className="@container/beside flex flex-shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border px-3 py-1.5">
@@ -266,13 +277,13 @@ function BesideHeader({
  * agent's, reached through a link between chats. Live like any other, with
  * a header naming whose it is.
  */
-function BesideOtherChat({ session, agent, active }: { session: ChatSessionWithExecution; agent: WorkspaceRecord; active: boolean }) {
+function BesideOtherChat({ session, agent, active, autoFocus }: { session: ChatSessionWithExecution; agent: WorkspaceRecord | null; active: boolean; autoFocus: boolean }) {
   const { data: owner } = useWorkspace(session.workspaceId ?? null);
   const coordinatorName = useCoordinatorName();
   const archived = session.status === 'archived';
   useReadWhileShown(session.id, active && !archived, false);
   const whose = session.type === 'coordinator'
-    ? session.workspaceId === agent.id ? `${agent.name}'s earlier main chat` : session.workspaceId ? `${owner?.name ?? 'Agent'} main chat` : `${coordinatorName} main chat`
+    ? agent && session.workspaceId === agent.id ? `${agent.name}'s earlier main chat` : session.workspaceId ? `${owner?.name ?? 'Agent'} main chat` : `${coordinatorName} main chat`
     : 'Chat';
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -286,7 +297,7 @@ function BesideOtherChat({ session, agent, active }: { session: ChatSessionWithE
       {archived ? (
         <ExecutionTranscript session={session} workspace={undefined} isRunning={false} />
       ) : (
-        <HarnessChatSession sessionId={session.id} autoFocusComposer={false} />
+        <HarnessChatSession sessionId={session.id} autoFocusComposer={autoFocus} />
       )}
     </div>
   );

@@ -1,4 +1,4 @@
-/** Actual Board, HUD, task hooks and drag surface with a small synthetic tRPC server. */
+/** Actual Board (its agents view as it is with the work trial off), HUD, task hooks and drag surface with a small synthetic tRPC server. */
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -61,6 +61,8 @@ beforeAll(async () => {
     const afterDays=resolveInactiveAfterDays(threshold===null?null:Number(threshold));
     export const useInactivity=()=>({afterDays,isInactive:s=>isSessionInactive(s,afterDays,Date.now(),streaming.has(s.id))});
     export const TeamLabel=()=>null;
+    // The Board you work from has its own test (work-board.browser.test.tsx).
+    export const useWorkBoard=()=>({on:false});export const WorkBoard=()=>null;
     const teamIdentity=()=>({home:new URLSearchParams(location.search).get('home')??'team-a',viewer:new URLSearchParams(location.search).get('viewer')??'owner'});
     export const useHomeContext=()=>({home:{id:teamIdentity().home,kind:'team'},viewer:{id:teamIdentity().viewer},capabilities:{privatePlanning:false,administerMembers:teamIdentity().viewer==='owner'}});
     export const useOptionalHomeContext=()=>new URLSearchParams(location.search).has('teamBoard')?useHomeContext():null;
@@ -90,6 +92,7 @@ beforeAll(async () => {
     bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic', logLevel: 'silent',
     define: { 'process.env.NODE_ENV': '"development"', 'process.env': '{}' },
     plugins: [{ name: 'fixture-data', setup(api) {
+      api.onResolve({filter:/\/work-board$/},()=>({path:'data',namespace:'fixture'}));
       api.onResolve({filter:/\/team-context$/},()=>({path:'data',namespace:'fixture'}));
       api.onResolve({ filter: /^(@\/contexts\/dashboard-context|next\/navigation|@\/hooks\/use-workspaces|@\/hooks\/use-inactivity|@\/components\/spaces\/team-label|@\/components\/team\/team-context|@\/components\/home\/home-context)$/ }, () => ({ path: 'data', namespace: 'fixture' }));
       api.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: fixture, loader: 'js', resolveDir: process.cwd() }));

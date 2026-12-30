@@ -33,7 +33,7 @@ These work from any screen, even while you write.
 | ⌘⇧B | Open the Board on your tasks. |
 | ⌘⇧C | Open the calendar. |
 
-Press a Board or calendar key again to close it. With the Board open, the other Board key switches to the other view. Apps and Schedules and Triggers are in search: press ⌘K and type their name.
+Press a Board or calendar key again to close it. With the Board open, the other Board key switches to the other view. With a chat open over the Board, ⌥J and ⌥K (Alt+J and Alt+K on Windows and Linux) go to the next and previous one in its column, and Esc puts the chat away. Apps and Schedules and Triggers are in search: press ⌘K and type their name.
 
 In a team, ⌘⇧O and ⌘⇧F work, and the Board and calendar keys are off.
 

@@ -60,7 +60,9 @@ import { isArtifactMessage, isRecallMessage } from '@/lib/db/schema';
 import type { ArtifactCursor, ArtifactMessage } from '@/lib/sessions/artifact-messages';
 import { activityReasonForEventSource, isActivity, shouldThrottledBump, type ActivityReason } from '@/lib/sessions/activity';
 import type { ReferencePage, ReferenceRow, ReferenceSection } from '@/lib/sessions/contracts';
-import type { ChatTurnStatus } from '@/lib/sessions/turn-status';
+import { settledByMerge, type ChatTurnStatus } from '@/lib/sessions/turn-status';
+import { isSubagentEvent } from '@/lib/executions/subagent';
+import { NO_RESPONSE_REQUESTED } from '@/lib/executions/conversation';
 import type { ChatGoal } from '@/lib/goals/goal';
 import type { ForkedFrom } from '@/lib/forks/types';
 import { generateToken, hashToken, teamAdmissionToken, type GeneratedToken } from '@/lib/auth/tokens';
@@ -10719,6 +10721,25 @@ export function clearChatTurnStatus(id: string): void {
     .where(and(eq(chatSessions.id, id), isNotNull(chatSessions.turnStatus))).run();
 }
 
+/**
+ * Settle a chat's ask without a reply, or take that back. `at` is the ask the
+ * person was looking at: a newer status, or none, is left alone.
+ */
+export function settleChatTurnStatus(id: string, at: string, settled: boolean): ChatTurnStatus | null {
+  const status = getDb().select({ status: chatSessions.turnStatus }).from(chatSessions).where(eq(chatSessions.id, id)).get()?.status;
+  if (!status || status.at !== at || settled !== status.needsYou) return status ?? null;
+  if (!settled && !status.settledAt) return status;
+  const next: ChatTurnStatus = { ...status, needsYou: !settled, settledAt: settled ? new Date().toISOString() : undefined };
+  return setChatTurnStatus(id, next)?.turnStatus ?? null;
+}
+
+/** A chat's pull request merged. An ask that was only waiting on that merge is settled. True when it was. */
+export function settleMergedAsk(id: string, prNumber: number): boolean {
+  const status = getDb().select({ status: chatSessions.turnStatus }).from(chatSessions).where(eq(chatSessions.id, id)).get()?.status;
+  if (!status || !settledByMerge(status, prNumber)) return false;
+  return !!settleChatTurnStatus(id, status.at, true)?.settledAt;
+}
+
 /** The chat's goal (docs/goals.md), as its harness last reported it. */
 export function setChatGoal(id: string, goal: ChatGoal | null): void {
   getDb().update(chatSessions).set({ goal }).where(eq(chatSessions.id, id)).run();
@@ -11697,6 +11718,25 @@ export function listArtifactMessages(sessionId: string, before?: ArtifactCursor,
     .where(and(eq(chatEvents.sessionId, sessionId), isArtifactMessage(chatEvents),
       before ? sql`(${chatEvents.createdAt}, ${chatEvents.id}) < (${before.createdAt}, ${before.id})` : undefined))
     .orderBy(desc(chatEvents.createdAt), desc(chatEvents.id)).limit(limit).all().map(row => hydrateRow(row));
+}
+
+/** Newest rows looked at for a chat's own last words. A subagent's text sits among them. */
+const LAST_REPLY_ROWS = 20;
+
+/**
+ * What the chat's agent said last, for Board's cards: its answer once the
+ * turn is over, or its newest progress note while it works. Never a
+ * subagent's words. A few rows off the message index, whatever the length of
+ * the chat.
+ */
+export function lastAgentReply(sessionId: string): string | null {
+  const rows = getDb().select({
+    content: sql<string | null>`${chatEvents.content}`,
+    externalParentToolCallId: sql<string | null>`${chatEvents.externalParentToolCallId}`,
+  }).from(sql`${chatEvents} INDEXED BY idx_chat_events_artifact_message`)
+    .where(and(eq(chatEvents.sessionId, sessionId), isArtifactMessage(chatEvents), eq(chatEvents.source, 'agent')))
+    .orderBy(desc(chatEvents.createdAt), desc(chatEvents.id)).limit(LAST_REPLY_ROWS).all();
+  return rows.find((row) => !isSubagentEvent(row) && row.content?.trim() && row.content.trim() !== NO_RESPONSE_REQUESTED)?.content ?? null;
 }
 
 /**

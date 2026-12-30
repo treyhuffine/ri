@@ -5,6 +5,7 @@
  * same checks, write the same row and dispatch the same way, so a queued
  * message is in every way the message it would have been if typed then.
  */
+import type { SentFrom } from '@/lib/sessions/sent-from';
 import type { Attachment, ChatEventRecord, WorkerCommandActor } from '@/db/types';
 import { invokedSkillNames } from '@/lib/agent-skills/parse-invocation';
 import { SourceError } from '@/lib/chat-sources/service';
@@ -112,6 +113,8 @@ export interface HumanMessageInput {
   limitContinue?: boolean;
   /** Ri's own message taking the work up again after a restart (docs/goals.md), saved in its `raw`. */
   afterRestart?: boolean;
+  /** Written on Board (src/lib/sessions/sent-from.ts), saved in its `raw`. */
+  sentFrom?: SentFrom;
   /** The row exists already: health's orphan logic decides whether it goes. */
   isExistingRetry: boolean;
   /** Called once a new row is saved, in the same tick. */
@@ -125,7 +128,7 @@ export interface HumanMessageInput {
  */
 export async function sendHumanMessage(session: ChatSession, input: HumanMessageInput): Promise<{ ok: true; row: ChatEventRecord } | OperationFailure> {
   const id = session.id;
-  const { content, attachments, senderSessionId, actor, connectedContext, sentLater, limitContinue, afterRestart, writtenAt, isExistingRetry } = input;
+  const { content, attachments, senderSessionId, actor, connectedContext, sentLater, limitContinue, afterRestart, writtenAt, sentFrom, isExistingRetry } = input;
   // Held from the moment a fresh message is saved until its dispatch has it.
   let releaseMessage: (() => void) | null = null;
   // This message is the one its title comes from, until naming starts or it goes nowhere.
@@ -172,13 +175,14 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
     // decision happens below: on retry we delegate to the health
     // check's orphan logic instead of unconditionally firing.
     const inserted = insertChatEvent({
-      ...(connectedContext || sentLater || limitContinue || afterRestart || writtenAt ? {
+      ...(connectedContext || sentLater || limitContinue || afterRestart || writtenAt || sentFrom ? {
         raw: {
           ...(connectedContext ? { connectedAppContext: connectedContext } : {}),
           ...(sentLater ? { sentLater } : {}),
           ...(limitContinue ? { limitContinue: true } : {}),
           ...(afterRestart ? { afterRestart: true } : {}),
           ...(writtenAt ? { writtenAt } : {}),
+          ...(sentFrom ? { sentFrom } : {}),
         },
       } : {}),
       id: input.id,

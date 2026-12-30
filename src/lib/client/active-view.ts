@@ -14,7 +14,7 @@ export const HOME_VIEW: ActiveView = { kind: 'home' };
  * Query names Ri keeps for itself on every page, an app's included, so an
  * app's query never holds them: the view's own, the slideouts, and the
  * overlays that open over any view and keep themselves in the URL, the Board
- * (`board`, `boardFocus`, `boardOlder`), the Calendar (`calendar`), Code review
+ * (`board`, `boardFocus`, `boardOlder`, `boardChat`), the Calendar (`calendar`), Code review
  * (`codeReview`) and Settings (`settings`, `plugin`). Opening one of those over an app is not the app
  * going somewhere else. Read as the app's own, `board` and `calendar` changed
  * the view as they opened, which closed them at once and reloaded the app.
@@ -22,7 +22,7 @@ export const HOME_VIEW: ActiveView = { kind: 'home' };
 const NATIVE_QUERY_KEYS = new Set([
   'session', 'message', 'history', 'agent', 'tab', 'chat', 'skill',
   'task', 'note', 'area',
-  'board', 'boardFocus', 'boardOlder', 'calendar', 'codeReview', 'settings', 'plugin',
+  'board', 'boardFocus', 'boardOlder', 'boardChat', 'calendar', 'codeReview', 'settings', 'plugin',
 ]);
 
 export const executionView = (id: string, eventId?: string, history = false): ActiveView => ({ kind: 'execution', id, ...(eventId ? { eventId } : {}), ...(history ? { history: true } : {}) });

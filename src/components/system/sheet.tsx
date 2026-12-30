@@ -14,7 +14,7 @@ import {
 } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
 import { IconButton } from './icon-button';
-import { overlayVariants, type OverlayDrawing } from './overlay';
+import { overlayVariants, stayOpenForToasts, type OverlayDrawing } from './overlay';
 export { Sheet, SheetTrigger, SheetClose };
 const sheetVariants = cva('ri-sheet', {
   variants: {
@@ -35,6 +35,7 @@ export function SheetFrame({
   padding = 'none',
   className,
   animated = false,
+  onInteractOutside,
   ...props
 }: SheetFrameProps) {
   return (
@@ -42,6 +43,7 @@ export function SheetFrame({
       data-slot="sheet-content"
       data-side={side}
       data-motion={animated || undefined}
+      onInteractOutside={stayOpenForToasts(onInteractOutside)}
       className={cn(
         overlayVariants({ kind: 'sheet', padding }),
         side && sheetVariants({ side }),

@@ -8,6 +8,7 @@ import { useQuickCaptureOpen, setQuickCaptureOpen, toggleQuickCapture } from '@/
 import type { Theme, ThemePreference, WorkMode, ActiveView, AnyPanelTab, PanelId, MobileTab, Task, StreamEvent } from '@/types/dashboard';
 import { hot } from '@/lib/_debug/hot-path';
 import { DEFAULT_HOME_PANELS, panelForTab } from '@/lib/client/home-panels';
+import { withoutBoard } from '@/lib/client/task-board';
 import {
   HOME_VIEW,
   activeSessionIdOf,
@@ -529,7 +530,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     if (team && (tab === 'chat' || tab === 'tasks' || tab === 'notes')) {
       setActiveViewLocal(HOME_VIEW);
       setMobileTab(tab);
-      const params = applyViewToSearchParams(new URLSearchParams(window.location.search), HOME_VIEW);
+      const params = withoutBoard(applyViewToSearchParams(new URLSearchParams(window.location.search), HOME_VIEW));
       params.delete('agentTab');
       params.set('view', tab === 'tasks' ? 'board' : tab);
       window.history.pushState(null, '', `${window.location.pathname}?${params}`);
@@ -589,14 +590,15 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   // router transition. Other query params are preserved so future surfaces
   // (?task=, ?note=) can compose. Switching tabs within one agent replaces
   // the history entry rather than pushing one, so Back leaves the agent
-  // instead of stepping through every tab visited.
+  // instead of stepping through every tab visited. The Board stays with the
+  // address it was open at (`withoutBoard`).
   // `activeExecutionId` is intentionally NOT touched here — ExecutionView
   // owns it (set from the loaded session, cleared on unmount), which keeps
   // click-nav and Back/Forward symmetric (the latter never calls this).
   const setActiveView = useCallback((view: ActiveView, opts: { replace?: boolean } = {}) => {
     setActiveViewLocal(view);
     if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
+    const params = withoutBoard(new URLSearchParams(window.location.search));
     const current = team ? teamDashboardView(params) : viewFromSearchParams(params, window.location.pathname);
     if (team) { params.delete('view'); params.delete('agentTab'); params.delete('panel'); params.delete('settings'); }
     const tabOnly = current.kind === 'agent' && view.kind === 'agent' && current.id === view.id;

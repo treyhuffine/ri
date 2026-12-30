@@ -49,6 +49,8 @@ export interface TranscriptResult {
   lastAt: string;
   /** Id of the last visible agent reply, for reviews. */
   lastAgentEventId: string | null;
+  /** What the agent said last. */
+  lastAgentText: string | null;
 }
 
 const CLAUDE_TOOLS = ['Task', 'Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'TodoWrite', 'WebFetch', 'WebSearch'];
@@ -159,7 +161,7 @@ export async function writeTranscript(session: ChatSessionRecord, spec: Transcri
     }
   }
   endTurn();
-  return { firstAt, firstUserAt, lastAt: t, lastAgentEventId };
+  return { firstAt, firstUserAt, lastAt: t, lastAgentEventId, lastAgentText: lastSay };
 }
 
 /** Shorthand for the common Claude tools, so scripts read like a session. */

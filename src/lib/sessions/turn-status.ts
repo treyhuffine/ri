@@ -25,6 +25,33 @@ export interface ChatTurnStatus {
   at: string;
   /** A pull request watch wrote this one, not the agent (src/lib/github/watch/service.ts). */
   watchId?: string;
+  /**
+   * When an ask was settled without a reply: the person marked it already done
+   * on Board, or the pull request it asked them to merge was merged. It turns
+   * `needsYou` off, so every list reads it as no longer waiting on them.
+   */
+  settledAt?: string;
+}
+
+/** More than a merge to do, so a merged pull request doesn't settle it. */
+const ALSO_ASKS = /\b(then|after|once|and (?!(?:I |I['’]ll )?merge\b)\w+|deploy|release|restart|update|install|publish|test|try|pick|choose|decide|answer)\b/i;
+
+/**
+ * Whether the line asks for a merge and nothing else ("Merge #41", "Review and
+ * merge the login fix", "OK to merge PR #41?"). Once that pull request is
+ * merged, nothing is left to do. A line that asks for more ("Merge #41, then
+ * restart") stays until the person says so: a missed ask costs more than one
+ * that lingers.
+ */
+export function asksOnlyToMerge(line: string): boolean {
+  return /\bmerge\b/i.test(line) && !ALSO_ASKS.test(line);
+}
+
+/** Whether a merged pull request is the one this status was waiting on. */
+export function settledByMerge(status: ChatTurnStatus | null | undefined, prNumber: number): boolean {
+  if (!status?.needsYou || !asksOnlyToMerge(status.line)) return false;
+  const named = [...status.line.matchAll(/#(\d+)\b/g)].map((match) => Number(match[1]));
+  return named.length === 0 || (named.length === 1 && named[0] === prNumber);
 }
 
 /**

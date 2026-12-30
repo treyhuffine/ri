@@ -19,9 +19,12 @@ const OTHER_VALUE = '__other__';
 export function QuestionCard({
   pending,
   sessionId,
+  plain = false,
 }: {
   pending: PendingQuestion;
   sessionId: string;
+  /** Its surroundings already say the agent is waiting on an answer. */
+  plain?: boolean;
 }) {
   const resolve = useResolvePendingInput(sessionId);
   // For each question index: which structured-option labels are selected
@@ -96,7 +99,7 @@ export function QuestionCard({
 
   return (
     <Card padding="none" className="overflow-hidden animate-in fade-in slide-in-from-bottom-1 duration-200">
-      <div className="flex items-center gap-2.5 px-3.5 py-2 bg-foreground/5 border-b border-foreground/15">
+      {(!plain || isMulti || pending.questions.length > 1) && <div className="flex items-center gap-2.5 px-3.5 py-2 bg-foreground/5 border-b border-foreground/15">
         <HelpCircle size={12} className="text-foreground/80 shrink-0" />
         <div className="flex-1 min-w-0">
           <div className="text-[11.5px] font-semibold text-foreground truncate">
@@ -113,7 +116,7 @@ export function QuestionCard({
             multi
           </StatusBadge>
         )}
-      </div>
+      </div>}
 
       <div className="px-4 pt-3 pb-2">
         <div className="text-[13px] font-medium text-foreground leading-snug">

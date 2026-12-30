@@ -6,6 +6,7 @@ import {
   type ElementType,
 } from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
+import type { DialogContentPrimitive } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { toneClass, type ContentTone } from './callout';
 
@@ -33,6 +34,21 @@ export const overlayVariants = cva('ri-overlay', {
     },
   },
 });
+/** Radix's report of a click or a focus outside a window. */
+type InteractOutside = NonNullable<ComponentPropsWithRef<typeof DialogContentPrimitive>['onInteractOutside']>;
+
+/**
+ * A toast is drawn over every window, so using one (Undo, Close) isn't leaving
+ * the window under it. Without this, clicking a toast's button closes the
+ * window first.
+ */
+export function stayOpenForToasts(onInteractOutside?: InteractOutside): InteractOutside {
+  return (event) => {
+    const target = event.detail.originalEvent.target;
+    if (target instanceof Element && target.closest('[data-sonner-toaster]')) event.preventDefault();
+    onInteractOutside?.(event);
+  };
+}
 export const frameHeightVariants = cva('', { variants: { height: {
   chat: 'ri-frame-height--chat', document: 'ri-frame-height--document', form: 'ri-frame-height--form',
   application: 'ri-frame-height--application', settings: 'ri-frame-height--settings', fit: 'ri-frame-height--fit',

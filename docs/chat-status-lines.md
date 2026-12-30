@@ -31,7 +31,7 @@ Only execution chats get the rule. Agents' main chats already show their last me
 
 A chat with several tabs shows the line of the tab its row opens (`rollUpChat` in `src/lib/sessions/chat-rollup.ts`), never the newest tab's over another one's question. Among unread tabs, one that needs you opens before a newer one that only reports.
 
-Recency stays the order. The size of your part and what it unblocks are on the row, so you weigh value yourself: agents can't know what matters most to you, and a score would guess.
+Recency stays the order in every list. Only Board groups asks by size ([board-trial.md](board-trial.md)), newest first within each. The size of your part and what it unblocks are on the row, so you weigh value yourself: agents can't know what matters most to you, and a score would guess.
 
 ## How long it lasts
 
@@ -40,6 +40,15 @@ Stored on the chat as `chat_sessions.turn_status` (JSON, null until set, migrati
 - **A new message to the chat clears it** (`insertChatEvent`, a `user` or `cron` event): a new turn starts, so the last line no longer says where things stand. A live turn the harness starts on its own also clears the previous line at the start of the turn.
 - **Reading a chat leaves its line.** A chat goes read the same way with or without a status ([chat-sessions.md](chat-sessions.md#ux-rules)), and the line stays on the row until a new message clears it.
 - **Turning status lines off** clears every status and drops the rule, so the app is as it was. Agents that call the tool anyway are refused.
+
+## Asks that are already done
+
+A reply was the only thing that ended an ask, so one you had dealt with somewhere else (merged the pull request on GitHub, restarted the server) kept saying it needed you. Two more things settle one:
+
+- **The pull request it asked you to merge is merged**, from Ri or anywhere else. Ri settles it when it merges the pull request itself, or next reads it and finds it merged (`settleMergedAsk`). Only for a line that asks for a merge and nothing else (`asksOnlyToMerge`), naming that pull request or none. "Merge #41, then restart" stays, since a missed ask costs more than one that lingers.
+- **Already done**, on Board. Nothing is sent to the agent, and Undo takes it back.
+
+A settled ask keeps its line, with `needsYou` off and `settledAt` set, so every list reads it as no longer waiting on you. It isn't read or unread because of it. `at` names the ask that was on screen, so one the agent wrote since is never settled by mistake.
 
 ## Tried and removed
 

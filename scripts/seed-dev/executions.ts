@@ -5,7 +5,8 @@
  * finished and waiting for review (unread), waiting on an answer, a PR with a
  * preview and an accepted review, a failed setup script, pinned, a Codex
  * session with uncommitted changes, a plain-folder agent, and archived work
- * merged into main.
+ * merged into main. Most carry the status line their agent left, and some a
+ * handoff, so Board has asks of every size next to finished work.
  *
  * `startAt` anchors the transcript. Branch commits land at offsets from it
  * so the history reads as the agent's own.
@@ -15,6 +16,8 @@ import type { Step } from './chat';
 import { tools } from './chat';
 import type { AgentSlug } from './tasks';
 import type { SeedFileName } from './files';
+import type { ChatTurnStatus } from '../../src/lib/sessions/turn-status';
+import type { WorkResultWalkthrough } from '../../src/lib/db/schema';
 import { daysAgo, hoursAgo, minutesAgo } from './time';
 import { syncQueueOriginal } from './projects';
 
@@ -54,6 +57,10 @@ export interface ExecutionDef {
   folderFiles?: Record<string, string>;
   /** Seed files attached to Maya's first message. */
   firstMessageAttachments?: SeedFileName[];
+  /** The line the agent left when it stopped (docs/chat-status-lines.md). */
+  status?: Pick<ChatTurnStatus, 'line'> & Partial<Pick<ChatTurnStatus, 'needsYou' | 'effort' | 'unblocks'>>;
+  /** The handoff it saved with its last reply. The body is that reply. */
+  handoff?: Pick<WorkResultWalkthrough, 'nextStep' | 'decision' | 'checked' | 'notChecked'> & { pictures?: SeedFileName[] };
   steps: Step[];
 }
 
@@ -174,6 +181,14 @@ export const executions: ExecutionDef[] = [
     taskTitle: 'Fix offline sync dropping sightings',
     startAt: hoursAgo(3.2),
     seen: false,
+    status: { line: 'Push the sync fix as a PR, or bump the TestFlight build first?', needsYou: true, effort: 'quick', unblocks: 'testers stop losing sightings' },
+    handoff: {
+      checked: ['6 tests pass, including the app killed mid-upload and an upload that fails'],
+      decision: { question: 'Open a PR, or bump the TestFlight build first?', options: [
+        { label: 'Open the PR', message: 'Push the branch and open the PR.', recommended: true },
+        { label: 'Bump TestFlight first', message: 'Bump the build number for TestFlight first, then open the PR.' },
+      ] },
+    },
     firstMessageAttachments: ['sync-bug-screenshot.png'],
     commits: [
       { afterMin: 3, message: 'Persist the pending queue to disk', files: { 'Fieldnote/Storage/SightingStore.swift': storeFixed } },
@@ -211,6 +226,11 @@ export const executions: ExecutionDef[] = [
     taskTitle: 'Voice notes: transcribe on device',
     startAt: daysAgo(1, 20, 40),
     seen: true,
+    status: { line: 'Pick where bird names come from: a bundled list or eBird', needsYou: true, effort: 'minutes', unblocks: 'voice notes for 1.0' },
+    handoff: { decision: { question: 'Where should the species names come from?', options: [
+      { label: 'Bundled list', detail: 'Works offline, about a day of data work.', message: 'Go with the bundled regional list for 1.0.', recommended: true },
+      { label: 'eBird data', detail: 'Better odds per place, but it needs a key and the network.', message: 'Use the eBird frequency data.' },
+    ] } },
     commits: [
       { afterMin: 4, message: 'WIP: on-device transcriber with species hints', files: { 'Fieldnote/Voice/Transcriber.swift': transcriberWip } },
     ],
@@ -243,6 +263,8 @@ export const executions: ExecutionDef[] = [
     prNumber: 12,
     previewUrl: 'https://deploy-preview-12--fieldnote.netlify.app',
     review: 'accepted',
+    status: { line: 'Merge PR #12, the landing page is ready', needsYou: true, effort: 'quick', unblocks: 'the waitlist can open' },
+    handoff: { nextStep: { label: 'Merge PR #12', message: 'Looks good. Merge PR #12.' }, pictures: ['fieldnote-onboarding.png'] },
     commits: [
       { afterMin: 3, message: 'Hero, three feature cards and the waitlist form', files: {
         'src/components/Hero.astro': "<section class=\"hero\">\n  <h1>Hear a bird? Just talk.</h1>\n  <p>Fieldnote turns what you say into a sighting log, even with no signal on the trail.</p>\n  <a class=\"cta\" href=\"#waitlist\">Join the waitlist</a>\n</section>\n",
@@ -280,6 +302,7 @@ export const executions: ExecutionDef[] = [
     taskTitle: 'Subscription: let customers skip a month',
     startAt: hoursAgo(26),
     seen: false,
+    status: { line: 'Retry setup, the install could not reach npm', needsYou: true, effort: 'quick', unblocks: 'skipping a month gets built' },
     setupScriptError:
       ' ERR_PNPM_META_FETCH_FAIL  GET https://registry.npmjs.org/hono: request to https://registry.npmjs.org/hono failed, reason: getaddrinfo ENOTFOUND registry.npmjs.org\n\nThis error happened while installing the dependencies of tidewater-shop@0.0.0\nExit code 1',
     steps: [
@@ -302,6 +325,8 @@ export const executions: ExecutionDef[] = [
     startAt: daysAgo(3, 14, 5),
     seen: true,
     pinned: true,
+    status: { line: 'The Guji chart has rate of rise and markers, nothing needed' },
+    handoff: { pictures: ['roast-curve-guji.png'] },
     push: true,
     commits: [
       { afterMin: 2, message: 'Plot bean and environment temperature from an alog', files: {
@@ -336,6 +361,8 @@ export const executions: ExecutionDef[] = [
     taskTitle: 'Refactor roast log parser into a package',
     startAt: daysAgo(1, 11, 20),
     seen: true,
+    status: { line: 'Parser split into a package, tests pass, not committed yet' },
+    handoff: { nextStep: { label: 'Switch the chart over', message: 'Yes, switch the chart to the new model and commit it all.' } },
     uncommitted: {
       'roastlab/artisan/__init__.py': 'from .model import RoastLog\nfrom .reader import read_alog\n\n__all__ = ["RoastLog", "read_alog"]\n',
       'roastlab/artisan/model.py': 'from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass RoastLog:\n    title: str\n    roaster: str\n    charge_kg: float\n    yield_kg: float\n    seconds: list[float]\n    bean_temp: list[float]\n    env_temp: list[float]\n    dry_end: int\n    first_crack: int\n    drop: int\n    drop_temp: float\n\n    @property\n    def development_pct(self) -> float:\n        return (self.drop - self.first_crack) / self.drop * 100\n\n    @property\n    def weight_loss_pct(self) -> float:\n        return (1 - self.yield_kg / self.charge_kg) * 100\n',
@@ -365,6 +392,8 @@ export const executions: ExecutionDef[] = [
     taskTitle: 'Organize 2026 tax documents',
     startAt: daysAgo(1, 9, 30),
     seen: false,
+    status: { line: 'Checklist and summary written, 5 documents still missing' },
+    handoff: { nextStep: { label: 'Draft a note to Priya', message: 'Draft a short note to Priya with the summary and the 1099-K point.' } },
     folderFiles: {
       'taxes/2026/checklist.md': '# 2026 taxes: what we have and what is missing\n\n## Have\n\n- [x] W-2, Theo (Linden USD): wages 71,480, withheld 6,912\n- [x] 1099-K, Square (Tidewater): gross 184,233.17\n- [x] 1098 mortgage interest, Linden Credit Union (acct ...2291): 9,402.55\n- [x] After-school care receipts, Jan to Sep: 3,240\n\n## Missing\n\n- [ ] After-school care, Oct to Dec (ask Little Acorns in January)\n- [ ] Tidewater K-1 from Priya (after the LLC return)\n- [ ] Q4 estimated tax payment confirmation (due Jan 15)\n- [ ] 529 contribution statement for Ruby\n- [ ] Charitable receipts (garden co-op donation in May?)\n',
       'taxes/2026/summary.md': '# 2026 tax summary (draft)\n\nPrepared from the documents in `inbox/`. Originals untouched.\n\n| Item | Amount | Source |\n| --- | ---: | --- |\n| Theo wages | 71,480.00 | W-2 |\n| Federal withheld | 6,912.00 | W-2 |\n| Tidewater gross (1099-K) | 184,233.17 | Square |\n| Mortgage interest | 9,402.55 | 1098 |\n| Child care, Jan to Sep | 3,240.00 | Little Acorns |\n\nThe 1099-K is gross card volume, not profit. Priya needs it to reconcile against the books.\n',
@@ -378,6 +407,89 @@ export const executions: ExecutionDef[] = [
       write('taxes/2026/checklist.md', '# 2026 taxes: what we have and what is missing\n...'),
       write('taxes/2026/summary.md', '# 2026 tax summary (draft)\n...'),
       { say: "Made two new files next to the inbox, nothing moved:\n\n- **taxes/2026/checklist.md**: 4 documents in hand, 5 still missing. The big ones are the Tidewater K-1 (Priya produces it after the LLC return) and Q4 after-school receipts.\n- **taxes/2026/summary.md**: a one-page table for Priya.\n\nHeads up: the 1099-K shows $184,233 in gross card volume. That's not profit, so it's worth a line to Priya so it gets reconciled against the books rather than taken at face value." },
+    ],
+  },
+
+  // ─── A long read before the agent goes on ───────────────────
+  {
+    key: 'wholesale-pricing',
+    agent: 'tidewater-shop',
+    label: 'Wholesale price tiers for cafes',
+    harness: 'claude',
+    model: 'opus',
+    startAt: hoursAgo(7),
+    seen: false,
+    status: { line: 'Read the three price tiers and choose what a cafe pays', needsYou: true, effort: 'block', unblocks: 'the wholesale page and the Grain & Gather renewal' },
+    steps: [
+      { user: 'We quote every cafe by hand. Look at the last year of wholesale orders and suggest tiers we can put on the site.' },
+      { think: '' },
+      read('src/pricing.ts', 'export const CASE_BAGS = 4;\nexport const PRICE_PER_5LB_CENTS = { ... };'),
+      { say: "I went through the 214 wholesale orders from the last year. Three tiers fit how cafes really buy:\n\n- **2 to 5 cases a month:** list price. 11 cafes.\n- **6 to 14 cases:** 6% off. 7 cafes, and most of them already get about this.\n- **15 or more:** 11% off. Only Grain & Gather and Harbor Bread today.\n\nThat costs about $310 a month against what you charge now, nearly all of it from two cafes you quoted high in spring. If 6% feels like too much, 4% still moves four of the seven up to a bigger order.\n\nThe full table, cafe by cafe, is in the chat. I need you to settle the three numbers before I put them on the site, since cafes will hold you to them." },
+    ],
+  },
+
+  // ─── Finished, unread, nothing needed ───────────────────────
+  {
+    key: 'life-list',
+    agent: 'fieldnote-ios',
+    label: 'Life list: sort by most recent sighting',
+    harness: 'claude',
+    model: 'sonnet',
+    startAt: hoursAgo(5),
+    seen: false,
+    status: { line: 'Life list sorts by most recent, on a branch with tests' },
+    handoff: { nextStep: { label: 'Open a PR', message: 'Open a PR for it.' }, checked: ['8 tests pass'] },
+    steps: [
+      { user: 'The life list should open on what I saw most recently, not A to Z.' },
+      bash('swift test 2>&1 | tail -2', 'Test Suite passed.\n Executed 8 tests, with 0 failures', 'Run the test suite', 21),
+      { say: 'The life list now opens on your most recent sighting, and the sort button still offers A to Z. It remembers the last choice. Birds you have never logged stay at the end. 8 tests pass, two of them new.' },
+    ],
+  },
+  {
+    key: 'green-stock',
+    agent: 'roast-lab',
+    label: 'How much green coffee is left',
+    harness: 'claude',
+    model: 'sonnet',
+    startAt: hoursAgo(2.4),
+    seen: false,
+    status: { line: 'Guji runs out around the 14th at the current pace' },
+    steps: [
+      { user: 'How much Guji do we have left, and when do we run out?' },
+      bash('uv run python -m roastlab.stock guji', 'on hand 138.5 kg\n7-day use 9.6 kg/day', 'Check the stock', 3),
+      { say: 'You have 138 kg of Guji left. At the pace of the last week, 9.6 kg a day, it runs out in about two weeks. Your importer has taken 9 to 12 days on the last three orders, so ordering this week leaves a small cushion.' },
+    ],
+  },
+  {
+    key: 'waitlist-spam',
+    agent: 'fieldnote-site',
+    label: 'Stop spam in the waitlist',
+    harness: 'claude',
+    model: 'opus',
+    startAt: hoursAgo(9),
+    seen: false,
+    status: { line: 'Try the waitlist form on your phone, spam is blocked now', needsYou: true, effort: 'minutes', unblocks: 'I can delete the 41 fake signups' },
+    steps: [
+      { user: 'We got 40 signups overnight and they all look fake. Can you block them without a captcha?' },
+      { think: '' },
+      edit('src/components/WaitlistForm.astro', '<button type="submit">', '<input name="company" hidden />\n  <button type="submit">'),
+      { say: "Spam is blocked now. The form has a field people never see, and anything that fills it is dropped. It also refuses a form sent within two seconds of the page loading. No captcha.\n\nI replayed the 41 signups from last night and all of them were refused. One thing I can't check from here: autofill on a real phone can fill hidden fields. Could you sign up once from your phone? If it goes through I'll delete the fake ones." },
+    ],
+  },
+  {
+    key: 'garden-order',
+    agent: 'household',
+    label: 'Seed order for the spring garden',
+    harness: 'claude',
+    model: 'sonnet',
+    startAt: daysAgo(1, 19, 10),
+    seen: false,
+    status: { line: 'Seed list is ready, $46 with shipping' },
+    handoff: { nextStep: { label: 'Swap in two peppers', message: 'Swap one tomato for a second pepper and update the total.' } },
+    steps: [
+      { user: 'Put together a seed order for the two raised beds. Ruby wants to grow something she can eat off the plant.' },
+      write('garden/spring-order.md', '# Spring seed order\n\n- Sugar snap peas\n- Sungold tomatoes\n...'),
+      { say: "The list is in garden/spring-order.md: 9 packets, $46 with shipping. For Ruby there are sugar snap peas and Sungold tomatoes, both good straight off the plant. Everything on it fits two 4 by 8 beds with the spacing on the packets." },
     ],
   },
 

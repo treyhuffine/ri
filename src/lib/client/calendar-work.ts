@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 
 /**
  * Where Ri shows work (docs/work-view.md), two switches that don't touch each
@@ -20,7 +20,8 @@ export function parseCalendarWork(raw: unknown): boolean {
   return raw !== '0';
 }
 
-function workSwitch(key: string) {
+/** A switch that's on to start and remembered per browser, under `key`. */
+export function workSwitch(key: string) {
   const changeEvent = `ri:${key}-changed`;
 
   function read(): boolean {
@@ -53,7 +54,11 @@ function workSwitch(key: string) {
     window.dispatchEvent(new Event(changeEvent));
   }
 
-  return { read, subscribe, set };
+  function use(): { on: boolean; setOn: (on: boolean) => void } {
+    return { on: useSyncExternalStore(subscribe, read, () => true), setOn: set };
+  }
+
+  return { set, use };
 }
 
 const calendarWork = workSwitch(CALENDAR_WORK_KEY);
@@ -62,14 +67,5 @@ const hudWork = workSwitch(HUD_WORK_KEY);
 export const setCalendarWork = calendarWork.set;
 export const setHudWork = hudWork.set;
 
-export function useCalendarWork(): { on: boolean; setOn: (on: boolean) => void } {
-  const on = useSyncExternalStore(calendarWork.subscribe, calendarWork.read, () => true);
-  const setOn = useCallback((next: boolean) => setCalendarWork(next), []);
-  return { on, setOn };
-}
-
-export function useHudWork(): { on: boolean; setOn: (on: boolean) => void } {
-  const on = useSyncExternalStore(hudWork.subscribe, hudWork.read, () => true);
-  const setOn = useCallback((next: boolean) => setHudWork(next), []);
-  return { on, setOn };
-}
+export const useCalendarWork = calendarWork.use;
+export const useHudWork = hudWork.use;

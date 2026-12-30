@@ -117,6 +117,50 @@ describe('a status that waits on the person', () => {
   });
 });
 
+describe('settling an ask without a reply', () => {
+  const at = '2026-12-01T10:00:00.000Z';
+  const merge = { line: 'Merge #41, the login fix', needsYou: true, effort: 'quick' as const, unblocks: 'the release', at };
+
+  it('stops it waiting on the person everywhere, keeps its line, and can be taken back', async () => {
+    const { q, chat } = await executionChat();
+    q.setChatTurnStatus(chat.id, merge);
+    expect(q.settleChatTurnStatus(chat.id, at, true)).toMatchObject({ line: merge.line, needsYou: false, settledAt: expect.any(String) });
+    expect(q.getChatSession(chat.id)?.turnStatus?.needsYou).toBe(false);
+    // Saying it twice changes nothing.
+    const first = q.getChatSession(chat.id)?.turnStatus;
+    expect(q.settleChatTurnStatus(chat.id, at, true)).toEqual(first);
+    q.settleChatTurnStatus(chat.id, at, false);
+    expect(q.getChatSession(chat.id)?.turnStatus).toEqual(merge);
+  });
+
+  it("leaves a newer ask alone, and doesn't turn a report into an ask", async () => {
+    const { q, chat } = await executionChat();
+    q.setChatTurnStatus(chat.id, { ...merge, at: '2026-12-02T10:00:00.000Z' });
+    q.settleChatTurnStatus(chat.id, at, true);
+    expect(q.getChatSession(chat.id)?.turnStatus?.needsYou).toBe(true);
+    q.setChatTurnStatus(chat.id, { ...merge, needsYou: false });
+    q.settleChatTurnStatus(chat.id, at, false);
+    expect(q.getChatSession(chat.id)?.turnStatus?.needsYou).toBe(false);
+  });
+
+  it('happens by itself once the pull request it asked them to merge is merged', async () => {
+    const { q, chat } = await executionChat();
+    q.setChatTurnStatus(chat.id, merge);
+    expect(q.settleMergedAsk(chat.id, 40)).toBe(false);
+    expect(q.settleMergedAsk(chat.id, 41)).toBe(true);
+    expect(q.getChatSession(chat.id)?.turnStatus).toMatchObject({ needsYou: false, settledAt: expect.any(String) });
+    expect(q.settleMergedAsk(chat.id, 41)).toBe(false);
+  });
+
+  it('only when merging was the whole ask', async () => {
+    const { asksOnlyToMerge } = await import('./turn-status');
+    for (const line of ['Merge #41', 'Review and merge the login fix', 'OK to merge PR #41?', 'Say go and I merge #41']) expect([line, asksOnlyToMerge(line)]).toEqual([line, true]);
+    for (const line of ['Merge #41, then restart Ri', 'Merge #41 and deploy', 'Test the preview, then merge', 'Pick A or B before I merge', 'Try it on your phone', 'The merge failed, restart it']) {
+      expect([line, asksOnlyToMerge(line)]).toEqual([line, false]);
+    }
+  });
+});
+
 describe('the rule in the brief', () => {
   it("rides an execution's messages while status lines are on, and nothing else", async () => {
     const { q, chat } = await executionChat();

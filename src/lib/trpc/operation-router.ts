@@ -141,6 +141,8 @@ import * as operation116 from "@/lib/server/operations/sessions/[id]";
 import * as operation117 from "@/lib/server/operations/sessions/[id]/archive";
 import * as operation118 from "@/lib/server/operations/sessions/[id]/auto-merge";
 import * as operation119 from "@/lib/server/operations/sessions/[id]/background-tasks";
+import * as sessionBoardCard from "@/lib/server/operations/sessions/[id]/board-card";
+import * as sessionSettleAsk from "@/lib/server/operations/sessions/[id]/settle-ask";
 import * as sessionPlan from "@/lib/server/operations/sessions/[id]/plan";
 import * as operation120 from "@/lib/server/operations/sessions/[id]/close-chat";
 import * as operation121 from "@/lib/server/operations/sessions/[id]/commit";
@@ -517,6 +519,8 @@ export const internalRouters = {
     archivePost: sp.input(operation117.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation117.POST(input, operationContext(ctx.request, input, "/sessions/[id]/archive")))),
     autoMergePost: sharedActionProcedure('openAgentTerminal').input(operation118.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation118.POST(input, operationContext(ctx.request, input, "/sessions/[id]/auto-merge")))),
     backgroundTasksGet: sp.input(operation119.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation119.GET(input, operationContext(ctx.request, input, "/sessions/[id]/background-tasks")))),
+    boardCardGet: sp.input(sessionBoardCard.GETInput).query(async ({ input, ctx }) => unwrapOperation(await sessionBoardCard.GET(input, operationContext(ctx.request, input, "/sessions/[id]/board-card")))),
+    settleAskPost: sp.input(sessionSettleAsk.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await sessionSettleAsk.POST(input, operationContext(ctx.request, input, "/sessions/[id]/settle-ask")))),
     planGet: sp.input(sessionPlan.GETInput).query(async ({ input, ctx }) => unwrapOperation(await sessionPlan.GET(input, operationContext(ctx.request, input, "/sessions/[id]/plan")))),
     closeChatPost: sp.input(operation120.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation120.POST(input, operationContext(ctx.request, input, "/sessions/[id]/close-chat")))),
     commitPost: sp.input(operation121.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation121.POST(input, operationContext(ctx.request, input, "/sessions/[id]/commit")))),

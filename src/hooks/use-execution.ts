@@ -1,3 +1,4 @@
+import { useAnswerPlace } from '@/contexts/answered-context';
 import { invalidateWorkspaceViews } from '@/lib/query/work-view-invalidation';
 import { usePersonalServices } from '@/components/home/use-personal-services';
 import { compareTranscriptEvents } from '@/lib/api/dto/chat-event';
@@ -799,6 +800,7 @@ export function useOpenCodeHere(sessionId: string) {
 
 export function useSendMessage(id: string) {
   const qc = useQueryClient();
+  const place = useAnswerPlace();
   const copyPad = useScratchpadCopy(id);
   const clientStatus = useClientEventStatus(id);
   const eventsKey = ['session', id, 'events'] as const;
@@ -815,6 +817,7 @@ export function useSendMessage(id: string) {
         eventId: input.eventId,
         scratchpad: input.scratchpad,
         scratchpadVersion: input.scratchpadVersion,
+        sentFrom: place?.sentFrom,
       }),
     onMutate: (input) => {
       // Optimistic insert. The user's message lands in the transcript
@@ -899,6 +902,7 @@ export function useSendMessage(id: string) {
       qc.invalidateQueries({ queryKey: ['session', id] });
       qc.invalidateQueries({ queryKey: trpc.sessions.runtimeStatusGet.queryKey({ params: { id: id! } }) });
       invalidateWorkspaceViews(qc);
+      place?.onAnswered(id, 'message');
     },
     onError: (err, input) => {
       // Keep the optimistic bubble around but mark it failed so the
@@ -1134,11 +1138,13 @@ export function usePendingInput(id: string | null) {
 
 export function useResolvePendingInput(sessionId: string) {
   const qc = useQueryClient();
+  const place = useAnswerPlace();
   return useMutation({
     mutationFn: ({ requestId, body }: { requestId: string; body: ResolvePendingBody }) =>
       sessionsApi.resolvePendingInput(sessionId, requestId, body),
     onSuccess: (_data, { body }) => {
       if (body.enableAutoMode) void qc.invalidateQueries({ queryKey: SESSION_KEY(sessionId), exact: true });
+      place?.onAnswered(sessionId, 'request');
     },
     // Both the overlay disappearance (pending_input publish from
     // resolveRequest) and the resulting transcript event (publishChatEvent

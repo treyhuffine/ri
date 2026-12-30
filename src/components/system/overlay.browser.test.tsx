@@ -198,3 +198,16 @@ for(const width of [390,900])for(const dark of [false,true])for(const wide of [f
   }finally{await page.close()}
  });
 }
+
+let toastFixture: Awaited<ReturnType<typeof browserFixture>>;
+beforeAll(async()=>{toastFixture=await browserFixture(`import{createRoot}from'react-dom/client';import{toast}from'sonner';import{Toaster}from'@/components/ui/sonner';import{Dialog,DialogContent,DialogTitle}from'@/components/system/dialog';import{Sheet,SheetContent,SheetTitle}from'@/components/system/sheet';import{Button}from'@/components/system/button';
+ const sheet=new URLSearchParams(location.search).has('sheet');const [Root,Frame,Title]=sheet?[Sheet,SheetContent,SheetTitle]:[Dialog,DialogContent,DialogTitle];window.undone=0;
+ createRoot(document.getElementById('root')).render(<><Root defaultOpen><Frame aria-describedby={undefined}><Title>Edit</Title><Button onClick={()=>toast('Removed',{duration:60000,action:{label:'Undo',onClick:()=>{window.undone++}}})}>Remove</Button></Frame></Root><Toaster position="bottom-left"/></>);`,[],{css:true})},120_000);
+afterAll(async()=>{await toastFixture?.close()});
+for(const kind of ['dialog','sheet']) it(`lets a toast over a ${kind} be used without closing it, and a click outside still closes it`,async()=>{
+ const page=await toastFixture.browser.newPage({viewport:{width:1200,height:844}});
+ try{await page.goto(`${toastFixture.url}/?${kind}`);const layer=page.getByRole('dialog',{name:'Edit',exact:true});await layer.getByRole('button',{name:'Remove'}).click();
+  await page.getByRole('button',{name:'Undo'}).click({timeout:8_000});expect(await page.evaluate(()=>(window as unknown as {undone:number}).undone)).toBe(1);expect(await layer.count()).toBe(1);
+  await page.mouse.click(20,20);await layer.waitFor({state:'detached'});
+ }finally{await page.close()}
+});

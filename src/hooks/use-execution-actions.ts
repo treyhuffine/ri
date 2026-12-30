@@ -95,7 +95,7 @@ export type ActionState =
  * terminal, or someone opening one through the GitHub UI). Push
  * mutations also invalidate.
  */
-export function useSessionPr(id: string | null) {
+export function useSessionPr(id: string | null, { every = 20_000 }: { every?: number } = {}) {
   // The PR tracks the execution's branch, so sibling chats share one entry.
   const scope = useWorktreeScope(id);
   return useQuery({
@@ -103,7 +103,7 @@ export function useSessionPr(id: string | null) {
     queryFn: () => sessionsApi.pr(id!),
     enabled: !!id && !!scope,
     staleTime: 5_000,
-    refetchInterval: 20_000,
+    refetchInterval: every,
   });
 }
 

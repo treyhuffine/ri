@@ -358,6 +358,8 @@ async function seedExecutions(ctx: Ctx & {
   const { q, db, schema, eq, projects, workspaceIds, taskIds, files } = ctx;
   const { executions } = await import('./executions');
   const { createWorktreeForSession, archiveSessionWorktree } = await import('../../src/lib/workspaces');
+  const { createWorkResult } = await import('../../src/lib/work-results/queries');
+  const { and } = await import('drizzle-orm');
   const out = new Map<string, { executionId: string; chatId: string }>();
 
   for (const def of executions) {
@@ -406,6 +408,24 @@ async function seedExecutions(ctx: Ctx & {
     if (def.setupScriptError) q.updateExecution(execution.id, { setupScriptStatus: 'failed', setupScriptError: def.setupScriptError });
     if (def.review && transcript.lastAgentEventId) {
       q.reviewExecutionOutput({ executionId: execution.id, outputEventId: transcript.lastAgentEventId, disposition: def.review, actorSource: 'human' });
+    }
+
+    if (def.status) {
+      const { line, needsYou = false, effort = null, unblocks = null } = def.status;
+      q.setChatTurnStatus(session.id, { line, needsYou, effort, unblocks, at: transcript.lastAt });
+    }
+    if (def.handoff && transcript.lastAgentText) {
+      const { pictures = [], ...walkthrough } = def.handoff;
+      const { result } = createWorkResult({ userId: 'local', source: 'ai', sessionId: session.id }, {
+        requestId: `seed-${def.key}`,
+        title: def.label,
+        body: transcript.lastAgentText,
+        attachments: pictures.map((name) => files[name]),
+        walkthrough,
+      });
+      const at = plus(transcript.lastAt, ms.second);
+      db.update(schema.workResults).set({ createdAt: at, updatedAt: at }).where(eq(schema.workResults.id, result.id)).run();
+      db.update(schema.chatEvents).set({ createdAt: at }).where(and(eq(schema.chatEvents.sessionId, session.id), eq(schema.chatEvents.source, 'work_result'))).run();
     }
 
     if (def.archivedDaysAgo !== undefined && worktreePath) {
