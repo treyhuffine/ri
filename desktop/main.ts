@@ -404,7 +404,7 @@ async function checkDesktopUpdate() {
       await serviceRequest('/update', 'POST', 3000, { action: 'check' }).catch(() => {});
       void navigateSafely(`${appOrigin}/?settings=updates`);
     }
-    await updateDesktop(dialogWindow(), prepareAppUpdate(), quitForAppUpdate);
+    await updateDesktop(dialogWindow(), updatingWindows());
   } finally { updatingShell = false; }
 }
 
@@ -994,6 +994,8 @@ const prepareAppUpdate = () => {
   };
 };
 
+const updatingWindows = () => ({ prepare: prepareAppUpdate(), install: quitForAppUpdate, resume: resumeViewer });
+
 async function quit(skipGuard = false) {
   // Each stage says where it got to, so a Quit that never finishes shows which.
   if (quitting || preparingClose) { console.info(`[desktop] Quit is already ${quitting ? 'under way' : 'checking for unsaved changes'}`); return; }
@@ -1545,7 +1547,7 @@ function startConnection() {
       const changed = JSON.stringify(localService) !== JSON.stringify(message.status);
       const moved = !!localService && !!message.status && localService.version !== message.status.version;
       localService = message.status;
-      if (moved && localViewer && !updatingShell) void relaunchWithHome(message.status!.version, prepareAppUpdate(), quitForAppUpdate);
+      if (moved && localViewer && !updatingShell) void relaunchWithHome(message.status!.version, updatingWindows());
       if (changed) { refreshApplicationMenu?.(); if (tray && !tray.isDestroyed() && menuActions) updateDesktopTray(tray, menuActions, activityState, openActivity, localDeviceMenu(localService, action => void localWorkerCommand(action).catch(error => dialog.showErrorBox('Local execution', error.message)))); }
     }
     if (message.type === 'certificate' && localViewer && window && message.origin === appOrigin) window.webContents.session.setCertificateVerifyProc((request, callback) => callback(certificateDecision(request.hostname, request.certificate.data, message)));

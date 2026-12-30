@@ -17,7 +17,7 @@ export function WindowLinks() {
     // Capture, so the row's own click never runs. Control-click is a right-click on a Mac.
     const click = (event: MouseEvent) => {
       if (!(isMacPlatform() ? event.metaKey : event.ctrlKey) || event.button !== 0) return;
-      const href = windowHref(event.target);
+      const href = windowHref(event.target, 'click');
       if (!href) return;
       event.preventDefault();
       event.stopPropagation();
@@ -26,7 +26,7 @@ export function WindowLinks() {
     const context = (event: MouseEvent) => {
       // A finger's long press is the row's own. Something inside may have a menu of its own.
       if (event.defaultPrevented || (event as PointerEvent).pointerType === 'touch') return;
-      const href = windowHref(event.target);
+      const href = windowHref(event.target, 'menu');
       if (!href) return;
       event.preventDefault();
       setMenu({ x: event.clientX, y: event.clientY, href });

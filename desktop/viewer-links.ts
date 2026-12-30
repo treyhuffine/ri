@@ -7,8 +7,8 @@ export interface ViewerLinks {
   origin(): string | undefined;
   /** Moves this window to another of Ri's addresses, saving first. */
   go(url: string): void;
-  /** Opens one of Ri's addresses in a new window. */
-  openWindow(url: string): void;
+  /** Opens one of Ri's addresses in a new window. False when it isn't a page of Ri's, such as a file. */
+  openWindow(url: string): boolean;
 }
 
 /** ⌘-click and shift-click ask for a new window, as in a browser. A plain click on a link that would open a tab stays in this one. */
@@ -24,8 +24,7 @@ export function connectViewerLinks({ webContents }: BrowserWindow, links: Viewer
   };
   webContents.setWindowOpenHandler(({ url, disposition }) => {
     if (!inside(url)) openExternal(url);
-    else if (wantsWindow(disposition)) links.openWindow(url);
-    else links.go(url);
+    else if (!wantsWindow(disposition) || !links.openWindow(url)) links.go(url);
     return { action: 'deny' };
   });
   webContents.removeAllListeners('will-navigate');

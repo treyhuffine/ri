@@ -72,13 +72,15 @@ export function createRiWindows(options: RiWindowsOptions) {
   let home: WindowHome | undefined;
   /** Set once the app is leaving, so windows closing with it are still remembered. */
   let leaving = false;
+  /** The last run's windows are back. Until then the file still holds them, so nothing writes over it. */
+  let restored = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const alive = () => [...open.values()].filter(({ window }) => !window.isDestroyed());
 
   function save() {
     clearTimeout(timer);
-    if (leaving || !home) return;
+    if (leaving || !home || !restored) return;
     const windows: SavedWindow[] = alive().map(({ id, path, window }) => ({ id, path, bounds: window.getNormalBounds() }));
     try {
       fs.writeFileSync(`${options.file}.tmp`, JSON.stringify({ home: home.id, windows }), { mode: 0o600 });
@@ -94,8 +96,10 @@ export function createRiWindows(options: RiWindowsOptions) {
     contents.once('will-prevent-unload', approved);
     try { await window.loadURL(url); }
     catch (error) {
-      // A load another one replaced is no failure.
-      if (!window.isDestroyed() && (error as { code?: string }).code !== 'ERR_ABORTED') console.warn('[desktop] A window could not load:', error instanceof Error ? error.message.replace(/#.*$/, '') : 'Failed');
+      if (window.isDestroyed()) return;
+      // The page got ready to leave and is still here, as it is when the address was a download.
+      contents.send('desktop:resume');
+      if ((error as { code?: string }).code !== 'ERR_ABORTED') console.warn('[desktop] A window could not load:', error instanceof Error ? error.message.replace(/#.*$/, '') : 'Failed');
     } finally { if (!contents.isDestroyed()) contents.removeListener('will-prevent-unload', approved); }
   }
 
@@ -180,14 +184,16 @@ export function createRiWindows(options: RiWindowsOptions) {
       home = next;
       if (!before || (before.origin === next.origin && before.token === next.token)) return;
       if (before.id !== next.id) {
+        restored = false;
         for (const { window } of alive()) window.destroy();
         return;
       }
       for (const { window, path } of alive()) void load(window, next.origin + path);
     },
-    /** The windows the last run left, behind the main one. */
+    /** The windows the last run left, behind the main one. Once for each Home. */
     restore() {
-      if (!home || leaving || open.size) return;
+      if (!home || leaving || restored) return;
+      restored = true;
       let raw: unknown;
       try { raw = JSON.parse(fs.readFileSync(options.file, 'utf8')); } catch { return; /* none yet */ }
       const saved = savedWindows(raw, home.id);

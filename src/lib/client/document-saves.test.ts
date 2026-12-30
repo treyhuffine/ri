@@ -188,10 +188,18 @@ it('gives another window time to finish a save before calling its draft left beh
   const saves = queue();
   saves.schedule('notes:1', { body: 'typing' }, { body: '' }, async () => { throw new Error('offline'); });
   const draft = saves.draft('notes:1')!;
-  expect(draftSettlesIn(draft)).toBeGreaterThan(0);
+  expect(draftSettlesIn(draft, 'main')).toBeGreaterThan(0);
   vi.setSystemTime(Date.now() + 10_000);
-  expect(draftSettlesIn(draft)).toBe(0);
+  expect(draftSettlesIn(draft, 'main')).toBe(0);
   // From before drafts carried a time, and from a clock set back since.
-  expect(draftSettlesIn({ patch: {}, base: {} })).toBe(0);
-  expect(draftSettlesIn({ patch: {}, base: {}, at: Date.now() + 3_600_000 })).toBeLessThanOrEqual(5_000);
+  expect(draftSettlesIn({ patch: {}, base: {} }, 'main')).toBe(0);
+  expect(draftSettlesIn({ patch: {}, base: {}, at: Date.now() + 3_600_000 }, 'main')).toBeLessThanOrEqual(5_000);
+});
+
+it("doesn't wait for a save of its own that a reload cut off", () => {
+  const saved = { patch: {}, base: {}, at: Date.now() };
+  expect(draftSettlesIn({ ...saved, by: 'main' }, 'main')).toBe(0);
+  expect(draftSettlesIn({ ...saved, by: 'a1b2c3d4' }, 'main')).toBeGreaterThan(0);
+  // A browser that keeps no name for the window can't tell, so it waits.
+  expect(draftSettlesIn(saved, null)).toBeGreaterThan(0);
 });

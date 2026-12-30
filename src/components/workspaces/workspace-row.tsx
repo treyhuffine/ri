@@ -222,6 +222,7 @@ export function WorkspaceRow({
             trigger={({ ref, onClick }) => (
               <InlineAction purpose="label"
                 ref={ref}
+                {...opensInWindow(agentView(workspace.id))}
                 onClick={onClick}
                 className="flex-1 min-w-0 text-left truncate"
                 aria-current={current}
@@ -241,6 +242,7 @@ export function WorkspaceRow({
         <div className="relative flex items-center gap-0.5">
 
             <IconButton
+              {...opensInWindow(agentView(workspace.id))}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();

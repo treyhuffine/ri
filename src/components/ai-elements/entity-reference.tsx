@@ -157,12 +157,13 @@ function stripMarkdown(text: string): string {
 
 // ─── Task Card ──────────────────────────────────────────────
 
-function TaskCard({ data, onClick }: { data: TaskRecord; onClick: () => void }) {
+function TaskCard({ data, onClick, opens }: { data: TaskRecord; onClick: () => void; opens: ReturnType<typeof opensInWindow> }) {
   const deadline = formatDeadline(data.hardDeadline)
   const isOverdue = isPastDate(data.hardDeadline)
 
   return (
     <Card as="button" padding="md" density="comfortable" shadow
+      {...opens}
       onClick={onClick}
       className="flex items-start gap-2.5 w-full text-left"
     >
@@ -209,11 +210,12 @@ function TaskCard({ data, onClick }: { data: TaskRecord; onClick: () => void }) 
 
 // ─── Note Card ──────────────────────────────────────────────
 
-function NoteCard({ data, onClick }: { data: NoteRecord; onClick: () => void }) {
+function NoteCard({ data, onClick, opens }: { data: NoteRecord; onClick: () => void; opens: ReturnType<typeof opensInWindow> }) {
   const preview = data.body ? stripMarkdown(data.body).slice(0, 120) : null
 
   return (
     <Card as="button" padding="md" density="comfortable" shadow
+      {...opens}
       onClick={onClick}
       className="flex items-start gap-2.5 w-full text-left"
     >
@@ -310,7 +312,7 @@ function DeckCard({ data, onClick }: { data: { id: string; framing?: string | nu
  * executions are sentences to the coordinator, not chip menus, so click
  * = open, nothing else.
  */
-function ExecutionCard({ data, onClick }: { data: ChatSessionWithExecution; onClick: () => void }) {
+function ExecutionCard({ data, onClick, opens }: { data: ChatSessionWithExecution; onClick: () => void; opens: ReturnType<typeof opensInWindow> }) {
   // Optional: this chip also renders in the standalone task/note slideout
   // chats, which have no DashboardProvider. There the live sets are absent
   // and we fall back to the persisted `data.status`.
@@ -344,6 +346,7 @@ function ExecutionCard({ data, onClick }: { data: ChatSessionWithExecution; onCl
 
   return (
     <Card as="button" padding="md" density="comfortable" shadow
+      {...opens}
       onClick={onClick}
       className="flex items-start gap-2.5 w-full text-left"
     >
@@ -478,16 +481,16 @@ function EntityChip({ entityType, entityId }: { entityType: EntityType; entityId
 
   if (entityType === 'task') {
     return (
-      <div className="my-1" {...opensInWindow(documentsView({ type: 'task', id: entityId }))}>
-        <TaskCard data={data as TaskRecord} onClick={() => openTask(entityId)} />
+      <div className="my-1">
+        <TaskCard data={data as TaskRecord} opens={opensInWindow(documentsView({ type: 'task', id: entityId }))} onClick={() => openTask(entityId)} />
       </div>
     )
   }
 
   if (entityType === 'note') {
     return (
-      <div className="my-1" {...opensInWindow(documentsView({ type: 'note', id: entityId }))}>
-        <NoteCard data={data as NoteRecord} onClick={() => openNote(entityId)} />
+      <div className="my-1">
+        <NoteCard data={data as NoteRecord} opens={opensInWindow(documentsView({ type: 'note', id: entityId }))} onClick={() => openNote(entityId)} />
       </div>
     )
   }
@@ -510,8 +513,9 @@ function EntityChip({ entityType, entityId }: { entityType: EntityType; entityId
 
   if (entityType === 'execution') {
     return (
-      <div className="my-1" {...opensInWindow(executionView(entityId))}>
+      <div className="my-1">
         <ExecutionCard
+          opens={opensInWindow(executionView(entityId))}
           data={data as ChatSessionWithExecution}
           // Same navigation as clicking the rail row. Archived executions
           // auto-resume on open — that's the execution view's own behavior.

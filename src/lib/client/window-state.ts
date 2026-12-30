@@ -17,6 +17,7 @@ import { useCallback, useSyncExternalStore } from 'react';
  * under that name. A browser tab keeps it in sessionStorage, which is its own.
  */
 const WINDOW_KEY = 'ri.window:';
+const NAME_KEY = 'ri.window-name';
 /** Windows closed for good leave their layout behind. Keep the ones used last. */
 const WINDOWS_KEPT = 20;
 
@@ -27,6 +28,17 @@ interface Kept { at: number; values: Values }
 /** The desktop app's name for this window. Null in a browser. */
 export function desktopWindowId(): string | null {
   return typeof window === 'undefined' ? null : window.riDesktop?.windowId ?? null;
+}
+
+/** This window's name, the same after a reload. Null when a browser keeps nothing for it. */
+export function windowName(): string | null {
+  const id = desktopWindowId();
+  if (id || typeof window === 'undefined') return id;
+  try {
+    const name = window.sessionStorage.getItem(NAME_KEY) ?? Math.random().toString(36).slice(2);
+    window.sessionStorage.setItem(NAME_KEY, name);
+    return name;
+  } catch { return null; }
 }
 
 let cached: { id: string | null; values: Values } | null = null;

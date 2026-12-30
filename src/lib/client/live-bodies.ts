@@ -13,6 +13,11 @@
  * someone wrote in between, the Home refuses with the text it has, and the
  * save merges into that and goes again. So a window with an older copy can
  * never replace newer text, and nobody is asked to choose.
+ *
+ * A save can also be stored without this window hearing so, when the connection
+ * drops before the answer. Its text then comes back looking like someone else's,
+ * and merging with it would double a line or bring back a deleted one. So what
+ * was sent without an answer is remembered, and recognised when it returns.
  */
 import { bodyConflict } from '@/lib/api/body-conflict';
 import { mergeScratchpad } from '@/lib/scratchpad/merge';
@@ -22,6 +27,8 @@ export interface StoredBody { body: string; revision: number }
 interface OpenBody {
   stored: StoredBody;
   held: string | null;
+  /** What was sent and never answered, with the typing it was sent for. */
+  unanswered: { sent: string; typed: string }[];
   /** Writes any markdown as the editor would. Agents write `*` lists and the
    * editor writes `-`, and without this every such line would look edited. */
   canonical: (markdown: string) => string;
@@ -29,6 +36,8 @@ interface OpenBody {
 
 /** Each refusal means someone else saved in the moment between. Several in a row is a fault, not a race. */
 const MAX_ATTEMPTS = 6;
+/** Enough for a long stretch of typing with no connection. */
+const MAX_UNANSWERED = 50;
 
 export class LiveBodies {
   private open = new Map<string, OpenBody>();
@@ -51,7 +60,7 @@ export class LiveBodies {
     const doc = this.open.get(key);
     if (doc && stored.revision <= doc.stored.revision) return;
     if (doc) doc.stored = stored;
-    else this.open.set(key, { stored, held: null, canonical: (markdown) => markdown });
+    else this.open.set(key, { stored, held: null, unanswered: [], canonical: (markdown) => markdown });
     this.changed(key);
   }
 
@@ -60,6 +69,7 @@ export class LiveBodies {
     const doc = this.open.get(key);
     if (!doc) return;
     doc.held = body;
+    doc.unanswered = [];
     doc.canonical = canonical;
   }
 
@@ -73,11 +83,17 @@ export class LiveBodies {
     if (!doc || doc.held === null) return write(typed, undefined);
     for (let attempt = 1; ; attempt += 1) {
       const { body, revision } = doc.stored;
+      const ours = doc.unanswered.find(({ sent }) => sent === body);
+      if (ours) doc.held = ours.typed;
       const next = body === doc.held ? typed : mergeScratchpad(doc.canonical(doc.held), typed, doc.canonical(body));
+      doc.unanswered = doc.unanswered.filter(({ sent }) => sent !== next).concat({ sent: next, typed });
+      // The oldest is the one that was on its way when the connection went, so it stays.
+      if (doc.unanswered.length > MAX_UNANSWERED) doc.unanswered.splice(1, 1);
       try {
         const result = await write(next, revision);
         const saved = result as { body?: string | null; bodyRevision?: number } | undefined;
         doc.held = typed;
+        doc.unanswered = [];
         this.observe(key, { body: saved?.body ?? next, revision: saved?.bodyRevision ?? revision });
         return result;
       } catch (error) {

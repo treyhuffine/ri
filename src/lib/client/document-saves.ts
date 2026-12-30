@@ -1,4 +1,5 @@
 import { apiErrorStatus } from '@/lib/api/error-status';
+import { windowName } from './window-state';
 
 type Patch = Record<string, unknown>;
 export interface DocumentDraft {
@@ -6,6 +7,8 @@ export interface DocumentDraft {
   base: Patch;
   /** When it was last typed in. Windows share these, so a fresh one may still be on its way from another. */
   at?: number;
+  /** The window it was typed in (`windowName`). */
+  by?: string;
 }
 /** Editors with their own write protocol still participate in the viewer's
  * save handshake. In particular, a shared body's conflict must veto leaving. */
@@ -14,7 +17,7 @@ interface RegisteredDocumentSave {
   hasUnsaved(): boolean;
   retainDraft(): void;
 }
-interface PendingSave extends Omit<DocumentDraft, 'at'> {
+interface PendingSave extends Omit<DocumentDraft, 'at' | 'by'> {
   writer: (patch: Patch) => Promise<unknown>;
   timer?: ReturnType<typeof setTimeout>;
   running?: Promise<void>;
@@ -39,7 +42,7 @@ export class DocumentSaveQueue {
   private pending = new Map<string, PendingSave>();
   private listeners = new Map<string, Set<() => void>>();
   private registered = new Set<RegisteredDocumentSave>();
-  constructor(private storage: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>) {}
+  constructor(private storage: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>, private owner: () => string | null = () => null) {}
 
   draft(key: string): DocumentDraft | null {
     const text = this.storage().getItem(prefix + key);
@@ -88,7 +91,7 @@ export class DocumentSaveQueue {
   }
 
   private persist(key: string, state: PendingSave) {
-    this.storage().setItem(prefix + key, JSON.stringify({ patch: { ...state.inFlight, ...state.patch }, base: state.base, at: Date.now() } satisfies DocumentDraft));
+    this.storage().setItem(prefix + key, JSON.stringify({ patch: { ...state.inFlight, ...state.patch }, base: state.base, at: Date.now(), by: this.owner() ?? undefined } satisfies DocumentDraft));
   }
 
   async flush(key: string): Promise<void> {
@@ -158,14 +161,14 @@ export class DocumentSaveQueue {
   }
 }
 
-export const documentSaves = new DocumentSaveQueue(() => window.localStorage);
+export const documentSaves = new DocumentSaveQueue(() => window.localStorage, windowName);
 
 /** How long a draft counts as another window's save in progress. Well past a save, and short enough to offer a lost one while the document is still open. */
 const IN_PROGRESS_MS = 5_000;
 
-/** Milliseconds until a draft can be called left behind rather than still being saved, or 0. */
-export function draftSettlesIn(draft: DocumentDraft, now = Date.now()): number {
-  return draft.at === undefined ? 0 : Math.max(0, Math.min(IN_PROGRESS_MS, draft.at + IN_PROGRESS_MS - now));
+/** Milliseconds until a draft can be called left behind rather than still being saved, or 0. One this same window left, before a reload, has nobody saving it. */
+export function draftSettlesIn(draft: DocumentDraft, reader: string | null, now = Date.now()): number {
+  return draft.at === undefined || (reader && draft.by === reader) ? 0 : Math.max(0, Math.min(IN_PROGRESS_MS, draft.at + IN_PROGRESS_MS - now));
 }
 
 export function draftDisposition(draft: DocumentDraft, current: Patch): 'saved' | 'retry' | 'conflict' {

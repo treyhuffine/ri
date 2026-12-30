@@ -591,7 +591,6 @@ function ChatTab({
       style={style}
       data-slot="chat-tab"
       data-current={entry.isCurrent ? 'true' : undefined}
-      {...opensInWindow(executionView(entry.id))}
       {...attributes}
       className={cn(
         'group flex h-7 flex-shrink-0 items-center rounded transition-colors',
@@ -629,6 +628,7 @@ function ChatTab({
           <button
             type="button"
             aria-current={entry.isCurrent ? 'page' : undefined}
+            {...opensInWindow(executionView(entry.id))}
             onClick={onActivate}
             onDoubleClick={renameLocked ? undefined : onStartRename}
             // Drag the tab by its body (like a browser tab). MouseSensor's

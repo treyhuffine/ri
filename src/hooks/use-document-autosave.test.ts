@@ -155,3 +155,14 @@ it('says nothing about a draft another window finishes saving', async () => {
   expect(notices.warning).not.toHaveBeenCalled();
   expect(writer).not.toHaveBeenCalled();
 });
+
+it('offers what this window was typing before a reload at once, before typing can replace it', async () => {
+  Object.assign(window, { riDesktop: { windowId: 'main' } });
+  const beforeReload = new DocumentSaveQueue(() => storage, () => 'main');
+  beforeReload.schedule('notes:review-note', { body: 'typed just before the reload' }, { body: 'original' }, async () => {});
+  await mount();
+  expect(notices.warning).toHaveBeenCalledOnce();
+  await act(async () => notices.warning.mock.calls[0][1].action.onClick());
+  await act(async () => { await documentSaves.flushAll(); });
+  expect(writer).toHaveBeenCalledExactlyOnceWith({ id: 'review-note', body: 'typed just before the reload' });
+});

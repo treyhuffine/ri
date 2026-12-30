@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { _resetWindowState, readWindowChoice, readWindowOpen, writeWindowChoice, writeWindowOpen } from './window-state';
+import { _resetWindowState, readWindowChoice, readWindowOpen, windowName, writeWindowChoice, writeWindowOpen } from './window-state';
 
 function storage(): Storage {
   const values: Record<string, string> = {};
@@ -28,6 +28,16 @@ beforeEach(() => { localStorage = storage(); sessions = {}; vi.useFakeTimers(); 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe.each(['desktop', 'browser'] as const)('a %s window', (kind) => {
+  it('has a name of its own that a reload keeps', () => {
+    open('first', kind);
+    const first = windowName();
+    expect(first).toBeTruthy();
+    open('second', kind);
+    expect(windowName()).not.toBe(first);
+    open('first', kind);
+    expect(windowName()).toBe(first);
+  });
+
   it('starts from the last choice made anywhere, then keeps its own', () => {
     open('first', kind);
     writeWindowChoice('rail', 'folded');

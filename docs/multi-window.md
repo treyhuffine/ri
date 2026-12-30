@@ -22,6 +22,12 @@ After a dropped connection anything may have changed unheard, so a window reads 
 
 The merge is the scratchpad's (`src/lib/scratchpad/merge.ts`): changes to different lines both land. When two windows change the same line in the same moment, both versions are kept, one after the other. Text can be doubled there, never lost.
 
+A save can also be stored without its window hearing so, when the connection drops before the answer. What was typed next would then be merged with the window's own text as if someone else had written it, doubling a line or bringing back a deleted one. So a window remembers what it sent without an answer, and takes that text for its own when it comes back.
+
+**The deck** is saved whole, so a window has to show all of it before it saves. A task added in another window reaches the deck before it reaches this window's task list, and the deck is drawn again the moment the list has it (`awaited`, `deck-container.tsx`).
+
+**What a reload cut off.** Typing is kept in localStorage until it's saved, and every window can see it there. A window waits five seconds before offering another's, since that window is probably still saving it. Its own from before a reload it offers at once, because the next thing typed would replace it (`draftSettlesIn`, `src/lib/client/document-saves.ts`).
+
 **Showing it.** An editor takes in new text only when nothing typed in it is waiting to be saved, and only the lines that changed, so the caret, the scroll and undo stay where they were (`live` on `RichEditor`). Before this, an open editor never changed under a person, and the last window to save won.
 
 **Reading isn't editing.** Opening a note or task records that it was seen without moving `updated_at`. It used to move, which put a note at the top of "last edited" for being looked at.
@@ -41,7 +47,7 @@ One page for writing: the list on the left, what's open as tabs across the top, 
 - **The address says what's open.** `/note/<id>` and `/task/<id>` are the page on that one, and `/notes` is the page with nothing open. They're the addresses links have always used, so old links, search and the desktop's Back and Forward work with nothing translated. Full-page notes and tasks are this page now, and the separate full pages are gone.
 - **Tabs** (`src/lib/client/document-tabs.ts`) belong to the window, in the order they show. Opening something adds its tab at the end, or goes to the one it has. Closing the tab on screen shows the one after it. They come back after a restart.
 - **The keys** are every tabbed app's: ⌘W closes a tab, ⌃⇥ and ⌃⇧⇥ move between them. ⌘W with no tab open closes the window. A browser takes these keys for its own tabs before a page sees them.
-- **From elsewhere** a note still opens in the slide-over, on top of what you were doing. ⌘↩ or Expand moves it to its tab.
+- **From elsewhere** a note still opens in the slide-over, on top of what you were doing. ⌘↩ or **Open in Notes & tasks** moves it to its tab.
 - **Narrow windows.** Under 760px the list lays over the text and hides once something is picked. A phone keeps the full-screen note it had, without tabs.
 - **A team's** notes and tasks stay a pane of the team's page. Teams don't have this page.
 
@@ -49,7 +55,7 @@ One page for writing: the list on the left, what's open as tabs across the top, 
 
 `desktop/main.ts` owns the main window, and `desktop/ri-windows.ts` the others. They share a session, so another window is already signed in, and it loads the same pages.
 
-**Opening one.** Window > New Window (⌘N) and the Dock's menu open your Home. ⌘-click, or right-click and **Open in new window**, opens an agent, chat, note, task or link. A row says what it opens with `opensInWindow` (`src/lib/client/open-window.ts`), and `WindowLinks`, mounted once, does the rest for every row. Only Ri's own pages open this way. The page asks through `riDesktop.openWindow`, and an app from before New Window doesn't have it, so there the menu isn't offered.
+**Opening one.** Window > New Window (⌘N) and the Dock's menu open your Home. ⌘-click, or right-click and **Open in new window**, opens an agent, chat, note, task or link. A row says what it opens with `opensInWindow` (`src/lib/client/open-window.ts`), and `WindowLinks`, mounted once, does the rest for every row. A button or link inside a row keeps its own ⌘-click, and one that opens the row says so with `opensInWindow` too. Right-click anywhere on a row but a link or a text field is the row's. Only Ri's own pages open this way, so ⌘-click on a file opens it as a click does. The page asks through `riDesktop.openWindow`, and an app from before New Window doesn't have it, so there the menu isn't offered.
 
 A new window opens a little down and right of the one it came from, at the same size.
 
@@ -57,9 +63,9 @@ A new window opens a little down and right of the one it came from, at the same 
 
 **Closing one** asks its page to save, then closes only that window. If something can't be saved, Ri says what and asks: Keep open, or Close anyway. The main window still hides on a Mac when it's closed, since the menu bar keeps Ri running, and the others stay. On Windows, closing the main window quits Ri, as before.
 
-**Quitting, updating, changing connection** go nowhere until every window has saved. All of them are asked at once (`prepareWindows`), and the question about one that can't save opens on that window. Choosing Keep open leaves all of them as they were. `closeHandshake` (`desktop/close-guard.ts`) matches each answer to the page that was asked, so one window can't answer for another.
+**Quitting, updating, changing connection** go nowhere until every window has saved. All of them are asked at once (`prepareWindows`), and the question about one that can't save opens on that window. Choosing Keep open leaves all of them as they were, and so does an update that fails after they saved. `closeHandshake` (`desktop/close-guard.ts`) matches each answer to the page that was asked, so one window can't answer for another.
 
-**Coming back.** The open windows are kept in `windows.json` in the app's profile: the name, address, place and size of each, written as they change, for the Home they belong to. They reopen behind the main window, once it shows. The address is kept without its fragment, which can carry the pairing token. A window closed before quitting doesn't come back. On another Home, none of them do.
+**Coming back.** The open windows are kept in `windows.json` in the app's profile: the name, address, place and size of each, written as they change, for the Home they belong to. They reopen behind the main window, once it shows. After a login the app can wait in the menu bar for hours first, and until they're back nothing writes over the file. The address is kept without its fragment, which can carry the pairing token. A window closed before quitting doesn't come back. On another Home, none of them do.
 
 ## Checks
 

@@ -76,7 +76,6 @@ export function DocumentList({ kind, onKindChange, area, onAreaChange, showing, 
             onKeyDown={(event) => { if (event.key === 'Escape' && query) { event.preventDefault(); setQuery(''); } }}
             leading={<Search />}
             trailing={query ? <IconButton type="button" label="Clear search" size="xs" variant="ghost" onClick={() => setQuery('')}><X /></IconButton> : undefined}
-            size="sm"
             className="min-w-0 flex-1"
           />
           <DropdownMenu>
@@ -197,9 +196,9 @@ function DocumentRow({ row, selected, onOpen, onToggle }: { row: NoteItem | Task
   const doc: DocumentRef = { type: row.type, id: row.id };
   const late = row.type === 'task' && row.status !== 'done' ? calendarDaysUntil(row.deadline) : null;
   return (
-    <div className="relative flex h-[28px] items-stretch" {...opensInWindow({ kind: 'documents', doc })}>
+    <div className="relative flex h-[28px] items-stretch">
       <Tip label={row.title} onlyWhenTextHidden side="right">
-        <MenuAction type="button" density="compact" selected={selected} aria-current={selected ? 'page' : undefined} onClick={() => onOpen(doc)}
+        <MenuAction type="button" density="compact" selected={selected} aria-current={selected ? 'page' : undefined} {...opensInWindow({ kind: 'documents', doc })} onClick={() => onOpen(doc)}
           className="flex w-full items-center gap-2 text-left">
           {row.type === 'note'
             ? row.link ? <ExternalLink size={13} className="shrink-0 text-muted-foreground/60" /> : <NoteIcon body={row.body} size={13} className="shrink-0 text-muted-foreground/60" />

@@ -208,7 +208,7 @@ it('takes a slide-over to a tab, and opens over Home everywhere else', async () 
   await page.keyboard.type(' tonight');
   await page.keyboard.press(`${mod}+Enter`);
   await body(page).getByText('Pack bags tonight').waitFor();
-  expect(await over.count()).toBe(0);
+  await over.waitFor({ state: 'detached' });
   expect(at(page)).toBe(`/note/${note.id}`);
   await expect.poll(() => q.getNote(note.id)!.body).toBe('Pack bags tonight');
 });

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExtern
 import { toast } from 'sonner';
 import { documentSaves, draftDisposition, draftSettlesIn } from '@/lib/client/document-saves';
 import { liveBodies } from '@/lib/client/live-bodies';
+import { windowName } from '@/lib/client/window-state';
 import type { LiveText } from '@/components/editor/rich-editor';
 import { useOptionalHomeContext } from '@/components/home/home-context';
 import { documentCredential } from '@/lib/home/document-binding';
@@ -134,7 +135,7 @@ export function useDocumentAutosave<Input extends { id: string }>(
         const retainedKey = scopedDraft ? key : legacyKey;
         // Another window may be typing in this very document. Its save clears
         // the draft in a moment, and only one nobody finishes is worth offering.
-        const wait = draft ? draftSettlesIn(draft) : 0;
+        const wait = draft ? draftSettlesIn(draft, windowName()) : 0;
         if (wait > 0) { timer = setTimeout(offer, wait); return; }
         recovered.current = key;
         if (!draft) return;

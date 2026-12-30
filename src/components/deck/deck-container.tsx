@@ -174,6 +174,9 @@ function hydrateDeckRecord(
   };
 }
 
+/** One stored version of a deck. */
+const deckStamp = (record: { id: string; updatedAt: string }) => `${record.id}:${record.updatedAt}`;
+
 // ─── Main container ─────────────────────────────────────────────
 
 type DeckPhase = 'intake' | 'deck';
@@ -248,7 +251,7 @@ export function DeckContainer() {
       };
       savesInFlight.current += 1;
       trpcClient.deck.update.mutate({params: {id: deckId}, body: body}).then((saved) => {
-        shownStamp.current = `${saved.id}:${saved.updatedAt}`;
+        shownStamp.current = deckStamp(saved);
       }).finally(() => { savesInFlight.current -= 1; }).catch((err) => {
         console.error('Failed to persist deck:', err);
         toast.error('Could not save your deck', {
@@ -334,8 +337,22 @@ export function DeckContainer() {
   // Another window reordering, or the morning refresh replacing the deck.
   // Our own save comes back here too, already shown.
   useEffect(() => {
-    if (activeDeckRecord) shownStamp.current = `${activeDeckRecord.id}:${activeDeckRecord.updatedAt}`;
+    if (activeDeckRecord) shownStamp.current = deckStamp(activeDeckRecord);
   }, [activeDeckRecord]);
+  // A task added in another window reaches the deck before it reaches our task
+  // list. Until the list catches up the deck here is short of it, and a save
+  // would drop it, so the deck is drawn again the moment the task is known.
+  const awaited = useRef<{ record: DeckRecord; taskIds: string[] } | null>(null);
+  useEffect(() => {
+    const waiting = awaited.current;
+    if (!waiting || !tasks || savesInFlight.current > 0) return;
+    if (shownStamp.current !== deckStamp(waiting.record)) { awaited.current = null; return; }
+    const known = new Set(tasks.map(t => t.id));
+    const still = waiting.taskIds.filter(id => !known.has(id));
+    if (still.length === waiting.taskIds.length) return;
+    awaited.current = still.length ? { ...waiting, taskIds: still } : null;
+    setPlan(hydrateDeckRecord(waiting.record, tasks, areaMap, parentMap));
+  }, [tasks, areaMap, parentMap]);
   useEffect(() => {
     if (!tasks) return;
     return pageStream().subscribeGlobal((event, data) => {
@@ -347,7 +364,9 @@ export function DeckContainer() {
         ? trpcClient.deck.get.query({ params: { id: activeDeckRecord.id } })
         : trpcClient.deck.current.query({});
       read.then((record) => {
-        if (!record || savesInFlight.current > 0 || shownStamp.current === `${record.id}:${record.updatedAt}`) return;
+        if (!record || savesInFlight.current > 0 || shownStamp.current === deckStamp(record)) return;
+        const known = new Set(tasks.map(t => t.id));
+        awaited.current = { record, taskIds: record.items.map(item => item.taskId).filter(id => !known.has(id)) };
         setPlan(hydrateDeckRecord(record, tasks, areaMap, parentMap));
         setActiveDeckRecord(record);
         loadVersions(record.forDate ?? undefined);

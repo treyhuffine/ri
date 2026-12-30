@@ -11,6 +11,7 @@ import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { startHomeServer, type HomeServer } from '@/test/fixtures/home-server';
 import { browserFixture } from '@/test/fixtures/browser-fixture';
 import { BROWSER_SETUP_MS, PAGE_LOAD_MS, testTimeouts } from '@/test/fixtures/browser-timeouts';
+import { TRANSPORT_STORAGE_KEY } from '@/lib/trpc/transport-state';
 
 let home: TestHome;
 let server: HomeServer;
@@ -160,4 +161,29 @@ it('keeps every word when both windows type at the same time', async () => {
     await paragraph(page, 'before anyone is up').waitFor();
     await paragraph(page, 'neighbours next door').waitFor();
   }
+}, 60_000);
+
+it("neither doubles a line nor brings one back when a save's answer is lost", async () => {
+  const note = q.createNote({ title: 'Trip', body: 'Pack\n\nCall home' });
+  // Over HTTP a test can cut off one answer, as a dropped connection does.
+  await context.addInitScript((key) => localStorage.setItem(key, 'http'), TRANSPORT_STORAGE_KEY);
+  let lose = true;
+  await context.route((url) => url.pathname.includes('notes.update'), async (route) => {
+    if (!lose) return route.continue();
+    lose = false;
+    await route.fetch();
+    await route.abort();
+  });
+  const a = await openWindow(note.id);
+  await typeAtEndOf(a, 'Pack', ' the wee');
+  await expect.poll(() => stored(note.id)).toBe('Pack the wee\n\nCall home');
+  await a.keyboard.type('kend bag');
+  await expect.poll(() => stored(note.id)).toBe('Pack the weekend bag\n\nCall home');
+
+  lose = true;
+  await typeAtEndOf(a, 'Call home', ' at six');
+  await expect.poll(() => stored(note.id)).toContain('Call home at six');
+  for (let i = 0; i < ' at six'.length; i += 1) await a.keyboard.press('Backspace');
+  await expect.poll(() => stored(note.id)).toBe('Pack the weekend bag\n\nCall home');
+  expect(await a.locator('.rich-editor-body p').allInnerTexts()).toEqual(['Pack the weekend bag', 'Call home']);
 }, 60_000);

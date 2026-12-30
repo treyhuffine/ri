@@ -118,6 +118,59 @@ describe('LiveBodies', () => {
     expect(server.state.body).toBe('typed\n\nmore');
   });
 
+  describe('when a save is stored but its answer never arrives', () => {
+    /** Stores the text, then drops the connection. */
+    const lost = (server: ReturnType<typeof home>) => async (next: string, expected: number | undefined) => {
+      await server.write(next, expected);
+      throw new TypeError('Failed to fetch');
+    };
+
+    it("doesn't double what was typed next", async () => {
+      const server = home('Plan');
+      const a = window_(server);
+      await expect(a.save(KEY, 'Plan for the wee', lost(server))).rejects.toThrow();
+      await a.save(KEY, 'Plan for the weekend', server.write);
+      expect(server.state.body).toBe('Plan for the weekend');
+    });
+
+    it("doesn't bring back what was deleted next", async () => {
+      const server = home('Title\n\nCall Sam');
+      const a = window_(server);
+      await expect(a.save(KEY, 'Title\n\nCall Sam about the lease', lost(server))).rejects.toThrow();
+      await a.save(KEY, 'Title\n\nCall Sam', server.write);
+      expect(server.state.body).toBe('Title\n\nCall Sam');
+    });
+
+    it('knows its own text when the Home announces it before the next save', async () => {
+      const server = home('Plan');
+      const a = window_(server);
+      await expect(a.save(KEY, 'Plan for the wee', lost(server))).rejects.toThrow();
+      a.observe(KEY, { body: server.state.body, revision: server.state.revision });
+      await a.save(KEY, 'Plan for the weekend', server.write);
+      expect(server.state.body).toBe('Plan for the weekend');
+    });
+
+    it('knows it after more tries that never reached the Home', async () => {
+      const server = home('Plan');
+      const a = window_(server);
+      await expect(a.save(KEY, 'Plan f', lost(server))).rejects.toThrow();
+      const offline = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+      for (let i = 0; i < 80; i += 1) await expect(a.save(KEY, `Plan f${i}`, offline)).rejects.toThrow();
+      await a.save(KEY, 'Plan for the weekend', server.write);
+      expect(server.state.body).toBe('Plan for the weekend');
+    });
+
+    it('still keeps a line another window wrote in between', async () => {
+      const server = home('One\n\nTwo');
+      const a = window_(server);
+      server.edit('Zero\n\nOne\n\nTwo');
+      a.observe(KEY, { body: server.state.body, revision: server.state.revision });
+      await expect(a.save(KEY, 'One\n\nTwo, ty', lost(server))).rejects.toThrow();
+      await a.save(KEY, 'One\n\nTwo, typed', server.write);
+      expect(server.state.body).toBe('Zero\n\nOne\n\nTwo, typed');
+    });
+  });
+
   it('gives up after repeated refusals instead of going round forever', async () => {
     const server = home('text');
     const a = window_(server);

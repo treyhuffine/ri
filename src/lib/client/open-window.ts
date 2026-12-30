@@ -27,9 +27,18 @@ function windowHrefOf(view: ActiveView): string {
   return `${spacePath(space)}${query < 0 ? '' : href.slice(query)}`;
 }
 
-/** What a click here opens, or null. A control inside the row with a job of its own isn't the row. */
-export function windowHref(target: EventTarget | null): string | null {
-  return target instanceof Element ? target.closest(`[${OPENS}]`)?.getAttribute(OPENS) ?? null : null;
+/** What has a job of its own inside a row. A ⌘-click there is still a click on it. */
+const CONTROLS = 'a[href], button, input, textarea, [role="button"]';
+/** What a right-click is about inside a row. Anywhere else on it, buttons included, is the row's. */
+const OWN_MENU = 'a[href], input, textarea';
+
+/** What opens in a new window from here, or null. A row's own button inside it says what it opens too. */
+export function windowHref(target: EventTarget | null, by: 'click' | 'menu'): string | null {
+  if (!(target instanceof Element)) return null;
+  const row = target.closest(`[${OPENS}]`);
+  const inner = target.closest(by === 'click' ? CONTROLS : OWN_MENU);
+  if (!row || (inner && inner !== row && row.contains(inner))) return null;
+  return row.getAttribute(OPENS);
 }
 
 /** False in a desktop app from before New Window, where a new window would only replace this page. */
