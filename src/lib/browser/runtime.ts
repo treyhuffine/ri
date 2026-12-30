@@ -103,6 +103,8 @@ export interface OpenBrowser {
   waiting: WeakSet<Page>;
   /** Where a tab was sent, until it gets there. */
   sentTo: WeakMap<Page, string>;
+  /** Tabs that were put away and are opening again, until their page is there. */
+  onTheWay: Map<Page, Promise<unknown>>;
   /** Pages we have already wired download + dialog handlers onto. */
   attached: WeakSet<Page>;
   /** Where sites are visited unseen, to read or place a sign-in (`sign-ins/home.ts`). Never a tab. */
@@ -292,7 +294,7 @@ function attachPageHandlers(browser: OpenBrowser, page: Page, whose: Promise<Bro
   page.on('domcontentloaded', () => {
     const tab = tabRefs.get(page);
     // A page that takes long to load can be typed in before it's all there.
-    if (tab) pageIsNew(tab, movedAt);
+    if (tab && pageIsNew(tab, movedAt)) keepTabs(browser);
     void visit();
   });
 
@@ -502,7 +504,7 @@ async function openBrowser(opts: OpenOptions & { profile: string }): Promise<Ope
   const browser: OpenBrowser = {
     profile, agent, cdp: await agent.browser.newBrowserCDPSession(), hidden: false, sessions: known?.sessions ?? new Map(), away: new Map(), returning: null, owners: new WeakMap(),
     finding: new Set(), making: new Set(), made: new Map(), downloads: null,
-    waiting: new WeakSet(), sentTo: new WeakMap(), attached: new WeakSet(), untabbed: new WeakSet(), saving: Promise.resolve(),
+    waiting: new WeakSet(), sentTo: new WeakMap(), onTheWay: new Map(), attached: new WeakSet(), untabbed: new WeakSet(), saving: Promise.resolve(),
   };
   browsers.set(profile, browser);
   for (const session of browser.sessions.values()) {
@@ -668,7 +670,8 @@ async function comeBack(browser: OpenBrowser, id: string): Promise<BrowserSessio
     browser.away.set(id, tabs.slice(index + 1));
     if (!session) throw browserClosed();
     if (tab) browser.sentTo.set(page, tab.url);
-    const shown = tab && page.goto(tab.url, { waitUntil: 'commit' }).catch(() => { /* its site is away, and the tab says so */ });
+    const shown = tab && page.goto(tab.url, { waitUntil: 'commit' }).catch(() => { /* its site is away, and the tab says so */ }).finally(() => browser.onTheWay.delete(page));
+    if (shown) browser.onTheWay.set(page, shown);
     if (page !== session.front && !tab?.front && !session.front.isClosed()) continue;
     session.front = page;
     front = shown;
@@ -870,6 +873,9 @@ export async function workFor(session: BrowserSession, caller: BrowserCaller, ca
   const { chat } = caller;
   const name = chat ?? '';
   const work = session.works.get(name);
+  // The browser only waits for the tab in front when it comes back, and this chat's can be another. It would look empty until it's there.
+  const arrives = work && call !== 'visit' ? session.browser.onTheWay.get(work.page) : undefined;
+  if (arrives) await withTimeout(arrives, COME_BACK_MS).catch(() => {});
   const closed = !!work?.page.isClosed();
   if (closed && call === 'refs') throw tabClosed();
   const lookAt = (page: Page) => { assertAgentMayRead(tabOf(page), caller); return lend(session, name, page); };
@@ -910,6 +916,9 @@ export function filledIn({ browser }: BrowserSession, page: Page): void {
   personFills(tabOf(page));
   if (!noted) keepTabs(browser);
 }
+
+/** They gave it back, and what they filled in is the agent's to go on from. */
+export const handedBack = ({ browser }: BrowserSession): void => keepTabs(browser);
 
 const isSomeones = (session: BrowserSession, page: Page) => [...session.works.values()].some((work) => work.page === page);
 
