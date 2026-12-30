@@ -462,7 +462,7 @@ function StartPage({ target, name, incognito, shared, browser, onImport, onGo }:
               </ActionPrimitive>
             ))}
           </>
-        ) : <><p className="px-2.5 text-sm text-pretty text-muted-foreground">{incognito ? 'You start signed out everywhere. Close the last tab and it\'s all forgotten.' : shared ? 'Sign in to a site once, and all your agents are signed in.' : 'Sites you sign in to here stay signed in.'}</p>
+        ) : <><p className="px-2.5 text-sm text-pretty text-muted-foreground">{incognito ? 'You start signed out everywhere. Close the last tab and it\'s all forgotten.' : shared ? 'Sign in to a site once, and your agents are signed in too.' : 'Sites you sign in to here stay signed in.'}</p>
           {isNew && onImport && others?.some(({ locked }) => !locked) && <Button size="md" className="mt-4 ml-2.5" onClick={onImport}><Import size={13} />Import sign-ins from another browser</Button>}
         </>}
       </div>

@@ -1,12 +1,13 @@
 'use client';
 
-import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { ArrowRight, Check, ChevronDown, ChevronUp, Download, ExternalLink, GitPullRequest, Globe, HelpCircle, Loader2, Monitor, ScanSearch, Signpost, Square, User } from 'lucide-react';
-import { HomeLink } from '@/components/home/home-link';
+import { useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { ArrowRight, Check, ChevronDown, ChevronUp, Download, ExternalLink, GitPullRequest, Globe, HelpCircle, Loader2, Monitor, Signpost, Square, User } from 'lucide-react';
 import { Button } from '@/components/system/button';
 import { ChoiceRow } from '@/components/system/choice-row';
 import { StatusBadge } from '@/components/system/status-badge';
 import { Tip } from '@/components/ui/tip';
+import { ArtifactButton } from '@/components/chat-ui/artifacts/artifact-button';
+import type { ArtifactPreview } from '@/components/chat-ui/artifacts/artifact-preview-provider';
 import { MessageFileChip } from '@/components/chat-ui/artifacts/message-file-chip';
 import { MessageFileStrip } from '@/components/chat-ui/artifacts/message-file-strip';
 import { PREVIEW_HOST_ATTRIBUTE } from '@/components/chat-ui/artifacts/artifact-preview-store';
@@ -14,18 +15,16 @@ import { composerTarget, composerWithin } from '@/components/chat/editor/compose
 import { changeAttributes, changeUrl } from '@/lib/client/pull-navigation';
 import { useSendMessage } from '@/hooks/use-execution';
 import { useSessionPr } from '@/hooks/use-execution-actions';
-import { useCancelResultReview, useRequestResultReview } from '@/hooks/use-results';
+import { useCancelResultReview } from '@/hooks/use-results';
 import { attachmentUrl } from '@/lib/attachments/view';
 import { currentSpaceId } from '@/lib/spaces/document';
-import { useSessionCookieReady } from '@/hooks/use-session-cookie-ready';
-import { HTML_PREVIEW_SANDBOX } from '@/lib/sessions/html-preview-document';
-import { useDocumentTheme } from '@/lib/client/theme';
 import { clientIsHost } from '@/lib/api/fs';
 import type { AiReviewDetail } from '@/lib/api/results';
 import type { Attachment, WorkResultLink, WorkResultRecord, WorkResultWalkthrough } from '@/db/types';
-import { callFeedbackText, handoffOpenLinks, handoffReviewLabel, isLocalAddress, prNumberFromUrl, resultLinkUrl, resultReviewLabel, reviewReportExcerpt, sameUrl, splitHandoffFiles, stepFeedbackText } from './presentation';
-import { clearResultRequestKey, resultRequestKey } from './request-key';
+import { reviewerName } from '@/lib/work-results/review-words';
+import { callFeedbackText, currentReview, handoffOpenLinks, isLocalAddress, prNumberFromUrl, resultLinkUrl, resultReviewLabel, reviewActive, sameUrl, splitHandoffFiles, stepFeedbackText } from './presentation';
 import { ResultPreview } from './result-artifacts';
+import { ReviewLine } from './review-line';
 import { ReviewerAttention } from './result-ai-review';
 
 /** Whether this page runs on the computer the work runs on, where a local address opens. Read after mount. */
@@ -78,18 +77,18 @@ function HandoffLinks({ result }: { result: WorkResultRecord }) {
   }
   return (
     <>
-      {open.map((link, index) => <HandoffLink key={`o${index}`} resultId={result.id} link={link} open />)}
+      {open.map((link, index) => <HandoffLink key={`o${index}`} result={result} link={link} open />)}
       {localOnly && !open.length && <span className="text-xs text-muted-foreground">Opens on the computer running it</span>}
       {references.map((link, index) => {
         const state = pr && link.kind === 'url' && sameUrl(link.url, pr.url) ? pr.state : null;
-        return <HandoffLink key={`r${index}`} resultId={result.id} link={link} checks={state} />;
+        return <HandoffLink key={`r${index}`} result={result} link={link} checks={state} />;
       })}
     </>
   );
 }
 
-function HandoffLink({ resultId, link, open, checks }: { resultId: string; link: WorkResultLink; open?: boolean; checks?: keyof typeof CHECK_WORDS | null }) {
-  if (link.kind === 'preview') return <ResultPreview resultId={resultId} targetId={link.previewTargetId} path={link.path} label={link.label} />;
+function HandoffLink({ result, link, open, checks }: { result: WorkResultRecord; link: WorkResultLink; open?: boolean; checks?: keyof typeof CHECK_WORDS | null }) {
+  if (link.kind === 'preview') return <ResultPreview result={result} link={link} />;
   const url = resultLinkUrl(link.url);
   if ('change' in link) {
     const change = link.change as NonNullable<WorkResultWalkthrough['changes']>[number];
@@ -117,30 +116,23 @@ function HandoffLink({ resultId, link, open, checks }: { resultId: string; link:
   );
 }
 
+/** The copy of an HTML file saved with the handoff. It opens where the chat's pictures and PDFs do, never inside the card. */
 function SavedHtml({ resultId, file }: { resultId: string; file: Attachment }) {
-  const theme = useDocumentTheme();
-  const ready = useSessionCookieReady();
-  const [open, setOpen] = useState(false);
-  const url = attachmentUrl(file.fileName);
+  const { fileName, originalName: name } = file;
+  const preview = useMemo<ArtifactPreview>(() => ({ kind: 'saved-html', resultId, fileName, name }), [resultId, fileName, name]);
   return (
-    <div className={open ? 'w-full min-w-0' : 'max-w-full'}>
-      <div className="inline-flex max-w-full items-center gap-1">
-        <Button size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <Globe /><span className="min-w-0 wrap-anywhere">{open ? 'Close' : 'Open'} {file.originalName}</span>
+    <div className="inline-flex max-w-full items-center gap-1">
+      <ArtifactButton preview={preview} icon={<Globe />}>Open {name}</ArtifactButton>
+      <Tip label="Download HTML">
+        <Button asChild variant="ghost" size="xs">
+          <a aria-label={'Download ' + name} href={attachmentUrl(fileName) + '?download=1&name=' + encodeURIComponent(name)} download={name}><Download /></a>
         </Button>
-        <Tip label="Download HTML">
-          <Button asChild variant="ghost" size="xs">
-            <a aria-label={'Download ' + file.originalName} href={url + '?download=1&name=' + encodeURIComponent(file.originalName)} download={file.originalName}><Download /></a>
-          </Button>
-        </Tip>
-      </div>
-      {open && ready && <iframe title={file.originalName} sandbox={HTML_PREVIEW_SANDBOX} referrerPolicy="no-referrer"
-        src={url + '?handoff=' + encodeURIComponent(resultId) + '&theme=' + theme} className="mt-2 h-[65dvh] w-full rounded-lg border" />}
+      </Tip>
     </div>
   );
 }
 
-/** Pictures and PDFs open in the viewer. Standalone HTML opens from the saved copy. */
+/** Everything opens in the shared viewer. Standalone HTML opens from the saved copy. */
 export function HandoffFiles({ result }: { result: WorkResultRecord }) {
   // The team relay intentionally disables scripts in forwarded attachments.
   const localStore = !currentSpaceId();
@@ -283,53 +275,25 @@ export function DetailBlock({ label, children }: { label: string; children: Reac
   );
 }
 
-type ReviewProps = { result: WorkResultRecord; reviews: AiReviewDetail[] };
-
-function reviewActive(reviews: AiReviewDetail[]) {
-  const newest = reviews[0];
-  return !!newest && (newest.status === 'queued' || newest.status === 'running');
-}
-
-/** Ask another agent to look at the work. Hidden while one is already looking. */
-export function HandoffReviewButton({ result, reviews }: ReviewProps) {
-  const request = useRequestResultReview(result.id);
-  const rerun = reviews.some((review) => !!review.report);
-  if (reviewActive(reviews)) return null;
-  const start = async () => {
-    const intent = { resultId: result.id, rerun };
-    try {
-      await request.mutateAsync({ requestId: resultRequestKey('ai-review', intent), rerun });
-      clearResultRequestKey('ai-review', intent);
-    } catch { /* The hook shows the error and keeps the retry identity. */ }
-  };
-  return (
-    <Tip label="A separate agent that didn't do this work reads it against your request, read-only, and reports what it finds">
-      <Button size="sm" disabled={request.isPending} onClick={() => void start()}>
-        {request.isPending ? <Loader2 className="animate-spin" /> : <ScanSearch />}
-        {rerun ? 'Review it again' : handoffReviewLabel(result)}
-      </Button>
-    </Tip>
-  );
-}
-
-/** How the newest review by another agent is going, or what it found. */
-export function HandoffReviewStatus({ result, reviews, canAsk }: ReviewProps & { canAsk: boolean }) {
+/**
+ * How the current review by another agent is going, or what it found.
+ * `chatId` is the chat its findings can be sent to. Its agent already has
+ * those of a review it asked for, so only the others offer that.
+ */
+export function HandoffReviewStatus({ result, reviews, chatId }: { result: WorkResultRecord; reviews: AiReviewDetail[]; chatId: string | null }) {
   const cancel = useCancelResultReview(result.id);
   const row = useRef<HTMLDivElement>(null);
-  const latest = reviews[0];
-  if (!latest) return null;
-  const active = reviewActive(reviews);
-  const excerpt = latest.report ? reviewReportExcerpt(latest.report.body) : '';
+  const current = currentReview(reviews);
+  if (!current) return null;
+  const active = reviewActive(current);
+  const told = reviews.some((review) => review.actorSessionId === chatId && (review.id === current.id || review.provenance.reusedReviewId === current.id));
   return (
     <div ref={row} data-handoff="section" className="flex flex-wrap items-center gap-2 border-t py-3 text-[13px] text-muted-foreground">
-      <span className="flex min-w-0 max-w-full items-start gap-1.5">
-        {active ? <Loader2 size={14} className="shrink-0 animate-spin" /> : latest.report ? <Check size={14} className="shrink-0 text-emerald-600 dark:text-emerald-400" /> : null}
-        <span className="min-w-0 wrap-anywhere">{resultReviewLabel(latest, result, false)}{excerpt ? `: ${excerpt}` : ''}</span>
-      </span>
-      {latest.report && <Button asChild size="xs"><HomeLink href={`/results/${latest.report.id}`}>Open its review</HomeLink></Button>}
-      {latest.report && canAsk && <Button size="xs" onClick={() => insertIntoChatComposer(row.current, 'Address the findings in the review of your handoff. ')}>Ask to address it</Button>}
-      {active && <Button size="xs" disabled={cancel.isPending} onClick={() => cancel.mutate(latest.id)}><Square size={10} />Cancel</Button>}
-      {active && latest.reviewerSessionId && <div className="basis-full"><ReviewerAttention sessionId={latest.reviewerSessionId} /></div>}
+      <ReviewLine state={active ? 'active' : current.report ? 'done' : 'none'} label={resultReviewLabel(current, result, false)} by={reviewerName(current)} report={current.report}>
+        {current.report && chatId && !told && <Button size="xs" onClick={() => insertIntoChatComposer(row.current, 'Address the findings in the review of your handoff. ')}>Ask to address it</Button>}
+        {active && <Button size="xs" disabled={cancel.isPending} onClick={() => cancel.mutate(current.id)}><Square size={10} />Cancel</Button>}
+      </ReviewLine>
+      {active && current.reviewerSessionId && <div className="basis-full"><ReviewerAttention sessionId={current.reviewerSessionId} /></div>}
     </div>
   );
 }

@@ -17,7 +17,7 @@ import {
   getWorkResultObservedReviewerModel,
   getExecution,
   getRun, getTask, getUserState, getWorkspace, linkWorkResultAiReviewRuntime,
-  listActiveWorkResultAiReviews, listChatEvents, listWorkResultOperationRuns, listWorkResults,
+  listActiveWorkResultAiReviews, listChatEvents, listChatsUnderReview, listWorkResultOperationRuns, listWorkResults,
   publishWorkResultOperationState, workResultOperationForMessage, workResultOperationMetadata,
   workResultRequestScopedId,
   transitionWorkResultAiReview, transitionWorkResultOperationRun, withWorkResultRuntimeTransaction,
@@ -676,11 +676,28 @@ export async function cancelWorkResultAiReview(actor: WorkResultActor, reviewId:
   const review = getWorkResultAiReview(reviewId, actor.userId);
   if (!review) throw new ActionError('not_found', 'AI review not found.');
   requireWorkResultRequester(actor, review.actorMemberId);
-  if (!['queued', 'running'].includes(review.status)) return review;
-  const cancelled = transitionWorkResultAiReview(review.id, ['queued', 'running'], 'cancelled', { statusReason: 'user_cancelled' }, actor.userId);
-  if (!cancelled) return getWorkResultAiReview(reviewId, actor.userId)!;
+  await stopReview(actor, review, 'user_cancelled');
+  return getWorkResultAiReview(reviewId, actor.userId)!;
+}
+
+/**
+ * Archiving a chat ends the reviews of its work. They read the folder that
+ * goes with it, and a question one asked would have no chat to show in.
+ */
+export async function cancelReviewsOfArchivedChats(chatIds: readonly string[]): Promise<void> {
+  for (const { chatId, reviewId } of listChatsUnderReview()) {
+    if (!chatIds.includes(chatId)) continue;
+    const review = getWorkResultAiReview(reviewId);
+    if (review) await stopReview({ userId: review.userId, source: 'system', memberId: review.actorMemberId, apiKeyId: review.requestingApiKeyId }, review, 'chat_archived');
+  }
+}
+
+async function stopReview(actor: WorkResultActor, review: WorkResultAiReviewRecord, statusReason: string): Promise<void> {
+  if (!['queued', 'running'].includes(review.status)) return;
+  const cancelled = transitionWorkResultAiReview(review.id, ['queued', 'running'], 'cancelled', { statusReason }, actor.userId);
+  if (!cancelled) return;
   if (review.runId) {
-    transitionWorkResultOperationRun(review.runId, ['queued', 'running'], 'cancelled', { statusReason: 'user_cancelled' });
+    transitionWorkResultOperationRun(review.runId, ['queued', 'running'], 'cancelled', { statusReason });
     publishWorkResultOperationState(review.runId);
   }
   // A review has a dedicated context. Never stop the producing conversation.
@@ -696,7 +713,6 @@ export async function cancelWorkResultAiReview(actor: WorkResultActor, reviewId:
       } else await executor.abort(session.id);
     }
   }
-  return getWorkResultAiReview(reviewId, actor.userId)!;
 }
 
 export function cancelWorkResultPreparation(actor: WorkResultActor, messageId: string) {

@@ -4,7 +4,7 @@
  * `notify()`. All best-effort — callers `void` them; nothing here throws into the lifecycle path.
  */
 import type { ChatEventRecord, ChatSessionRecord, RunRecord } from '@/db/types';
-import { getRun, getExecution, getTrigger, getChatSession, getUserState, getWorkspace } from '@/lib/db/queries';
+import { chatUnderReviewBy, getRun, getExecution, getTrigger, getChatSession, getUserState, getWorkspace } from '@/lib/db/queries';
 import { notify, queueNotification, type NotifyOptions, type QueuedNotification } from './notify';
 import type { NotificationEvent } from './types';
 import { FULL_BODY_MAX, LINE_BODY_MAX, fitText, messageText, oneLine } from './message-text';
@@ -168,18 +168,19 @@ export interface NeedsInputArgs {
   body: string;
 }
 
-function needsInputNotification(args: NeedsInputArgs): NotificationEvent | null {
+export function needsInputNotification(args: NeedsInputArgs): NotificationEvent | null {
   const session = getChatSession(args.sessionId);
   if (!session) return null;
+  // A reviewer isn't a chat to open. What it asks shows in the chat whose work it reads.
+  const chatId = (session.surfaceKind === 'result_review' && chatUnderReviewBy(session.id)) || session.id;
   return {
     type: 'execution.needs_input',
     userId: session.userId,
     dedupeKey: `execution.needs_input:${args.requestId}`,
     title: args.title,
     body: args.body,
-    // `?session=` opens the chat that needs input; `args.sessionId` is already
-    // that chat's id (there is no `/executions/<id>` page).
-    url: `/?session=${args.sessionId}`,
+    // `?session=` opens the chat that needs input (there is no `/executions/<id>` page).
+    url: `/?session=${chatId}`,
   };
 }
 

@@ -163,7 +163,9 @@ describe('durable result runtime', () => {
     expect(review.brief).not.toContain('Here are the findings.');
     expect(q.listChatSessions().map((row) => row.id)).not.toContain(reviewer.id);
     expect(q.listChatSessions({ includeInternal: true }).map((row) => row.id)).toContain(reviewer.id);
-    expect(q.listWorkResultReviewAttentionSessions().map((row) => row.sessionId)).toContain(reviewer.id);
+    expect(q.listChatsUnderReview()).toEqual([{ reviewId: review.id, chatId: session.id, reviewerSessionId: reviewer.id, asksDecision: false }]);
+    expect(q.chatUnderReviewBy(reviewer.id)).toBe(session.id);
+    expect(q.chatUnderReviewBy(session.id)).toBeNull();
   });
 
   it('binds a reused conversation review to its producing request and retained criteria files', async () => {
@@ -456,6 +458,71 @@ describe('durable result runtime', () => {
     expect(() => q.reportWorkResultAiReview({ userId: 'local', source: 'ai', sessionId: review.reviewerSessionId },
       { requestId: 'late', reviewId: review.id, body: 'Late findings' })).toThrow('not running');
     expect(q.getWorkResultAiReview(review.id)?.status).toBe('cancelled');
+  });
+
+  describe('the chat whose work was reviewed', () => {
+    const READ = '2026-06-01T00:00:00.000Z';
+    async function unread(id: string) {
+      const { isSessionUnread } = await import('@/lib/utils/session-sort');
+      return isSessionUnread(q.getChatSession(id)!);
+    }
+    /** A chat the person has read up to now, with a review of its handoff running. */
+    async function reviewing(requestId: string) {
+      const { session, result } = seed();
+      q.updateChatSession(session.id, { lastOutcomeEventAt: '2026-01-01T00:01:00.000Z', lastViewedAt: READ });
+      waitForReview();
+      const requested = await runtime.requestWorkResultAiReview(actor, { requestId, resultId: result.id });
+      await flush();
+      const review = q.getWorkResultAiReview(requested.review.id)!;
+      expect(review.status).toBe('running');
+      expect(await unread(session.id)).toBe(false);
+      return { session, result, review };
+    }
+
+    it('has a new reply when the findings land, and is no longer under review', async () => {
+      const { session, review } = await reviewing('findings');
+      q.reportWorkResultAiReview({ userId: 'local', source: 'ai', sessionId: review.reviewerSessionId },
+        { requestId: 'findings:report', reviewId: review.id, body: 'Two findings.' });
+      expect(await unread(session.id)).toBe(true);
+      expect(q.listChatsUnderReview()).toEqual([]);
+    });
+
+    it('has a new reply when the review fails, which reading the chat clears', async () => {
+      const { session, review } = await reviewing('fails');
+      release?.(); release = undefined;
+      await flush();
+      expect(q.getWorkResultAiReview(review.id)).toMatchObject({ status: 'failed', statusReason: 'missing_report' });
+      expect(await unread(session.id)).toBe(true);
+      q.markSessionRead(session.id);
+      expect(await unread(session.id)).toBe(false);
+    });
+
+    it('stays read when the person cancels the review', async () => {
+      const { session, review } = await reviewing('cancelled');
+      await runtime.cancelWorkResultAiReview(actor, review.id);
+      expect(await unread(session.id)).toBe(false);
+      expect(q.listChatsUnderReview()).toEqual([]);
+    });
+
+    it('stays read when a review of a handoff it has since replaced fails', async () => {
+      const { session, result, review } = await reviewing('replaced');
+      q.createWorkResult(actor, { requestId: 'newer', body: 'Newer findings.', supersedesId: result.id }, { sourceChatSessionId: session.id });
+      q.updateChatSession(session.id, { lastOutcomeEventAt: '2026-01-01T00:01:00.000Z', lastViewedAt: READ });
+      release?.(); release = undefined;
+      await flush();
+      expect(q.getWorkResultAiReview(review.id)?.status).toBe('failed');
+      expect(await unread(session.id)).toBe(false);
+    });
+
+    it('ends the review when it is archived, and leaves other chats\' reviews alone', async () => {
+      const { session, review } = await reviewing('archived');
+      await runtime.cancelReviewsOfArchivedChats(['another-chat']);
+      expect(q.getWorkResultAiReview(review.id)?.status).toBe('running');
+      await runtime.cancelReviewsOfArchivedChats([session.id]);
+      expect(q.getWorkResultAiReview(review.id)).toMatchObject({ status: 'cancelled', statusReason: 'chat_archived' });
+      expect(mock.abort).toHaveBeenCalledWith(review.reviewerSessionId);
+      expect(mock.abort).not.toHaveBeenCalledWith(session.id);
+    });
   });
 
   it('keeps operational run cancellation distinct from a provider failure', async () => {

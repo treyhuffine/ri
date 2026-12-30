@@ -139,7 +139,7 @@ it('says when the sign-in is for all their agents, whole on a phone and over the
   for (const width of [900, 375, 320]) {
     const page = await open('agent=a1&asked=a1&notice=1&everywhere=1', width);
     try {
-      await page.getByText('On northwind.example. This signs in all your agents. Hand it back when you\'re done.').waitFor();
+      await page.getByText('On northwind.example. This signs in your agents too. Hand it back when you\'re done.').waitFor();
       expect(await page.locator('main').getByRole('button').allTextContents()).toEqual(['Open browser']);
       const [reason, needs, wide] = await page.evaluate(() => {
         const width = (selector: string, words: string) => [...document.querySelectorAll(selector)].find(element => element.textContent!.includes(words))!.getBoundingClientRect().width;

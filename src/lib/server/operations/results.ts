@@ -13,6 +13,7 @@ import { hasHandoffPreview } from '@/lib/work-results/preview';
 import { executionAuthority } from '@/lib/workspaces/access';
 import { getRequestKey } from '@/lib/auth/request-key';
 import { recordHomeActivity } from '@/lib/home/activity';
+import { isTeamAuthority } from '@/lib/home/authority';
 import { ActionError } from '@/lib/actions/types';
 
 const id = z.string().min(1);
@@ -107,8 +108,11 @@ export async function retryFeedback(input: z.infer<typeof retryFeedbackInput>, c
 export async function requestReview({ id, ...input }: z.infer<typeof requestReviewInput>, context: OperationContext) {
   return operation(async () => {
     const { requestWorkResultAiReview } = await import('@/lib/work-results/runtime');
-    const saved = await requestWorkResultAiReview(actor(context, 'POST'), { ...requestAiReviewSchema.parse(input), resultId: id });
-    return { reviewId: saved.review.id, status: saved.review.status, url: `/results/${id}`, reused: saved.reused, replayed: saved.idempotentReplay };
+    const caller = actor(context, 'POST');
+    const saved = await requestWorkResultAiReview(caller, { ...requestAiReviewSchema.parse(input), resultId: id });
+    const comesBack = !!caller.sessionId && !isTeamAuthority() && ['queued', 'running'].includes(saved.review.status);
+    return { reviewId: saved.review.id, status: saved.review.status, url: `/results/${id}`, reused: saved.reused, replayed: saved.idempotentReplay,
+      ...(comesBack ? { next: 'The findings come back to this chat as a message when the review ends. End your turn now. Don\'t wait, poll or schedule a check.' } : {}) };
   });
 }
 export async function review(input: z.infer<typeof reviewIdInput>, context: OperationContext) {

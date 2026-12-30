@@ -209,7 +209,7 @@ export function BrowserSection() {
               </IconButton>
             </div>
             <p className="mt-1 text-[11px] text-muted-foreground/60">
-              Sign in to a site once, and all your agents are signed in. This browser is separate from
+              Sign in to a site once, and your agents are signed in too. This browser is separate from
               the one you use every day.
             </p>
             <div className="mt-2.5 flex gap-2">
