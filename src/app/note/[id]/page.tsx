@@ -3,13 +3,14 @@
 import { SegmentedRoot, SegmentedPanel } from '@/components/system/segmented-control';
 
 import { Button } from '@/components/system/button';
-import { IconButton } from '@/components/system/icon-button';
+import { MenuAction } from '@/components/system/menu-action';
+import { EntityActionsMenu } from '@/components/entities/entity-detail-header';
 import { EntityPageBoundary } from '@/components/home/entity-page-boundary';
 import { HomeBoundary } from '@/components/home/home-context';
 
 import { use, useEffect, useCallback, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ChevronLeft, Trash2, MoreHorizontal, ExternalLink, Archive, X } from 'lucide-react';
+import { ChevronLeft, ExternalLink, X } from 'lucide-react';
 import { NoteEditor } from '@/components/editor/rich-editor';
 import { useNote, useUpdateNote, useDeleteNote } from '@/hooks/use-notes';
 import { SlideoutChat, useDocumentChat } from '@/components/ai-elements/slideout-chat';
@@ -23,13 +24,6 @@ import { AreaSelect } from '@/components/shared/area-select';
 import { NoteKindHeading, NoteKindMenuItem } from '@/components/notes/note-kind';
 import { SharedNoteBody } from '@/components/spaces/shared-note-body';
 import { removeFromMyNotes } from '@/components/spaces/my-work';
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-} from '@/components/system/menu';
 import { cn } from '@/lib/utils';
 import { useDocumentAutosave, usePendingDocument } from '@/hooks/use-document-autosave';
 import type { Attachment } from '@/db/types';
@@ -168,58 +162,34 @@ function NotePageContent({ params }: { params: Promise<{ id: string }> }) {
       <div className="flex items-center gap-3 min-w-0 overflow-x-auto no-scrollbar [&>*]:shrink-0">
         {agentFirst && !shared && <EntityViewToggle />}
         {note && !shared && <EntityHistoryButton entityType="note" entityId={note.id} />}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <IconButton label="More note actions" variant="ghost" size="xs">
-              <MoreHorizontal size={16} />
-            </IconButton>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-44">
-            {note?.url && (
-              <>
-                <DropdownMenuItem asChild className="">
-                  <a href={note.url} target="_blank" rel="noopener noreferrer">
-                    <ExternalLink size={12} className="mr-2" /> Open link
-                  </a>
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-              </>
-            )}
-            {shared ? (
-              note?.sourceTeamId &&
-              note.sourceNoteId && (
-                <DropdownMenuItem
-                  onClick={() =>
-                    void removeFromMyNotes(note.sourceTeamId!, note.sourceNoteId!).then(() =>
-                      router.push('/'),
-                    )
-                  }
-                  className=""
-                >
-                  <X size={12} className="mr-2" /> Remove from my notes
-                </DropdownMenuItem>
-              )
-            ) : (
-              <>
-                {note && (
-                  <>
-                    <NoteKindMenuItem
-                      kind={note.kind}
-                      onChange={(kind) => updateNote.mutate({ id: note.id, kind })}
-                    />
-                    <DropdownMenuSeparator />
-                  </>
-                )}
-                <DropdownMenuItem onClick={handleArchive} className="">
-                  <Archive size={12} className="mr-2" /> Archive
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={handleDelete} className="">
-                  <Trash2 size={12} className="mr-2" /> Delete
-                </DropdownMenuItem>
-              </>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <EntityActionsMenu
+          record={note && { kind: 'note', id: note.id, title: note.title }}
+          onArchive={shared ? undefined : handleArchive}
+          onDelete={shared ? undefined : handleDelete}
+        >
+          {note?.url && (
+            <MenuAction kind="menu" asChild>
+              <a href={note.url} target="_blank" rel="noopener noreferrer">
+                <ExternalLink size={12} /> Open link
+              </a>
+            </MenuAction>
+          )}
+          {shared && note?.sourceTeamId && note.sourceNoteId && (
+            <MenuAction kind="menu"
+              onSelect={() =>
+                void removeFromMyNotes(note.sourceTeamId!, note.sourceNoteId!).then(() => router.push('/'))
+              }
+            >
+              <X size={12} /> Remove from my notes
+            </MenuAction>
+          )}
+          {!shared && note && (
+            <NoteKindMenuItem
+              kind={note.kind}
+              onChange={(kind) => updateNote.mutate({ id: note.id, kind })}
+            />
+          )}
+        </EntityActionsMenu>
       </div>
     </div>
   );

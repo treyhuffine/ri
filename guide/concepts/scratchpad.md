@@ -5,7 +5,7 @@ description: One page of working memory beside every screen, for what you're hol
 
 Some things you only need for the next hour: the three steps you're juggling, a number to remember, the message you'll send an agent when it finishes. The scratchpad is a single page for exactly that. It stays in view beside whatever you're doing, and it's the same page on every device.
 
-Nothing reads it, sorts it or acts on it on its own. It's yours to jot on, reorder, cross things off and clear.
+Nothing reads it, sorts it, or acts on it on its own. It's yours to jot on, reorder, cross things off, and clear.
 
 ## Open it
 

@@ -501,10 +501,12 @@ export function personFills(tab: TabRef): void {
   slotFor(tab).filledAt = Date.now();
 }
 
-/** The tab shows another page, since `at`. What was filled in on the one before went with it. */
-export function pageIsNew(tab: TabRef, at: number): void {
+/** The tab shows another page, since `at`. What was filled in on the one before went with it. True when there was something. */
+export function pageIsNew(tab: TabRef, at: number): boolean {
   const slot = slots.get(keyOf(tab));
-  if (slot && slot.filledAt < at) slot.filledAt = 0;
+  if (!slot?.filledAt || slot.filledAt >= at) return false;
+  slot.filledAt = 0;
+  return true;
 }
 
 export const personHolds = (tab: TabRef): boolean => !!slots.get(keyOf(tab))?.hold;
