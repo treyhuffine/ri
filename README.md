@@ -4,7 +4,9 @@
 
 <h1 align="center">Ri</h1>
 
-<p align="center"><strong>One app for all your AI agents.</strong><br>They write your code, work in Gmail and your other tools, and build you your own apps.</p>
+<p align="center"><strong>One app for all your AI agents.<br>Give Ri your hardest tasks.</strong></p>
+
+<p align="center">Your agents write the code, work in Gmail and your other tools, and build you your own apps.</p>
 
 <p align="center">
   <a href="https://www.ri.app/download"><strong>Download for Mac, Windows, and Linux</strong></a> ·
@@ -158,7 +160,7 @@ Ri works with your code, your email, and your notes, so you should be able to se
 
 ## Install
 
-Download Ri and give it your hardest tasks. Start with the one you keep putting off.
+Start with the task you keep putting off. Say what you want done, and come back to finished work.
 
 ### On your computer
 
