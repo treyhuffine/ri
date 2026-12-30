@@ -51,7 +51,7 @@ Ri runs the real Claude Code and Codex, so they work the way they do in your ter
 
 ## Get more done. Get your time back.
 
-Your agents do the long part. You give them the goal, answer a question when one comes up, and approve the result.
+Your agents do the long part, and you don't have to babysit them. You give them the goal, answer a question when one comes up, and approve the result.
 
 <p>
 <picture>
@@ -157,6 +157,8 @@ Agents send what they're working on to the company behind the model, the same as
 Ri works with your code, your email, and your notes, so you should be able to see exactly what it does. Every line is here. Read it, change it, or [open an issue](https://github.com/treyhuffine/ri/issues).
 
 ## Install
+
+Download Ri and give it your hardest tasks. Start with the one you keep putting off.
 
 ### On your computer
 
