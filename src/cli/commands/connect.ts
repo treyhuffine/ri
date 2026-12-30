@@ -118,7 +118,7 @@ export async function runConnect(linkArg: string | undefined, opts: ConnectOptio
   }
   if (role === 'home') log.info(pc.dim(`Set aside in ${setAsideUnusedHome()}`));
 
-  const connection = saveConnection(link.homeUrl, credential, home);
+  const connection = saveConnection(link, credential, home);
   const registered = await dispatchAction('register_device', {
     ...thisDeviceFacts(),
     deviceId: rememberedDeviceId(home.id),

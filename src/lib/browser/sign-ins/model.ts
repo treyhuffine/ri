@@ -158,6 +158,13 @@ const TOKEN = /(?<![\w-])eyJ[\w-]{10,}\.[\w-]{10,}\./;
 /** One a site's scripts can't read, or that says what it is. The rest is mostly choices, such as a theme. */
 export const isLikelySignIn = ({ name, httpOnly }: JarCookie): boolean => httpOnly || SIGN_IN_NAME.test(name);
 
+/**
+ * Whether one browser only looked around where the other is signed in, from the
+ * names of their likely sign-ins. A site gives everyone some of what it gives
+ * someone who signs in, so then it has part of what the other has and no more.
+ */
+export const isLess = (one: Set<string>, other: Set<string>): boolean => one.size < other.size && [...one].every(name => other.has(name));
+
 export interface SiteData { items: Record<string, string>; firebase: Record<string, string> }
 
 /** The part of what a site keeps that says who is signed in. */

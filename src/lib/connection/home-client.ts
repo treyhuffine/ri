@@ -34,6 +34,8 @@ export class HomeRequestError extends Error {
     readonly problem: HomeProblem,
     message: string,
     readonly status?: number,
+    /** The Home itself said this device was removed. A refusal from anything in between doesn't. */
+    readonly removed = false,
   ) {
     super(message);
     this.name = 'HomeRequestError';
@@ -115,7 +117,8 @@ export async function homeFetch(
     throw new HomeRequestError('unreachable', describeHomeProblem('unreachable', connection));
   }
   if (res.status === 401 || res.status === 403) {
-    throw new HomeRequestError('unauthorized', describeHomeProblem('unauthorized', connection), res.status);
+    const body = (await res.json().catch(() => null)) as { removed?: unknown } | null;
+    throw new HomeRequestError('unauthorized', describeHomeProblem('unauthorized', connection), res.status, body?.removed === true);
   }
   if (res.status === 503) {
     const body = (await res.clone().json().catch(() => null)) as { error?: string } | null;

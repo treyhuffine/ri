@@ -11,7 +11,7 @@ import { QrScannerModal } from '@/components/auth/qr-scanner-modal';
 import { APP_NAME, APP_SHORT_ID } from '@/constants/app';
 import { ApiClient, apiErrorStatus, apiErrorText, getAuthToken, setAuthToken, syncSessionCookie } from '@/lib/api/client';
 import { redeemPairingCode } from '@/lib/auth/pair-browser';
-import { pairingFromFragment, pairingLink, readPairing, type PairingSecret } from '@/lib/devices/pairing-link';
+import { pairingFromFragment, pairingLink, readPairing, withFingerprint, type PairingSecret } from '@/lib/devices/pairing-link';
 import { AlertCircle, Check, ChevronRight, KeyRound, Loader2, MonitorSmartphone, QrCode, Terminal } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -112,7 +112,7 @@ export default function PairPage() {
       const secret = pairingFromFragment(window.location.hash);
       if (!secret || !('code' in secret)) return;
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
-      setValue(pairingLink(window.location.origin, secret.code));
+      setValue(pairingLink(window.location.origin, secret.fingerprint ? withFingerprint(secret.code, secret.fingerprint) : secret.code));
       void signIn(secret, true);
     };
     open();

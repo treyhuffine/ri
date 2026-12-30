@@ -46,6 +46,21 @@ describe('proxy', () => {
     expect(proxy(request('/api/tasks', 'ri_live_not_a_key')).status).toBe(401);
   });
 
+  it('tells a computer that was removed so, and nobody else', async () => {
+    const { proxy } = await import('./proxy');
+    const q = await import('@/lib/db/queries');
+    const said = async (key: string) => { const res = proxy(request('/api/home', key)); return [res.status, await res.json()]; };
+    const laptop = q.pairDevice({ name: 'Laptop', kind: 'computer' });
+    const other = q.pairDevice({ name: 'Other', kind: 'computer' });
+    expect(passesThrough(proxy(request('/api/home', laptop.token.plaintext)))).toBe(true);
+    // One key stopping isn't the computer being removed. It may have a newer one.
+    q.revokeApiKey(other.key.id, 'Replaced');
+    expect(await said(other.token.plaintext)).toEqual([401, { error: 'unauthorized' }]);
+    q.removeDevice(laptop.device.id, 'Removed by owner');
+    expect(await said(laptop.token.plaintext)).toEqual([401, { error: 'unauthorized', removed: true }]);
+    expect(await said('ri_live_not_a_key')).toEqual([401, { error: 'unauthorized' }]);
+  });
+
   it('lets a pairing code reach the two routes that take one, and nothing beside them', async () => {
     const { proxy } = await import('./proxy');
     expect(passesThrough(proxy(request('/api/devices/pair')))).toBe(true);

@@ -7,7 +7,7 @@ The person and an agent see the same page. The person watches, signs in or makes
 Two kinds of browser, and one screen for both.
 
 - **On the Home:** one Chromium for the person and their agents, each with their own tabs, headless unless asked otherwise (see "One browser for everyone"). The view gets pictures of the page and sends clicks and keys back. A phone never holds a site's cookies, and the browser's debugging port never leaves the Home. An agent's browser is always this kind, on every device, because it has to go on when a laptop sleeps.
-- **In the desktop app:** the person's own browser is real pages in the window (see "Pages in the desktop app"). It has sound, video, files and typing at full speed because nothing travels. Its sign-ins are kept the same as the Home's when both are on one computer (see "Sign-ins in the desktop app").
+- **In the desktop app:** the person's own browser is real pages in the window (see "Pages in the desktop app"). It has sound, video, files and typing at full speed because nothing travels. Its sign-ins are kept the same as the Home's when both are on one computer, or when the person says so (see "Sign-ins in the desktop app").
 
 In the desktop app the switcher lists "Your browser", the profiles they made and Incognito (all on this computer), then "Main chat" (the Home's `agent` profile, where the main chat browses signed in as the person) and each agent. Everywhere else "Your browser" is that Home profile, since there's no other.
 
@@ -23,7 +23,8 @@ In the desktop app the switcher lists "Your browser", the profiles they made and
 | Pictures, input, tabs, sizes | `viewer-service.ts`, `viewer-page.ts`, `viewer-keys.ts`, `viewer-icon.ts` |
 | Wire format and procedures | `viewer-contract.ts`, `viewer-router.ts` |
 | Files, downloads and sound over the wire | `uploads.ts`, `downloads.ts`, `sound.ts` |
-| Sign-ins shared with the desktop app | `sign-ins/`, `src/app/api/browser/sign-ins/route.ts`, `desktop/browser-sign-ins.ts` |
+| Sign-ins shared with the desktop app | `sign-ins/`, `src/app/api/browser/sign-ins/`, `desktop/browser-sign-ins.ts` |
+| Sharing them with a Home on another computer | `desktop/browser-sharing.ts`, `sign-ins/lock.ts`, `home-keys.ts`, `meeting.ts`, `src/hooks/use-sign-in-sharing.ts` |
 | Pages in the desktop app | `desktop/browser-pane.ts`, one for each profile from `desktop/browser-panes.ts`, `src/lib/client/desktop-browser.ts` |
 | Links from other apps | `desktop/outside-links.ts`, `desktop/default-browser.ts` |
 | Pointing and recording for a chat | `page-items.ts`, `page-recorder.ts`, `recording.ts`, `src/components/browser/browser-picker.tsx`, `page-recording.tsx` |
@@ -82,7 +83,7 @@ So a profile is a name the person gave a separate browser (`browser_profiles`, o
 
 **Incognito** is one more browser with nothing kept. On the Home its folder is removed as it closes, before it starts, and when Ri starts in case the computer stopped first. In the desktop app its session only ever lives in memory. No history is written, no tabs are saved, and its sign-ins are never shared between the app and the Home. Closing the last tab closes it, which is how someone says they're done. On the Home it also closes when nobody has looked for an hour, counted again from when Ri starts if it was open then (`tendIncognito`).
 
-**In the desktop app** each profile has its own pages and shares sign-ins with the same profile on the Home, when both are on one computer. The switcher's names are the ones on this computer. When a chat was asked to use one, its page is on the Home, so "Chats in Work" shows up beside "Work" while there's a page open there.
+**In the desktop app** each profile has its own pages and shares sign-ins with the same profile on the Home, when both are on one computer or the person said yes to it. The switcher's names are the ones on this computer. When a chat was asked to use one, its page is on the Home, so "Chats in Work" shows up beside "Work" while there's a page open there.
 
 T3 Code has the same idea since September 2026. It shows a profile's name only when it isn't the default, which is where the rule above comes from. It gives a profile to a tab, so one window can mix them. Ours belongs to the whole view: with agents' browsers in the same switcher, one place to say whose browser this is reads better than a label on each tab.
 
@@ -288,9 +289,9 @@ A Home older than the app, or an app older than the Home, has the pictures. `has
 
 ## Sign-ins in the desktop app
 
-The app's own browser is a different one, in Electron, so its sign-ins are the only ones that are copied. On the Home's own computer the two are kept the same.
+The app's own browser is a different one, in Electron, so its sign-ins are the only ones that are copied. On the Home's own computer the two are kept the same. On another one the person is asked first ("Between two computers").
 
-The Home keeps the record (`<profile dir>/ri-sign-ins.json`, readable by its owner only, under `.config`, which backups leave out). It isn't encrypted. The Home's browser and the app's are replicas of it. Both run the same code (`sign-ins/replica.ts`): say what changed since last time, hear what the other changed. The record is on disk before the Home says it has a change, because the app forgets it then. The app keeps only hashes of what it already told the Home, not the values.
+The Home keeps the record (`<profile dir>/ri-sign-ins.json`, readable by its owner only, under `.config`, which backups leave out). It's locked with the Home's own key, which is beside it in `.config`, so a copy of the record alone is no use to anyone. A release from before it was locked starts the record over. The Home's browser and the app's are replicas of it. Both run the same code (`sign-ins/replica.ts`): say what changed since last time, hear what the other changed. The record is on disk before the Home says it has a change, because the app forgets it then. The app keeps only hashes of what it already told the Home, not the values.
 
 **What's shared:** cookies, `localStorage` items that look like a sign-in, and Firebase's keys in IndexedDB. **What isn't:** cookies that belong to a bot check or to analytics, which are tied to one browser and would get the other one blocked; Ri's own, on any address; and sites on this computer or a private network, by address or by a name like `nas` or `wiki.internal`.
 
@@ -298,7 +299,7 @@ The Home keeps the record (`<profile dir>/ri-sign-ins.json`, readable by its own
 
 **Before a page loads.** That same habit would sign people out everywhere: an app that just opened has lost the cookies that end with it, and the first page it asked for would come back with a stranger's. So the desktop app makes no page until it has heard from the Home once, for five seconds at most. The Home's browser reopens its own tabs before anyone can stop it, so tabs on a site where they signed in or out elsewhere since are stopped and fetched again. Signing out is a change like any other, so it signs them out everywhere, as it does with one browser. Cookies that end with the browser come back from the record after a restart, as they do in a browser that restores its tabs.
 
-**How they travel.** `GET /api/browser/sign-ins` is a stream that says only that something changed. `POST` is the exchange, and carries where they've been as well, so the address field offers the same pages everywhere. Only a person's own device key gets in: not a cookie, a chat's credential, another computer's key, an AI client's or anyone in a team. In the app only its main process calls it, so no page ever holds them, Ri's included.
+**How they travel.** `GET /api/browser/sign-ins` is a stream that says only that something changed. `POST` is the exchange, and carries where they've been as well, so the address field offers the same pages everywhere. Only a person's own device key gets in: not a cookie, a chat's credential, a worker's key, an AI client's or anyone in a team. In the app only its main process calls it, so no page ever holds them, Ri's included.
 
 **Reading a site's storage** means being on that site. One hidden page per browser does it, with every request answered empty, so the site never sees a visit and none of its code runs.
 
@@ -308,16 +309,35 @@ The Home keeps the record (`<profile dir>/ri-sign-ins.json`, readable by its own
 
 Between the app and the Home, a few sites tie a session to a device, a browser or an address, and may want a sign-in on each. A site that replaces its session on every request can end it when two browsers use it in the same second, and then it asks once more. An old Chromium without hidden targets shares only cookies. Agents in one browser have none of this.
 
-### Later: more than one computer
+### Between two computers
 
-Sign-ins stay on the computer they were made on. The desktop app shares them with a Home on that computer only (`here` in `desktop/browser-sign-ins.ts`). With a Home elsewhere it sends the pages they visited and nothing else.
+With a laptop and a Home elsewhere, agents run on the Home, so a sign-in on the laptop is only worth half as much if it stays there. The same machinery keeps the two in step once the person says yes. Until then the Home only hears where they've been.
 
-The machinery works across computers, so this is a choice and not a limit. With a laptop and a Home elsewhere, agents run on the Home, so signing in on the laptop doesn't sign them in. The person signs in once more in the Home's browser, from any device. Sharing would save that second sign-in. Before turning it on:
+**One question.** A new tab asks it, before anything else, the first time there's a Home elsewhere that can do it. The answer is kept beside the profile's tabs (`<home>-sharing.json`, `desktop/browser-sharing.ts`) and is for that Home on that computer, all profiles but Incognito. **Settings**, **Browser** changes it. A no costs nothing later. Turning it off leaves what's in both browsers and forgets the marks, so another yes is two browsers meeting. Nobody is asked about a Home that's too old, has its browser turned off, or belongs to a team, because the app asks for its key first and gets none.
 
-- Ask once on that computer, in plain words, and let them change it in **Settings**. Off until they say yes.
-- Encrypt the record on the Home, since it would hold everything they're signed in to on the laptop.
-- Try it with real accounts. Some sites end a session that shows up in two places, and that would sign them out on their laptop.
-- Find out whether anyone misses it. The second sign-in may be rare enough not to matter.
+**The lock.** The connection is HTTPS, but a tunnel (Beamd, Cloudflare, ngrok) opens it on the way and closes it again, and what's inside is everything they're signed in to. So the app and the Home lock it themselves (`sign-ins/lock.ts`, Node's own X25519, HKDF and AES-256-GCM).
+
+- The Home has one key pair for good, in `<config>/sign-ins-key.json` (`home-keys.ts`). The app makes a pair each time it starts sharing and never stores it. Its public half travels with each request, so there's nothing to register.
+- Each side puts its private half together with the other's public half and arrives at the same secret. It's never sent.
+- A question is locked for one profile, and an answer for one question, so neither can be used for another.
+- The Home refuses sign-ins that aren't locked unless the app is on its own computer (403). It answers 412 to something locked with a key it doesn't have, and the app asks for the key again.
+- The stream isn't locked. All it says is that something changed.
+
+**Whose key it is.** A tunnel that wanted to read them could answer with a key of its own. The pairing link says which key is the Home's (`fingerprintOf`), and that link goes from one screen to the other, not through the tunnel. A computer that was paired before links did so trusts the key it's given at the yes, and remembers it. When it's another key later, sharing stops at once and the app asks again, saying the Home has changed. `.config` isn't in a backup, so that's what a restored Home looks like. A new pairing link settles it without a question.
+
+**What it doesn't stop.** Someone with a device's own access key can use the Home as the person, sign-ins included. The lock is for what carries the connection, and for the record on disk.
+
+### Two used browsers
+
+A laptop and a Home that were both used for a while have different people signed in to the same site. Taking the newer of each cookie would mix two sign-ins, and the site would end both. So the first time they meet, each site goes whole (`sign-ins/meeting.ts`): the Home's stays, since agents may be working with it. The exception is a site the Home only looked around on. A site gives a visitor some of what it gives someone who's signed in, so a side whose sign-in names are all on the other side too, and fewer, wasn't signed in. That's the rule importing has as well.
+
+It can be wrong when a site uses one cookie for both. Then they sign in once more, and that's a change like any other. What a site keeps outside cookies only counts if its page is open, since reading it means being there.
+
+After that the newer change wins, as above.
+
+### A computer you lost
+
+Removing it in **Devices** ends its key, so nothing goes either way. The Home answers that key with `removed: true` beside the 401 (`isFromRemovedDevice`), and an app that hears it clears the storage, tabs and marks of every profile it had with that Home, if it ever shared (`removed` in `desktop/browser-panes.ts`). It stops sharing first, so clearing them is never heard as signing out. A 401 without that word clears nothing: it can come from a service on the way. A computer that never goes online again keeps what it has, and the guide says to sign it out at the sites that matter.
 
 ## The notice
 
@@ -346,7 +366,7 @@ No name or value of a shared sign-in is written anywhere but the record.
 
 `viewer-service.browser.test.ts` runs the service against a real Chromium and the pages that break one: boxes, pages that never finish, pages that stop answering, crashes. `browser-view.browser.test.ts` runs the real screen in one browser showing another, through the real socket with a network's delay on it, at desktop and phone size. `browser-actions.browser.test.ts` covers agents and the person taking turns. They need a Chromium (`src/test/fixtures/test-chromium.ts`).
 
-The desktop half is `desktop/browser-pane.electron.test.ts`, which drives real pages in a real Electron window, and `desktop/browser-sign-ins.electron.test.ts`, which signs in on one side and looks on the other, with Electron and Chromium. `sign-ins/sign-ins.test.ts` covers who wins. `import/read.test.ts` makes up a browser of each kind, locked the way the real one locks it, and never opens one that's really there. `shared-browser.browser.test.ts` has the person and several agents in one real browser: signed in together, working at once, crashing, going idle, and one of them moving to its own.
+The desktop half is `desktop/browser-pane.electron.test.ts`, which drives real pages in a real Electron window, and `desktop/browser-sign-ins.electron.test.ts`, which signs in on one side and looks on the other, with Electron and Chromium, on one computer and then on two, where it reads everything that passed between them. `sign-ins/sign-ins.test.ts` covers who wins. `import/read.test.ts` makes up a browser of each kind, locked the way the real one locks it, and never opens one that's really there. `shared-browser.browser.test.ts` has the person and several agents in one real browser: signed in together, working at once, crashing, going idle, and one of them moving to its own.
 
 ## What it can't do
 

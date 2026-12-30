@@ -9,7 +9,7 @@ Your Ri lives on one computer, but you can check on it from anywhere. Your phone
 
 Every device gets its own key, which you can remove at any time.
 
-Removing a computer also turns off its desktop alerts. Its notification history stays available.
+Removing a computer also turns off its desktop alerts. Its notification history stays available. If its [browser](/docs/guides/browser) shared sign-ins with your Home, that stops too, and Ri clears them from it the next time it's opened there and online. Until then they're still on it. If you lost it, also open your most important accounts and sign out your other devices there.
 
 1. In **Settings**, open **Devices** and click **Add device**.
 2. Give it a name, pick its type (a phone or a computer, for example), and click **Create pairing link**.

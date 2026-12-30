@@ -8,6 +8,7 @@ const f = vi.hoisted(() => ({
 }));
 vi.mock('./config', () => ({ demoEnvironment: () => ({}), bundledCliCommand: vi.fn() }));
 vi.mock('../src/lib/service/client', async original => ({ ...await original<typeof import('../src/lib/service/client')>(), serviceStatus: f.status, serviceRequest: f.session, ensureServiceStatus: f.ensure }));
+vi.mock('../src/lib/connection/config', () => ({ readConnection: () => ({ homeId: 'home' }) }));
 vi.mock('./connection-setup', () => ({ connectionSetup: f.setup }));
 vi.mock('./backend-selection', () => ({ attachExistingOwner: f.attach, runtimeForOwner: () => undefined }));
 vi.mock('../src/lib/service/runtime', () => ({ installedRuntime: () => null }));
@@ -43,6 +44,19 @@ it('reports typed remote failures and announces recovery even when the Home sess
   f.setup.mockResolvedValue(viewer);
   await vi.advanceTimersByTimeAsync(5_000);
   expect(messages('ready')).toHaveLength(2);
+});
+
+it('says which Home removed this computer, and only when the Home said so', async () => {
+  const refuse = (more: object) => f.setup.mockImplementation(async ({ action }) => {
+    if (action === 'session') throw Object.assign(new Error(`Refused ${JSON.stringify(more)}`), { problem: 'unauthorized', ...more });
+    return { role: 'viewer' };
+  });
+  await import('./backend'); await flush();
+  refuse({});
+  await vi.advanceTimersByTimeAsync(5_000);
+  refuse({ removed: true });
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(messages('error').map(message => (message as { removedFrom?: string }).removedFrom)).toEqual([undefined, 'home']);
 });
 
 it('recovers a local session probe failure without requiring a controller restart', async () => {

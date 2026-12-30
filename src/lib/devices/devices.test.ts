@@ -4,6 +4,7 @@
  * the home, or while its worker key is active.
  */
 
+import { codeAlone } from './pairing-link';
 import path from 'node:path';
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -206,7 +207,7 @@ describe('the devices API', () => {
     const one = await import('@/app/api/devices/[id]/keys/[keyId]/route');
     const added = await keys.POST(request(`/api/devices/${macbook.device.id}/keys`, { method: 'POST', body: {} }), params({ id: macbook.device.id }));
     expect(added.status).toBe(201);
-    const { key } = q.redeemPairGrant(((await added.json()) as { code: string }).code);
+    const { key } = q.redeemPairGrant(codeAlone(((await added.json()) as { code: string }).code));
     expect(q.getApiKey(key.id)?.deviceId).toBe(macbook.device.id);
 
     // A key on another device is not found there.

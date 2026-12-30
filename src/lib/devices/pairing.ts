@@ -10,9 +10,11 @@
  */
 import type { DeviceKind } from '@/db/types';
 import type { HomeSummary } from '@/lib/connection/home-client';
+import { homeFingerprint } from '@/lib/browser/sign-ins/home-keys';
 import { addDeviceKey, createDeviceGrant, getDevice, listDevices, pairDevice, previewPairGrant, redeemPairGrant } from '@/lib/db/queries';
 import { homeSummary } from '@/lib/home/identity';
 import { publishDeviceUpdated } from '@/lib/realtime/bus';
+import { withFingerprint } from './pairing-link';
 
 export interface PairingDevice {
   /** Null until a new device has signed in. */
@@ -40,8 +42,11 @@ export function startPairing(input: { name: string; kind: DeviceKind; descriptio
     return { type: 'key', key: token.plaintext, device: { id: device.id, name: device.name, kind: device.kind } };
   }
   const { grant, secret } = createDeviceGrant({ kind: 'pair', deviceId: null, deviceName: input.name, deviceKind: input.kind, createdByApiKeyId });
-  return { type: 'link', id: grant.id, code: secret, expiresAt: grant.expiresAt, device: { id: null, name: input.name, kind: input.kind } };
+  return { type: 'link', id: grant.id, code: codeFor(input.kind, secret), expiresAt: grant.expiresAt, device: { id: null, name: input.name, kind: input.kind } };
 }
+
+/** Only a computer has a browser of its own to share sign-ins with, so a phone's link leaves out which key they're locked with. */
+const codeFor = (kind: DeviceKind, secret: string): string => (kind === 'phone' || kind === 'tablet' ? secret : withFingerprint(secret, homeFingerprint()));
 
 /** Another way in for a device already here: a phone that lost its sign-in, or a second browser. Null when it was removed. */
 export function pairDeviceAgain(deviceId: string, createdByApiKeyId: string | null): Pairing | null {
@@ -54,7 +59,7 @@ export function pairDeviceAgain(deviceId: string, createdByApiKeyId: string | nu
     return { type: 'key', key: token.plaintext, device };
   }
   const { grant, secret } = createDeviceGrant({ kind: 'pair', deviceId: found.id, createdByApiKeyId });
-  return { type: 'link', id: grant.id, code: secret, expiresAt: grant.expiresAt, device };
+  return { type: 'link', id: grant.id, code: codeFor(found.kind, secret), expiresAt: grant.expiresAt, device };
 }
 
 export interface PairingPreview {

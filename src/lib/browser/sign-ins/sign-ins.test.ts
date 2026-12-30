@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { getBrowserProfileDir } from '@/lib/config/paths';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getBrowserProfileDir, getConfigDir } from '@/lib/config/paths';
 import { cookieKey, cookieValue, differs, markOf, readCookie, sharedCookie, SIGNS_OUT, signInsOf, siteKey, type JarCookie } from './model';
 import { createReplica, newReplica, type Jar, type SignInRequest } from './replica';
 import { exchangeSignIns, signInStore, type SignInStore } from './store';
@@ -75,13 +75,53 @@ describe('sharing sign-ins', () => {
     expect(desk.value(SID)).toBeUndefined();
   });
 
-  it('puts together what each already had, and keeps what the Home has when both have the same one', async () => {
+  it('puts together the sites each already had, and never half of one sign-in with half of another', async () => {
     const store = fresh();
     const home = browser(store), desk = browser(store);
-    home.set(SID, cookie('home', 'h'));
-    desk.set(cookie('sid', 'other'), cookie('desk', 'd'));
+    const at = (domain: string, name: string, value: string) => cookie(name, value, { domain });
+    const all = (one: typeof home) => Object.fromEntries([...one.entries].map(([key, value]) => { const { domain, name, value: content } = readCookie(key, value)!; return [`${domain} ${name}`, content]; }));
+    // Signed in to on both, as different people.
+    home.set(at('.both.example', 'sid', 'Robin'), at('.both.example', 'token.0', 'Robin'));
+    desk.set(at('.both.example', 'sid', 'Sam'), at('www.both.example', 'token.1', 'Sam'));
+    // Only looked at on one, where a site gives strangers a session too.
+    home.set(at('.looked.example', 'sid', 'stranger')); desk.set(at('.looked.example', 'sid', 'Sam'), at('.looked.example', 'user', 'Sam'));
+    desk.set(at('.visited.example', 'sid', 'stranger')); home.set(at('.visited.example', 'sid', 'Robin'), at('.visited.example', 'user', 'Robin'));
+    home.set(at('.home.example', 'sid', 'Robin')); desk.set(at('.desk.example', 'sid', 'Sam'));
     await home.sync(); await desk.sync(); await home.sync();
-    for (const one of [home, desk]) expect([one.value(SID), one.value(cookie('home', '')), one.value(cookie('desk', ''))]).toEqual(['one', 'h', 'd']);
+    expect(all(desk)).toEqual({
+      '.both.example sid': 'Robin', '.both.example token.0': 'Robin', '.looked.example sid': 'Sam', '.looked.example user': 'Sam',
+      '.visited.example sid': 'Robin', '.visited.example user': 'Robin', '.home.example sid': 'Robin', '.desk.example sid': 'Sam',
+    });
+    expect(all(home)).toEqual(all(desk));
+    // From here on they're one, and the newest counts again.
+    clock += 1_000;
+    desk.set(at('.both.example', 'sid', 'Sam'));
+    await desk.sync(); await home.sync();
+    expect(all(home)['.both.example sid']).toBe('Sam');
+  });
+
+  it('settles a site the same way when it was stopped halfway, and again after they went apart', async () => {
+    const store = fresh();
+    const home = browser(store);
+    home.set(SID, cookie('token.0', 'one')); await home.sync();
+    const desk = browser(store);
+    desk.set(cookie('sid', 'other'), cookie('token.1', 'other'));
+    // It knows which record it is by now, and nothing more.
+    desk.during(() => desk.offline(true));
+    await expect(desk.sync()).rejects.toThrow('offline');
+    desk.offline(false);
+    desk.restart();
+    desk.set(cookie('sid', 'other'), cookie('token.1', 'other'));
+    await desk.sync(); await home.sync();
+    for (const one of [desk, home]) expect([one.value(SID), one.value(cookie('token.0', '')), one.value(cookie('token.1', ''))]).toEqual(['one', 'one', undefined]);
+    expect(desk.state.meeting).toBeUndefined();
+    // Kept apart for a while: signed out there, and still signed in here. Joining again doesn't sign them out.
+    clock += 1_000;
+    home.drop(SID, cookie('token.0', '')); await home.sync();
+    const again = browser(store);
+    again.set(SID);
+    await again.sync(); await home.sync();
+    expect([again.value(SID), home.value(SID)]).toEqual(['one', 'one']);
   });
 
   it('brings back cookies that ended with the app, and never takes quitting for signing out', async () => {
@@ -373,7 +413,7 @@ it('knows an address that signs out from one that only has the letters', () => {
 });
 
 describe('the record on the Home', () => {
-  it('is a private file that comes back as it was', async () => {
+  it('is a private file that says nothing without this Home\'s key, and comes back as it was', async () => {
     const store = signInStore('kept');
     const desk = browser(store);
     desk.set(SID);
@@ -381,8 +421,27 @@ describe('the record on the Home', () => {
     await store.flush();
     const file = path.join(getBrowserProfileDir('kept'), 'ri-sign-ins.json');
     expect(fs.statSync(file).mode & 0o777).toBe(0o600);
-    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-    expect([saved.id, saved.rev, saved.entries.length]).toEqual([store.id, store.rev, 1]);
+    const text = fs.readFileSync(file, 'utf8');
+    for (const said of ['northwind', 'sid', store.id]) expect(text).not.toContain(said);
+    // Read again the way a restart does.
+    fs.cpSync(path.dirname(file), getBrowserProfileDir('copied'), { recursive: true });
+    const again = signInStore('copied');
+    expect([again.id, again.rev, again.entries]).toEqual([store.id, store.rev, store.entries]);
+    // Without the key it starts over, and every browser compares what it has.
+    fs.cpSync(path.dirname(file), getBrowserProfileDir('taken'), { recursive: true });
+    const key = path.join(getConfigDir(), 'sign-ins-key.json');
+    expect(fs.statSync(key).mode & 0o777).toBe(0o600);
+    fs.writeFileSync(file.replace('/kept/', '/taken/'), text.replace(/"locked":"../, '"locked":"xx'));
+    expect(signInStore('taken')).toMatchObject({ rev: 0, replica: null });
+  });
+
+  it('is locked soon after it was a plain one', async () => {
+    const file = path.join(getBrowserProfileDir('plain'), 'ri-sign-ins.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ version: 1, id: 'one', rev: 1, replica: null, entries: [[cookieKey(SID), cookieValue(SID), 1, clock]] }));
+    const store = signInStore('plain');
+    expect([store.id, store.entries.size]).toEqual(['one', 1]);
+    await vi.waitFor(() => expect(fs.readFileSync(file, 'utf8')).not.toContain('northwind'), { timeout: 5_000 });
   });
 
   it('still knows what the browser last agreed on when it was written with the ones it lent to', () => {

@@ -1,8 +1,9 @@
 /**
  * The Home's record of the person's sign-ins: what their browser here and the
- * one in their desktop app agree on. It's a private file in the browser
+ * ones in their desktop apps agree on. It's a private file in the browser
  * profile it belongs to, beside Chromium's own, so forgetting the profile
- * forgets it, and it stays out of backups like the rest of `.config`.
+ * forgets it, and it stays out of backups like the rest of `.config`. It's
+ * locked with this Home's own key, so a copy of the file says nothing.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,6 +12,8 @@ import { atomicWriteFileAsync } from '@/lib/config/atomic-write';
 import { getBrowserProfileDir } from '@/lib/config/paths';
 import { processState } from '@/lib/process-state';
 import { untraced } from '@/lib/utils/untraced';
+import { homeKeys } from './home-keys';
+import { lock, secretAtHome, unlock } from './lock';
 import { acceptable, isOver, readCookie, type SignInKey } from './model';
 import type { ReplicaState, SignInAnswer, SignInRequest } from './replica';
 
@@ -41,6 +44,8 @@ const ANSWER_CHARS = 1024 * 1024;
 /** Everything is written each time, so not for every cookie. What a crash loses, the browsers still have. */
 const SAVE_DELAY_MS = 3_000;
 const PRUNE_MS = 60 * 60_000;
+/** What the lock on the file is for. */
+const RECORD = 'the record';
 const stores = processState('browser.sign-in-stores', () => new Map<string, SignInStore>());
 
 const fileOf = (profile: string) => path.join(/* turbopackIgnore: true */ getBrowserProfileDir(profile), 'ri-sign-ins.json');
@@ -53,13 +58,13 @@ export function signInStore(profile: string): SignInStore {
     let timer: ReturnType<typeof setTimeout> | null = null;
     let writing: Promise<void> = Promise.resolve();
     let pruned = 0;
-    const flush = () => {
+    const flush = async () => {
       if (timer) {
         clearTimeout(timer);
         timer = null;
         if (Date.now() - pruned > PRUNE_MS) { pruned = Date.now(); prune(opened); }
         const { id, rev, entries, replica } = opened;
-        const text = JSON.stringify({ version: 1, id, rev, replica, entries: [...entries].map(([key, { value, rev, at }]) => [key, value, rev, at]) });
+        const text = JSON.stringify({ version: 2, locked: lock(secretAtHome(homeKeys()), RECORD, JSON.stringify({ id, rev, replica, entries: [...entries].map(([key, { value, rev, at }]) => [key, value, rev, at]) })) });
         writing = writing.catch(() => {}).then(() => atomicWriteFileAsync(untraced(file), text));
       }
       return writing;
@@ -74,6 +79,8 @@ export function signInStore(profile: string): SignInStore {
       flush,
     });
     stores.set(file, store);
+    // One from before it was locked doesn't stay readable until something changes.
+    if (opened.plain) store.save();
   }
   return store;
 }
@@ -85,11 +92,15 @@ export async function forgetSignInStore(profile: string): Promise<void> {
   await store?.flush().catch(() => {});
 }
 
-function open(file: string): Omit<SignInStore, 'listeners' | 'save' | 'flush'> {
+interface Saved { id: string; rev: number; replica?: ReplicaState; replicas?: Record<string, ReplicaState>; entries: Array<[string, string | null, number, number]> }
+
+function open(file: string): Omit<SignInStore, 'listeners' | 'save' | 'flush'> & { plain?: boolean } {
   try {
-    const saved = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ file, 'utf8')) as { id: string; rev: number; replica?: ReplicaState; replicas?: Record<string, ReplicaState>; entries: Array<[string, string | null, number, number]> };
+    const kept = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ file, 'utf8')) as Saved | { locked: string };
+    const plain = !('locked' in kept);
+    const saved = plain ? kept : JSON.parse(unlock(secretAtHome(homeKeys()), RECORD, kept.locked)) as Saved;
     if (typeof saved.id !== 'string' || !Number.isSafeInteger(saved.rev)) throw new Error('Not a record of sign-ins');
-    return { id: saved.id, rev: saved.rev, replica: saved.replica ?? saved.replicas?.[path.basename(path.dirname(file))] ?? null, entries: new Map(saved.entries.map(([key, value, rev, at]) => [key, { value, rev, at }])) };
+    return { plain, id: saved.id, rev: saved.rev, replica: saved.replica ?? saved.replicas?.[path.basename(path.dirname(file))] ?? null, entries: new Map(saved.entries.map(([key, value, rev, at]) => [key, { value, rev, at }])) };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('[browser] Sign-ins could not be read, so they start again from the browsers that have them.');
     // A new name makes every browser compare all it has, instead of trusting marks made against the old one.

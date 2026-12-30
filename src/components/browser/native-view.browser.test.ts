@@ -5,7 +5,8 @@
  */
 import type { Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import type { DesktopBrowserAction, DesktopBrowserEvent, DesktopBrowserState } from '@/lib/client/desktop-browser';
+import type { DesktopBrowserAction, DesktopBrowserEvent, DesktopBrowserSharing, DesktopBrowserState } from '@/lib/client/desktop-browser';
+import { clearBrowserHistory } from '@/lib/browser/history';
 import { createProfile, deleteProfile } from '@/lib/browser/manage-profiles';
 import { setLocalApps } from '@/lib/local-apps/list';
 import { startTestSite } from '@/test/fixtures/browser-site';
@@ -401,6 +402,80 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     await page.evaluate(profile => window.shell.tell({ type: 'deleted', profile } as never), work);
     await page.getByRole('tab', { name: 'Plans' }).waitFor();
     await page.getByRole('button', { name: 'Browser: Your browser' }).waitFor();
+  });
+
+  /** An app with a Home on another computer. It answers the way desktop/browser-sharing.ts does. */
+  async function openShared(sharing: DesktopBrowserSharing, options: Parameters<BrowserViewPage['open']>[0] = {}): Promise<Page> {
+    // Someone who has never been anywhere here.
+    await clearBrowserHistory('agent');
+    const page = await view.open({ away: true, ...options, before: async page => {
+      await page.addInitScript(pretendApp);
+      await page.addInitScript(sharing => {
+        const browser = window.riDesktop!.browser!;
+        const { act } = browser;
+        Object.assign(browser, { sharing: true, imports: true, profiles: true });
+        browser.act = async (action, profile) => {
+          const answer = await act(action, profile);
+          if (action.type === 'share') sharing = { state: action.on ? 'on' : 'off' };
+          if (action.type === 'import-sources') return [{ id: 'chrome', browser: 'Chrome', profile: null, locked: false, asks: null }];
+          return action.type === 'share' || action.type === 'sharing' ? sharing : answer;
+        };
+        window.shell.state = { ...window.shell.state, tabs: [{ id: 'one', url: '', title: '', icon: null, blank: true }] };
+      }, sharing);
+    } });
+    pages.push(page);
+    return page;
+  }
+
+  it('asks once whether to share sign-ins with a Home elsewhere, before anything else', async () => {
+    const page = await openShared({ state: 'ask' });
+    const question = page.getByRole('region', { name: 'Sign in once for this Mac and your Home?' });
+    await question.getByText('Your agents will be signed in too.').waitFor();
+    await page.waitForTimeout(500);
+    expect(await page.getByRole('button', { name: 'Import sign-ins from another browser' }).count()).toBe(0);
+    await question.getByRole('button', { name: 'Share sign-ins' }).click();
+    await question.waitFor({ state: 'detached' });
+    expect(await log(page, 'share')).toEqual([{ type: 'share', on: true }]);
+    await page.getByText('Sign in to a site once, and your agents are signed in too.').waitFor();
+    await page.getByRole('button', { name: 'Import sign-ins from another browser' }).waitFor();
+  });
+
+  it('takes a no, and never says agents are signed in too', async () => {
+    const page = await openShared({ state: 'ask' });
+    await page.getByRole('button', { name: 'Keep separate' }).click();
+    await page.getByText('Sites you sign in to here stay signed in.').waitFor();
+    expect((await log(page, 'share')).at(-1)).toEqual({ type: 'share', on: false });
+    expect(await page.getByText('Your agents will be signed in too.').count()).toBe(0);
+  });
+
+  it('asks again when the Home has another key, and says when that\'s normal', async () => {
+    const page = await openShared({ state: 'on' });
+    await page.getByText('Sign in to a site once, and your agents are signed in too.').waitFor();
+    await page.evaluate(() => window.shell.tell({ type: 'sharing', sharing: { state: 'ask', newKey: true } }));
+    await page.getByRole('region', { name: 'Share sign-ins with your Home again?' }).getByText('normal if you restored or moved it').waitFor();
+  });
+
+  it('doesn\'t ask in Incognito, on the Home\'s own computer, or with a Home that can\'t', async () => {
+    for (const [sharing, options] of [[{ state: 'ask' }, { profile: '@here:incognito' }], [{ state: 'here' }, { away: false }], [{ state: 'unknown' }, {}]] as const) {
+      const page = await openShared(sharing, options);
+      await page.locator('[data-over-page] h2').waitFor();
+      await page.waitForTimeout(500);
+      expect(await page.getByRole('button', { name: 'Share sign-ins' }).count()).toBe(0);
+    }
+  });
+
+  it('has the same choice in Settings, and only where there is one', async () => {
+    const page = await openShared({ state: 'on' }, { settings: true });
+    const choice = page.getByRole('switch', { name: 'Share sign-ins with your Home' });
+    await choice.waitFor();
+    expect(await choice.isChecked()).toBe(true);
+    await choice.click();
+    await expect.poll(() => choice.isChecked()).toBe(false);
+    expect((await log(page, 'share')).at(-1)).toEqual({ type: 'share', on: false });
+    const own = await openShared({ state: 'here' }, { settings: true, away: false });
+    await own.getByText('Same sign-ins').waitFor({ state: 'detached' });
+    await own.getByText('Profiles', { exact: true }).waitFor();
+    expect(await own.getByRole('switch', { name: 'Share sign-ins with your Home' }).count()).toBe(0);
   });
 
   it('imports from the browsers on this computer, and says what macOS will ask', async () => {

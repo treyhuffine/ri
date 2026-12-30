@@ -17,19 +17,34 @@ export const PAIR_PREVIEW_PATH = '/api/devices/pair/preview';
 /** Both take the code as their only credential, so the proxy lets them through without a key. */
 export const PAIRING_PUBLIC_PATHS: ReadonlySet<string> = new Set([PAIR_REDEEM_PATH, PAIR_PREVIEW_PATH]);
 
+/**
+ * A computer's link also says which key the Home's sign-ins are locked with
+ * (docs/shared-home-browser.md, "Between two computers"), after a dot. It's
+ * part of the code because an older app takes a link with one thing in it and
+ * sends that back whole, and the Home drops what's after the dot.
+ */
+export const withFingerprint = (code: string, fingerprint: string): string => `${code}.${fingerprint}`;
+export const codeAlone = (code: string): string => code.split('.', 1)[0];
+/** `fingerprintOf` in browser/sign-ins/lock.ts makes them. */
+const FINGERPRINT = /^[\w-]{22}$/;
+
 /** `<home>/pair#pair=<code>`. The code is in the fragment, which browsers never send to a server. */
 export function pairingLink(baseUrl: string, code: string): string {
   return `${baseUrl.replace(/\/+$/, '')}${PAIR_PATH}#${PAIRING_CODE_FRAGMENT_KEY}=${code}`;
 }
 
-/** What signs a device in: a link's one-time code, or a key it can use as it is. */
-export type PairingSecret = { code: string } | { token: string };
+/** What signs a device in: a link's one-time code, with the fingerprint of the Home's key when it has one, or a key it can use as it is. */
+export type PairingSecret = { code: string; fingerprint?: string } | { token: string };
 
 /** The code or key in a link's fragment (`#pair=<code>`, `#token=<key>`), or null. */
 export function pairingFromFragment(hash: string): PairingSecret | null {
   const fragment = new URLSearchParams(hash.replace(/^#/, ''));
   const code = fragment.get(PAIRING_CODE_FRAGMENT_KEY);
-  if (code) return { code };
+  if (code) {
+    const alone = codeAlone(code);
+    const fingerprint = code.slice(alone.length + 1);
+    return { code: alone, ...(FINGERPRINT.test(fingerprint) ? { fingerprint } : {}) };
+  }
   const token = fragment.get(PAIRING_TOKEN_FRAGMENT_KEY);
   return token ? { token } : null;
 }

@@ -1282,7 +1282,7 @@ function activateViewerMonitors(ready: BackendReady, revealViewer: boolean) {
   }, cursor);
   // This installation's own Home, or the one it's paired with.
   browserPanes.connect({
-    id: ready.homeId ?? 'local', origin: ready.origin, here: localViewer,
+    id: ready.homeId ?? 'local', origin: ready.origin, here: localViewer, fingerprint: ready.fingerprint,
     request: (endpoint, init) => ses.fetch(`${ready.origin}${endpoint}`, { ...init, headers: { ...init.headers, authorization: `Bearer ${ready.token}` } }),
   });
   for (const raw of pendingLinks.splice(0)) void handleDeepLink(raw);
@@ -1574,7 +1574,10 @@ function startConnection() {
       if (changed) { refreshApplicationMenu?.(); if (tray && !tray.isDestroyed() && menuActions) updateDesktopTray(tray, menuActions, activityState, openActivity, localDeviceMenu(localService, action => void localWorkerCommand(action).catch(error => dialog.showErrorBox('Local execution', error.message)))); }
     }
     if (message.type === 'certificate' && localViewer && window && message.origin === appOrigin) window.webContents.session.setCertificateVerifyProc((request, callback) => callback(certificateDecision(request.hostname, request.certificate.data, message)));
-    if (message.type === 'error') fail(message.message, message.issue);
+    if (message.type === 'error') {
+      if (message.removedFrom) void browserPanes.removed(message.removedFrom);
+      fail(message.message, message.issue);
+    }
     if (message.type === 'ready') void openApp(message).catch(error => {
       fail(error, connectionFailure(error, isLocalViewer(message)));
       if (backend === child && child.connected) child.send({ type: 'retry-session' });

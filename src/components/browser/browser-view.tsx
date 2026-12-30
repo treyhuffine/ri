@@ -6,6 +6,7 @@ import { AppWindow, ArrowLeft, ArrowRight, Ban, Check, ClipboardPaste, Download,
 import { useOptionalHomeContext } from '@/components/home/home-context';
 import { ActionPrimitive } from '@/components/ui/button';
 import { Button } from '@/components/system/button';
+import { Card } from '@/components/system/card';
 import { IconButton } from '@/components/system/icon-button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from '@/components/system/menu';
 import { MenuAction } from '@/components/system/menu-action';
@@ -17,6 +18,7 @@ import { useBrowsers, useCheckDeleted, useIsDeleted } from '@/hooks/use-browser-
 import { HERE, hasNativeBrowser, hasNativeProfiles, hereOn, profileHere, useNativeBrowser } from '@/hooks/use-native-browser';
 import { canImportInto, useImportSources } from '@/hooks/use-import-sign-ins';
 import { useClientLocation } from '@/hooks/use-client-location';
+import { thisComputer, useSignInSharing } from '@/hooks/use-sign-in-sharing';
 import { localPortOptions, useLocalApps } from '@/hooks/use-local-apps';
 import { useTouchFirst } from '@/hooks/use-touch-first';
 import { AGENT_PREFIX, INCOGNITO } from '@/lib/browser/agent-profile';
@@ -514,6 +516,9 @@ function StartPage({ target, touch, name, incognito, shared, browser, away, onIm
   // Someone who hasn't been anywhere here is signed in to everything in the browser they use every day.
   const isNew = !!data && !data.length;
   const { data: others } = useImportSources(browser, { enabled: isNew && !!onImport });
+  const sharing = useSignInSharing();
+  // Asked first, since it decides where what they bring in ends up.
+  const asks = sharing.state === 'ask' && !incognito && !!browser && profileHere(browser) !== undefined;
   // Both at once, or the second pushes the first from under the pointer.
   const ready = !isPending && !running.isPending;
   const row = cn('ri-browser-suggestion hover:bg-muted', touch && 'ri-browser-suggestion--touch');
@@ -521,8 +526,9 @@ function StartPage({ target, touch, name, incognito, shared, browser, away, onIm
     <div data-over-page className="absolute inset-0 flex touch-auto flex-col items-center overflow-y-auto bg-background px-6 pt-[14vh] pb-20">
       <div className="w-full max-w-md">
         <h2 className="px-2.5 text-lg font-semibold text-balance">{name}</h2>
-        {ready && !sites.length && <p className="px-2.5 text-sm text-pretty text-muted-foreground">{incognito ? 'You start signed out everywhere. Close the last tab and it\'s all forgotten.' : shared ? 'Sign in to a site once, and your agents are signed in too.' : 'Sites you sign in to here stay signed in.'}</p>}
-        {isNew && onImport && others?.some(({ locked }) => !locked) && <Button size="md" className="mt-4 ml-2.5" onClick={onImport}><Import size={13} />Import sign-ins from another browser</Button>}
+        {asks && <ShareQuestion {...sharing} />}
+        {ready && !sites.length && !asks && <p className="px-2.5 text-sm text-pretty text-muted-foreground">{incognito ? 'You start signed out everywhere. Close the last tab and it\'s all forgotten.' : shared ? 'Sign in to a site once, and your agents are signed in too.' : 'Sites you sign in to here stay signed in.'}</p>}
+        {isNew && onImport && !asks && others?.some(({ locked }) => !locked) && <Button size="md" className="mt-4 ml-2.5" onClick={onImport}><Import size={13} />Import sign-ins from another browser</Button>}
         {ready && apps.length > 0 && <StartSection title={away ? `Running on ${running.data!.computer}` : 'Running on this computer'}>
           {apps.map(app => (
             <ActionPrimitive key={app.url} className={row} onClick={() => onApp(app.url)}>
@@ -543,6 +549,21 @@ function StartPage({ target, touch, name, incognito, shared, browser, away, onIm
         </StartSection>}
       </div>
     </div>
+  );
+}
+
+/** Whether this computer and the Home are one set of sign-ins. Asked once, before they've signed in anywhere. */
+function ShareQuestion({ newKey, share, isSaving }: ReturnType<typeof useSignInSharing>) {
+  const id = useId();
+  return (
+    <Card as="section" padding="md" className="mt-4" aria-labelledby={id}>
+      <h3 id={id} className="text-sm font-medium text-balance text-foreground">{newKey ? 'Share sign-ins with your Home again?' : `Sign in once for ${thisComputer()} and your Home?`}</h3>
+      <p className="mt-0.5 text-sm text-pretty text-muted-foreground">{newKey ? 'Your Home has changed since last time. That\'s normal if you restored or moved it. If you didn\'t, keep them separate.' : 'Your agents will be signed in too.'}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button variant={newKey ? 'secondary' : 'primary'} size="md" disabled={isSaving} onClick={() => share(true)}>Share sign-ins</Button>
+        <Button size="md" disabled={isSaving} onClick={() => share(false)}>Keep separate</Button>
+      </div>
+    </Card>
   );
 }
 

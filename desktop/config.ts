@@ -54,6 +54,8 @@ export interface BackendReady {
   homeId?: string;
   homeName?: string;
   deviceId?: string | null;
+  /** The Home's key for sign-ins, as its pairing link had it. */
+  fingerprint?: string | null;
   serviceRunId?: string;
   desktopClient?: string;
   runtime?: { repo: string; node: string; launcher?: string };
@@ -64,4 +66,4 @@ export interface BackendReady {
 
 /** `preparing` and `prepared` bracket a first launch's staging of the bundled
  * release, which takes minutes on a slow disk and has its own time limit. */
-export type BackendMessage = BackendReady | { type: 'preparing' } | { type: 'prepared' } | { type: 'setup'; status: import('./connection-setup').ConnectionSetupStatus } | { type: 'status'; status: import('../src/lib/service/client').ServiceStatus } | { type: 'certificate'; origin: string; certificate: string } | { type: 'error'; message: string; issue?: import('../src/lib/connection/desktop-contract').DesktopConnectionIssue };
+export type BackendMessage = BackendReady | { type: 'preparing' } | { type: 'prepared' } | { type: 'setup'; status: import('./connection-setup').ConnectionSetupStatus } | { type: 'status'; status: import('../src/lib/service/client').ServiceStatus } | { type: 'certificate'; origin: string; certificate: string } | { type: 'error'; message: string; issue?: import('../src/lib/connection/desktop-contract').DesktopConnectionIssue; /** The Home that says this computer was removed from it. */ removedFrom?: string };

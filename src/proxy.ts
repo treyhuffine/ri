@@ -5,7 +5,7 @@ import { SPACE_HEADER, SPACE_PATH_PREFIX, spaceIdFromPath } from '@/lib/spaces/d
 import { CURRENT_COMPATIBILITY } from '@/lib/releases/compatibility';
 import { NextResponse, type NextRequest } from 'next/server';
 import { HOME_MCP_PATH, isPersonalAiClientKey } from '@/lib/external-ai/policy';
-import { lookupApiToken } from '@/lib/auth/api-token';
+import { isFromRemovedDevice, lookupApiToken } from '@/lib/auth/api-token';
 import { activeTeamChatTurn, runningTeamChatTurn, getHome, getWorkerDevice, isWorkerApiKey, touchApiKey } from '@/lib/db/queries';
 import { bindingFromHeaders, documentBindingMatches, DOCUMENT_AUTHOR_CHANGED, DOCUMENT_AUTHOR_CHANGED_MESSAGE } from '@/lib/home/document-binding';
 import { SESSION_COOKIE_NAME } from '@/lib/auth/session';
@@ -36,8 +36,8 @@ export const config = {
   matcher: ['/api/:path*', '/space/:path*'],
 };
 
-function unauthorized() {
-  return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+function unauthorized(removed = false) {
+  return NextResponse.json({ error: 'unauthorized', ...(removed ? { removed: true } : {}) }, { status: 401 });
 }
 
 /**
@@ -54,8 +54,8 @@ function homePath(request: NextRequest): string {
  * how ChatGPT, Claude and other clients start Ri's OAuth (docs/mcp-oauth.md).
  * Elsewhere a refusal stays plain.
  */
-function refuse(request: NextRequest, presented: boolean) {
-  const response = unauthorized();
+function refuse(request: NextRequest, presented: boolean, removed = false) {
+  const response = unauthorized(removed);
   if (homePath(request) === HOME_MCP_PATH) {
     // A client that connected at the old address signs in for that address.
     const resourcePath = isLegacyHomeApiPath(request.nextUrl.pathname) ? request.nextUrl.pathname : HOME_MCP_PATH;
@@ -365,7 +365,7 @@ export function proxy(request: NextRequest) {
   }
 
   const found = lookupApiToken(token);
-  if (!found) return refuse(request, true);
+  if (!found) return refuse(request, true, isFromRemovedDevice(token));
   const { key, tokenHash } = found;
   // An outside assistant reaches only the content-scoped MCP, never a viewer route.
   if (key.role === 'ai_client') {

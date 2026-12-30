@@ -12,11 +12,15 @@ import { getDefaultProfile, isBrowserEnabled } from '../config';
 import { recordBrowserVisit } from '../history';
 import { isInApp } from '../profiles';
 import { listenToSignIns } from './home';
+import { homeKeys } from './home-keys';
+import { openLocked, type LockedAnswer } from './lock';
 import { ensureRecord } from './record';
 import { exchangeSignIns, signInStore } from './store';
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 const PING_MS = 25_000;
+/** What was sent was locked with a key that isn't this Home's any more. */
+export const WRONG_KEY = 412;
 
 const requestSchema = z.object({
   store: z.string().max(100).nullable(),
@@ -26,6 +30,9 @@ const requestSchema = z.object({
   /** Pages they went to, so Recent is one list wherever they browse. */
   visits: z.array(z.object({ url: z.string().max(8 * 1024), title: z.string().max(2 * 1024) })).max(200).optional(),
 });
+
+/** The same, from an app on another computer. Whatever carries it between them can't read it. */
+const lockedSchema = z.object({ key: z.string().length(43), locked: z.string().min(1).max(MAX_BODY_BYTES) }).strict();
 
 const PRIVATE = { 'Cache-Control': 'no-store' };
 const refuse = (status: number, error: string) => Response.json({ error }, { status, headers: PRIVATE });
@@ -56,15 +63,32 @@ export async function answerSignIns(request: Request): Promise<Response> {
   let body: unknown;
   try { body = await readLimitedJson(request, MAX_BODY_BYTES); }
   catch (error) { return refuse(error instanceof RequestBodyTooLargeError ? 413 : 400, 'That could not be read.'); }
+  const locked = lockedSchema.safeParse(body);
+  let seal: ((value: unknown) => LockedAnswer) | null = null;
+  if (locked.success) {
+    // Kept apart from every other refusal: the app asks for this Home's key again.
+    try { ({ question: body, answer: seal } = openLocked(homeKeys(), new URL(request.url).searchParams.get('profile'), locked.data)); }
+    catch { return refuse(WRONG_KEY, 'That was locked for another Ri.'); }
+  }
   const parsed = requestSchema.safeParse(body);
   if (!parsed.success) return refuse(400, 'That is not a set of sign-ins.');
   const { visits = [], ...exchange } = parsed.data;
+  // An app on another computer that doesn't share only says where they've been.
+  const wants = exchange.changes.length > 0 || exchange.from !== null;
+  if (wants && !seal && getRequestKey(request.headers)?.location !== 'home') return refuse(403, 'Between two computers, sign-ins have to be locked.');
   for (const { url, title } of visits) recordBrowserVisit(profile, url, title);
   const store = signInStore(profile);
+  // Two browsers that meet are compared site by site, so the one here has to be in the record by then.
+  if (wants && exchange.store !== store.id) await ensureRecord(profile);
   const answer = exchangeSignIns(store, exchange);
   // That browser forgets a change once it's told, so it has to be on disk by then.
   if (exchange.changes.length) await store.flush();
-  return Response.json(answer, { headers: PRIVATE });
+  return Response.json(seal ? seal(answer) : answer, { headers: PRIVATE });
+}
+
+/** The public half of this Home's key. The app checks it against its pairing link before it locks anything with it. */
+export function answerSignInKey(request: Request): Response {
+  return refusal(request) ?? Response.json({ key: homeKeys().publicKey }, { headers: PRIVATE });
 }
 
 /** Says when there's something new. What it is has to be asked for. */

@@ -76,9 +76,20 @@ To rename or delete a profile, choose **Manage profiles** in the same menu, or o
 
 ### On more than one computer
 
-Sign-ins stay on the computer you made them on. If your Home runs on another computer, your own browser in the desktop app has its own, and so do your profiles there. To sign your agents in, choose **Main chat** or an agent in the switcher and sign in there, from any device. The sites you've been to are one list everywhere.
+Say your Home is a Mac mini and you work on a laptop. The first time you open Browser in the laptop's [desktop app](/docs/getting-started/install), a new tab asks whether to sign in once for both.
 
-They aren't in your [backups](/docs/guides/backups). A few sites, such as some banks, tie a sign-in to one browser. If you signed in to one in the desktop app, it can still ask an agent to sign in.
+- **Share sign-ins:** sign in on either computer, and the other is signed in a few seconds later. So are your agents. Signing out works the same way, and so does importing from another browser. Your passwords are never copied, only what keeps you signed in.
+- **Keep separate:** each computer has its own sign-ins. To sign your agents in, choose **Main chat** or an agent in the switcher and sign in there, from any device.
+
+Ri asks once. To change your mind, open **Settings** on that computer, then **Browser**. If you turn it off, both computers keep the sign-ins they have, and what you do next on one stays there.
+
+If both were already signed in to a site, your Home's account is usually the one that stays. Ri can't always tell, so you may have to sign in to a site again. Profiles are shared one by one, so a site you only use in one of them stays in that one. Incognito is never shared, and neither is anything with a team.
+
+Sign-ins are locked before they leave your computer, and only your Home can open them. A service that connects you to your Home, like Beamd or a tunnel, can't read them. If Ri says your Home has changed since last time and you didn't restore or move it, choose **Keep separate**.
+
+The sites you've been to are one list everywhere, whichever you choose. Sign-ins aren't in your [backups](/docs/guides/backups). A few sites, such as some banks, tie a sign-in to one browser, so those can still ask an agent to sign in.
+
+If you lose a computer, [remove it](/docs/getting-started/devices) from your devices. That stops the sharing at once.
 
 ## When you and an agent use the same page
 

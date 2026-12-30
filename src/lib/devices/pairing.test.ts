@@ -100,6 +100,21 @@ describe('a pairing link', () => {
     expect(q.listDevices().some((d) => d.name === 'Slow phone')).toBe(false);
   });
 
+  it('tells a computer which key to lock sign-ins with, and nothing else', async () => {
+    const { homeFingerprint } = await import('@/lib/browser/sign-ins/home-keys');
+    const { codeAlone } = await import('./pairing-link');
+    const laptop = linkOf(await make({ name: 'MacBook', kind: 'computer' }));
+    expect(laptop.code).toBe(`${codeAlone(laptop.code)}.${homeFingerprint()}`);
+    // What `ri pair` makes unless it's told the type, and `ri connect` takes.
+    expect(linkOf(await make({ name: 'Some computer', kind: 'other' })).code).toContain(`.${homeFingerprint()}`);
+    // A phone and a tablet have none of their own to share.
+    for (const kind of ['phone', 'tablet']) expect(linkOf(await make({ name: kind, kind })).code).not.toContain('.');
+    // A newer app sends the code alone, and an older one all of it.
+    expect((await preview(laptop.code)).status).toBe(200);
+    expect((await redeem(codeAlone(laptop.code))).status).toBe(201);
+    expect((await redeem(laptop.code)).status).toBe(410);
+  });
+
   it('can be read without being used', async () => {
     const link = linkOf(await make({ name: 'MacBook', kind: 'computer' }));
     const q = await import('@/lib/db/queries');

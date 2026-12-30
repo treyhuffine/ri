@@ -18,6 +18,8 @@ import { connectionSetup, type ConnectionSetupStatus, type ConnectedViewerSessio
 import { assertBridge, remoteViewerOrigin } from './viewer-trust';
 import { connectionFailure, retryingStartIssue } from './connection-failure';
 import { DesktopSessionError } from './session-auth';
+import { readConnection } from '../src/lib/connection/config';
+import type { HomeRequestError } from '../src/lib/connection/home-client';
 
 /**
  * The app carries a release, and hands it to this computer's store unless that
@@ -53,6 +55,8 @@ async function stageFirstRuntime(resources: string) {
   try { return stageFirstDesktopRuntime(resources); }
   finally { send({ type: 'prepared' }); }
 }
+/** Which Home it was, when the Home itself said this computer was removed. */
+const removedFrom = (error: unknown) => ((error as Partial<HomeRequestError> | null)?.removed ? readConnection()?.homeId : undefined);
 let retrySession = false;
 let ownsService = false;
 let stopping = false;
@@ -124,7 +128,7 @@ void (async () => {
       assertBridge(connected.nativeBridge);
       return { type: 'ready', connection: 'remote', serviceRunId: owner.runId, runtime,
         origin: remoteViewerOrigin(connected.homeUrl, mode === 'development'), certificate: '', token: connected.signInKey,
-        homeId: connected.homeId, homeName: connected.homeName, deviceId: connected.deviceId };
+        homeId: connected.homeId, homeName: connected.homeName, deviceId: connected.deviceId, fingerprint: connected.fingerprint };
     }
     assertBridge(owner.release?.compatibility.nativeBridge);
     const local = await serviceRequest<ServiceSession>('/session');
@@ -153,7 +157,7 @@ void (async () => {
   // An unavailable Home does not stop its local worker/controller. Retry the
   // verified connection while retaining the existing renderer and its drafts.
   try { if (awaitingRetry(status)) startRetrying(status); else await connect(status); }
-  catch (error) { const issue = connectionFailure(error); reportedFailure = issue.detail; send({ type: 'error', message: reportedFailure, issue }); }
+  catch (error) { const issue = connectionFailure(error); reportedFailure = issue.detail; send({ type: 'error', message: reportedFailure, issue, removedFrom: removedFrom(error) }); }
   // Once the window is up: it's minutes of hashing when there's anything to do, and nothing waits on it.
   setTimeout(() => { try { offerOwnRelease(); } catch (error) { console.warn('[desktop] Could not store this app\'s release:', error instanceof Error ? error.message : 'Failed'); } }, 60_000).unref();
   const monitor = setInterval(async () => {
@@ -174,7 +178,7 @@ void (async () => {
       else if (!last && awaitingRetry(current)) startRetrying(current);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Cannot reach your Ri.';
-      if (message !== reportedFailure) send({ type: 'error', message, issue: connectionFailure(error) });
+      if (message !== reportedFailure) send({ type: 'error', message, issue: connectionFailure(error), removedFrom: removedFrom(error) });
       reportedFailure = message;
     } finally { checking = false; }
   }, remote ? 5000 : 2000);
