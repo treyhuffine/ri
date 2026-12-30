@@ -21,17 +21,31 @@ Your tasks, notes, chats, and files live in one folder on the computer that runs
 
 Agents' own folders, like your code repos, live wherever you put them, not in your Home. Chats' worktrees go in `.work` unless you choose another folder in **Settings**, under **This computer**. See [Where worktrees live](/docs/concepts/chats#where-worktrees-live).
 
+## What stays on your computer
+
+Everything Ri keeps for you:
+
+- Your tasks, notes, areas, Stream, and chats.
+- The files you and your agents add.
+- What your assistant knows about you.
+- Your [apps](/docs/concepts/apps) and what's in them.
+- Your settings and keys.
+
+[Search](/docs/guides/search) runs on your computer too, on a model Ri downloads for you. There's no Ri account, and nothing to sign up for.
+
 ## What leaves your computer
 
-Your data stays on your computer, with a few exceptions you choose:
+Your agents talk to their AI. A chat sends what it's working on to Anthropic, OpenAI, or whoever makes the model you picked, the same as when you use Claude Code or Codex without Ri.
 
-- A chat sends what it's working on to the AI provider behind its harness, like Anthropic or OpenAI, the same as when you use that tool on its own.
-- If you add an **Embeddings API key** in **Runtime setup** so search can match by meaning, the text of your tasks, notes, and captures goes to OpenAI to be indexed, and so does each search you type.
-- [Connectors](/docs/concepts/connectors) reach the services you connect. If you connect Gmail or Google Calendar through Composio, Composio handles those requests.
-- Your phone and other devices read your Ri over the address you give it.
-- [Search](/docs/guides/search) runs on your computer. Only if you choose a service for it does the text of your tasks, notes, and captures go to that service.
+Anything else is something you turn on:
 
-Ri downloads a few things it needs, like the search model and updates, without sending your data anywhere.
+- **Connectors.** Agents reach the [services you connect](/docs/concepts/connectors). If you connect Gmail or Google Calendar through Composio, Composio handles those requests.
+- **Backups.** A copy goes to [the places you choose](/docs/guides/backups).
+- **Teams.** What you [share with a team](/docs/concepts/teams) goes to that team's Ri.
+- **Your other devices.** Your phone shows what's on your computer, over [the address you give it](/docs/getting-started/devices).
+- **Online search or voice.** If you pick a service for [search](/docs/guides/search) or [voice](/docs/guides/voice), it gets the text or the audio it works on.
+
+Ri also downloads updates and models, without sending your data anywhere.
 
 ## Back it up
 
