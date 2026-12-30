@@ -61,7 +61,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
     env:
-      NODE_OPTIONS: --max-old-space-size=4096
+      NODE_OPTIONS: --max-old-space-size=6144
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       MACOSX_DEPLOYMENT_TARGET: '13.5'
     steps:

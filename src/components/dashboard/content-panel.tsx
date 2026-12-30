@@ -106,12 +106,11 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
   const home = useHomeContext();
   const {
     panelATab, panelBTab,
-    setPanelTab, setMobileTab, setFocusedPanel, theme,
+    setPanelTab, setMobileTab, setFocusedPanel,
     openAreasList, openTask, openNote,
     filesInFront, setFileInFront,
     expandedPanel, setExpandedPanel,
   } = useDashboard();
-  const isDark = theme === 'dark';
   const team = home.home.kind === 'team';
   const coreTabs = team ? CORE_TABS.filter(tab => ['chat', 'tasks', 'notes'].includes(tab.id)) : CORE_TABS;
   const moreTabs = team ? MORE_TABS.filter(tab => tab.id === 'areas') : MORE_TABS;
@@ -174,10 +173,7 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
         {!mobileTab && (
           <div
             data-slot="pane-tabs"
-            className={cn(
-              "flex items-center border-b border-border shrink-0",
-              isDark ? "bg-card/30" : "bg-muted/30",
-            )}
+            className="flex items-center border-b border-border shrink-0 bg-muted/30 dark:bg-card/30"
           >
             <SegmentedList
               ariaLabel="Pane views"

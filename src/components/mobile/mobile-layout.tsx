@@ -6,6 +6,7 @@ import { ExecutionView } from '@/components/executions/execution-view';
 import { AgentView } from '@/components/agents/agent-view';
 import { AppsShell } from '@/components/apps/apps-shell';
 import { SkillView } from '@/components/skills/skill-view';
+import { PhoneDocument } from '@/components/documents/documents-page';
 import { MobileAgentsView } from './mobile-agents-view';
 import { MobileMoreView } from './mobile-more-view';
 import { MobileTabBar } from './mobile-tab-bar';
@@ -38,6 +39,9 @@ export function MobileLayout() {
 
   const renderContent = () => {
     if (appRoute !== null) return <AppsShell route={appRoute}/>;
+    // The Notes & tasks page is for a wider window. Here its address with
+    // nothing open is the list of notes.
+    if (activeView.kind === 'documents') return <ContentPanel panelId="a" mobileTab="notes" />;
     if (mobileTab === 'agents' && isExecutionActive) {
       return <ExecutionView sessionId={activeSessionId} />;
     }
@@ -70,6 +74,8 @@ export function MobileLayout() {
   // Hide the search/inbox top bar while in an execution chat — the
   // ExecutionHeader already serves as the page header on that screen.
   const showTopBar = !(mobileTab === 'agents' && (isExecutionActive || agentId || skillRef || appRoute !== null));
+
+  if (activeView.kind === 'documents' && activeView.doc) return <PhoneDocument doc={activeView.doc} />;
 
   return (
     <>

@@ -46,7 +46,9 @@ export function TopHud() {
               : activeView.route.startsWith('drafts/')
                 ? 'Close builder'
                 : 'Close app'
-            : null;
+            : activeView.kind === 'documents'
+              ? 'Close notes'
+              : null;
   const latestExecutionId = useLatestExecutionId();
 
   return (

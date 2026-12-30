@@ -71,7 +71,7 @@ jobs:
       run:
         shell: bash
     env:
-      NODE_OPTIONS: --max-old-space-size=4096
+      NODE_OPTIONS: --max-old-space-size=6144
       MACOSX_DEPLOYMENT_TARGET: '13.5'
       # Set once a Windows signing provider is chosen. See the optional step below.
       WINDOWS_SIGNING: ${{ secrets.WINDOWS_SIGNING_CREDENTIALS != '' }}

@@ -39,6 +39,20 @@ Open a task and click **Start with agent**. Ri opens a new chat with the task as
 
 Notes hold everything that isn't a task: meeting notes, research, ideas, links. A note can also be a **Decision**: what was decided and why, so you and your agents don't argue it again later. The notes list has a **Decisions** filter.
 
+## Write with several open
+
+**Notes & tasks**, in the rail, is a page for writing. Your notes and tasks are listed on the left, and what you open gets a tab across the top, so you can move between a few without losing your place. ⌘⇧D opens it from anywhere.
+
+- Click a note or task in the list to open it. **New note** starts one.
+- Close a tab with its X, or ⌘W in the desktop app. Drag tabs to reorder them.
+- Your tabs are there again the next time you open Ri.
+
+From anywhere else, a note opens beside what you're doing. Press ⌘Enter, or choose **Open in Notes & tasks**, to give it a tab of its own.
+
+In the desktop app you can also open a note or task in [its own window](/docs/guides/windows). What you write in one place shows everywhere else it's open, and so does what an agent changes.
+
+On a phone, a note fills the screen, without tabs.
+
 ## Areas
 
 Areas group your tasks, notes, and agents by part of your life, like Work, Home, or Health, so you can look at one at a time. Find them on your Home under **More**, in **Areas**.
@@ -75,6 +89,7 @@ In a team, search has **Chats** in place of **Stream**.
 
 - **Board**, in the rail: your tasks in columns by state, or what your agents are doing. ⌘⇧A opens it on your agents and ⌘⇧B on your tasks.
 - **Calendar**, in the rail: opens on the current week, with your agents' work beside your events. Switch to **Day** or click a day's heading for a closer look. Links to a specific day open that day. Each event shows its time in its calendar's color, events on calendars shared with you are fainter, and a red line marks now. ⌘⇧C opens it.
+- **Notes & tasks**, in the rail: one page to write in, with a tab for each one you open. ⌘⇧D opens it.
 - **Tasks** and **Notes**, on your Home: the full lists, with filters.
 
 Calendar includes all 24 hours, so you can scroll to early or late events. It usually opens around 7 AM, or just before an earlier event. When today is shown, the opening position keeps now and the next two hours in view. The number of hours you see at once depends on the space available. Scrolling by hand keeps your place while you read.

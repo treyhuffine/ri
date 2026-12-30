@@ -1,5 +1,6 @@
 /** The common multiplexed page feed, independent of its SSE or WebSocket adapter. */
 import { globalSessionChannel, subscribe, type GlobalSessionStreamMessage } from './bus';
+import { followOutsideWrites } from './outside-writes';
 import { openSessionFeed } from './session-feed';
 import { runTerminalFeed } from './terminal-feed';
 import type { ChatEventRecord } from '@/db/types';
@@ -20,8 +21,9 @@ export function openPageFeed(subscription: PageSubscription, emit: (event: strin
   const stops: Array<() => void> = [];
   try {
     stops.push(subscribe(globalSessionChannel, message => {
-      if ((message.kind === 'device_updated' || message.kind === 'session_updated' || message.kind === 'harness_models_updated' || message.kind === 'model_favorites_updated') && (!options.globalAllowed || options.globalAllowed(message))) emit(message.kind, message);
+      if ((message.kind === 'entity_updated' || message.kind === 'device_updated' || message.kind === 'session_updated' || message.kind === 'harness_models_updated' || message.kind === 'model_favorites_updated') && (!options.globalAllowed || options.globalAllowed(message))) emit(message.kind, message);
     }));
+    stops.push(followOutsideWrites());
     for (const [id, after, since] of subscription.s) {
       if (options.sessionAllowed && !options.sessionAllowed(id)) continue;
       stops.push(openSessionFeed(id, after, (event, data, cursor) => {

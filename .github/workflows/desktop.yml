@@ -36,7 +36,7 @@ jobs:
         # 80 minutes, the build 30 and each half of the packaged-app steps 45
         # to 50. The Apple-chip runner has 7 GB of memory, so building there
         # swaps. `smoke_minutes` limits each packaged-app step and
-        # `smokes_minutes` the step that runs three. A packaged first start that
+        # `smokes_minutes` the step that runs four. A packaged first start that
         # copied the release took about 4 minutes on Apple chips and up to 14 on
         # Intel, against under a minute on Linux. One that finds it already
         # staged only hashes it, once.

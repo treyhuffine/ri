@@ -56,7 +56,7 @@ export function SearchOverlay() {
   const scratchpadAvailable = useScratchpadAvailable();
   const tier = useViewportTier();
   const [open, setOpen] = useState(false);
-  const { openTask, openNote, themePreference, setThemePreference, showPanelTab, triggerVoiceChat, setActiveView } = useDashboard();
+  const { openTask, openNote, themePreference, setThemePreference, showPanelTab, triggerVoiceChat, setActiveView, openDocuments } = useDashboard();
   // One Open <app> per app the rail's Apps flyout lists: connections whose
   // MCP server declares a standalone screen.
   const connectedApps = useQuery({ ...connectedAppsQuery(), enabled: open });
@@ -205,6 +205,10 @@ export function SearchOverlay() {
         setOpen(false);
         openBoard({ view: cmd.id === 'open-task-board' ? 'tasks' : 'activity' });
         break;
+      case 'open-documents':
+        setOpen(false);
+        openDocuments();
+        break;
       case 'open-code-review':
         setOpen(false);
         closeTaskBoard();
@@ -233,7 +237,7 @@ export function SearchOverlay() {
         }
         break;
     }
-  }, [createTask, createNote, newSkill, openTask, openNote, setThemePreference, handleNavigate, triggerVoiceChat, router, setActiveView, appList, tier]);
+  }, [createTask, createNote, newSkill, openTask, openNote, setThemePreference, handleNavigate, triggerVoiceChat, router, setActiveView, openDocuments, appList, tier]);
 
   // Hotkey + custom event listeners
   const { reset } = palette;

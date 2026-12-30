@@ -33,6 +33,8 @@ import { ReactNodeViewRenderer, NodeViewWrapper } from '@tiptap/react';
 import { useRouter } from 'next/navigation';
 import { CheckSquare, Square, StickyNote } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { documentsView } from '@/lib/client/active-view';
+import { opensInWindow } from '@/lib/client/open-window';
 import { useEntityTitle } from '@/hooks/use-backlinks';
 import { useInMyRi, useLocatedRecord, useOpenTeamRecord, useTeamRecord } from '@/hooks/use-team-records';
 import { describeTeamRecord } from '@/components/chat-ui/references/team-record';
@@ -209,10 +211,11 @@ function HomeLink({ kind, id, inMyRi, selected }: { kind: EntityLinkKind; id: st
       router.push(kind === 'task' ? `/task/${id}` : `/note/${id}`);
     }
   };
-  return <LinkChip kind={kind} label={data?.title?.trim() || (kind === 'task' ? 'Untitled task' : 'Untitled note')} selected={selected} onOpen={open} />;
+  return <LinkChip kind={kind} label={data?.title?.trim() || (kind === 'task' ? 'Untitled task' : 'Untitled note')} selected={selected} onOpen={open}
+    opens={navigation ? opensInWindow(documentsView({ type: kind, id })) : undefined} />;
 }
 
-function LinkChip({ kind, label, team, tip, done = false, muted = false, selected, onOpen }: {
+function LinkChip({ kind, label, team, tip, done = false, muted = false, selected, onOpen, opens }: {
   kind: EntityLinkKind;
   label: string;
   team?: string | null;
@@ -221,6 +224,7 @@ function LinkChip({ kind, label, team, tip, done = false, muted = false, selecte
   muted?: boolean;
   selected: boolean;
   onOpen?: () => void;
+  opens?: ReturnType<typeof opensInWindow>;
 }) {
   const Icon = kind === 'note' ? StickyNote : done ? CheckSquare : Square;
   const open = (e: React.MouseEvent) => {
@@ -234,6 +238,7 @@ function LinkChip({ kind, label, team, tip, done = false, muted = false, selecte
         as="span"
         contentEditable={false}
         data-drag-handle="false"
+        {...opens}
         onClick={open}
         className={cn(
           'inline-flex items-center align-baseline gap-1 px-1.5 py-0.5 mx-0.5',

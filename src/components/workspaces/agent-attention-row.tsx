@@ -9,6 +9,8 @@ import { latestActivityAt } from '@/lib/utils/session-sort';
 import type { AgentAttentionItem } from '@/hooks/use-agent-attention';
 import { cn } from '@/lib/utils';
 import { Tip } from '@/components/ui/tip';
+import { agentView } from '@/lib/client/active-view';
+import { opensInWindow } from '@/lib/client/open-window';
 
 /**
  * An agent that wants you, in a list of things that want you. Each variant
@@ -49,6 +51,7 @@ export function AgentAttentionRow({
   if (variant === 'rail') {
     return (
       <MenuAction selected={!!((isActive))} density="compact"
+        {...opensInWindow(agentView(workspace.id))}
         onClick={open}
         className="relative w-full flex items-start gap-2 text-left"
       >
@@ -73,6 +76,7 @@ export function AgentAttentionRow({
   return (
     <Tip label={`${workspace.name}: ${voice.text}`} onlyWhenTextHidden>
       <MenuAction selected={!!((isActive))} density="compact"
+        {...opensInWindow(agentView(workspace.id))}
         onClick={open}
         className="w-full flex items-start gap-1.5 text-left"
       >

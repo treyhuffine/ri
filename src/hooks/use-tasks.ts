@@ -1,5 +1,6 @@
 import { useLifecycleGuard } from '@/components/tasks/lifecycle-guard';
 import type { DeadlineTask, TaskFilter, TaskRecord } from '@/db/types';
+import { bodyConflict } from '@/lib/api/body-conflict';
 import { apiErrorCode, apiErrorDetails, apiErrorText } from '@/lib/api/client';
 import type { TaskListDTO } from '@/lib/api/dto/entity-list';
 import { tasksApi } from '@/lib/api/tasks';
@@ -17,9 +18,10 @@ import {
 import { applyDeadlinePatch, type DeadlinePatch } from '@/lib/deck/deadline-badge';
 import { targetState, type TransitionCommand } from '@/lib/tasks/lifecycle';
 import { PRIORITY_RANK_FILTER, placeAtRank } from '@/lib/tasks/priority-rank';
-import { trpc } from '@/lib/trpc/client';
+import { trpc, trpcClient } from '@/lib/trpc/client';
 import type { RouterInputs } from '@/lib/trpc/router';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { toast } from 'sonner';
 
 /** A stable idempotency key per user action (safe re-fire on lost response). */
@@ -88,6 +90,13 @@ export function useDeadlines(withinDays?: number, opts: { enabled?: boolean } = 
   });
 }
 
+/** The task is in front of the person now. Reading it again later, or in a tab behind, isn't a view. */
+export function useTaskViewed(id: string | null, showing: boolean) {
+  useEffect(() => {
+    if (id && showing) trpcClient.tasks.viewed.mutate({ id }).catch(() => { /* Only an ordering of Recents. */ });
+  }, [id, showing]);
+}
+
 export function useCreateTask() {
   const qc = useQueryClient();
   return useMutation(trpc.tasks.create.mutationOptions({
@@ -105,16 +114,18 @@ export function useUpdateTask() {
   return useMutation({
     mutationKey: trpc.tasks.update.mutationKey(),
     meta: { carriesInput: true },
-    mutationFn: ({ id, expectedSourceMemberId, ...input }: RouterInputs['tasks']['update']['patch'] & { id: string; expectedSourceMemberId?: string }) =>
-      tasksApi.update(id, input, { expectedSourceMemberId }),
-    onMutate: async ({ id, expectedSourceMemberId: _author, ...input }) => ({
+    mutationFn: ({ id, expectedSourceMemberId, expectedBodyRevision, ...input }: RouterInputs['tasks']['update']['patch'] & { id: string; expectedSourceMemberId?: string; expectedBodyRevision?: number }) =>
+      tasksApi.update(id, input, { expectedSourceMemberId, expectedBodyRevision }),
+    onMutate: async ({ id, expectedSourceMemberId: _author, expectedBodyRevision: _revision, ...input }) => ({
       snapshot: await optimisticPatch(qc, 'tasks', id, input),
     }),
-    onError: (_err, _vars, ctx) => {
+    onError: (err, _vars, ctx) => {
       rollbackOptimistic(qc, ctx?.snapshot);
+      // Another window saved first. The save merges with it and goes again (live-bodies.ts).
+      if (bodyConflict(err)) return;
       toast.error('Could not save changes', { id: 'save-changes-failed' });
     },
-    onSettled: () => settleEntity(qc, 'tasks'),
+    onSettled: (_record, _err, { id }) => settleEntity(qc, 'tasks', id),
   });
 }
 

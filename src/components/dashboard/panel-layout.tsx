@@ -15,11 +15,11 @@ import { RotateCcw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useHomeStorageScope } from '@/components/home/home-context';
 import { homeStorageIdentity } from '@/lib/home/document-scope';
-
+import { readWindowChoice, writeWindowChoice } from '@/lib/client/window-state';
 
 // Split-panel sizing lives entirely inside react-resizable-panels — it owns
-// percentages and the keyboard-accessible handle. `useDefaultLayout` handles
-// localStorage persistence; we expose an imperative reset to the dashboard
+// percentages and the keyboard-accessible handle. `useDefaultLayout` remembers
+// them, for this window (window-state.ts); we expose an imperative reset to the dashboard
 // context so `resetLayout` can snap the divider back without lifting state up.
 //
 // v4 quirk: numeric size props are PIXELS; percentages must be strings.
@@ -44,15 +44,16 @@ const NOOP_STORAGE: LayoutStorage = {
   getItem: () => null,
   setItem: () => {},
 };
+const WINDOW_STORAGE: LayoutStorage = { getItem: readWindowChoice, setItem: writeWindowChoice };
 
 export function PanelLayout() {
   const { registerPanelLayoutReset, resetLayout, expandedPanel } = useDashboard();
   const groupRef = useGroupRef();
-  // Lazy init so SSR sees the noop shim; client picks up real localStorage
+  // Lazy init so SSR sees the noop shim; client picks up what it remembers
   // on mount. Accepts the documented slight layout shift for server-rendered
   // percentages.
   const [storage] = useState<LayoutStorage>(() =>
-    typeof window === 'undefined' ? NOOP_STORAGE : window.localStorage,
+    typeof window === 'undefined' ? NOOP_STORAGE : WINDOW_STORAGE,
   );
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
     id: homeStorageIdentity(STORAGE_ID, useHomeStorageScope()),

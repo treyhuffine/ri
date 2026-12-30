@@ -4,7 +4,7 @@ import { MetaItem } from '@/components/system/meta';
 import { Button } from '@/components/system/button';
 import { TextArea } from '@/components/system/text-area';
 
-import { useEffect, useRef, type ComponentProps, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type ComponentProps, type ReactNode } from 'react';
 import { ChevronLeft } from 'lucide-react';
 import { TaskDateField } from './task-date-field';
 import { RichEditor } from '@/components/editor/rich-editor';
@@ -39,12 +39,18 @@ export function TaskDocument({ task, onTitleChange, onAreaChange, onDeadlineChan
   const root = useRef<HTMLDivElement>(null);
   const { ref: attachTitle, resize } = useAutosizeTextarea();
   const empty = !task.title.trim() && !task.body;
-  useEffect(() => {
+  const showTitle = useCallback(() => {
     const element = root.current?.querySelector<HTMLTextAreaElement>('[data-entity-title]');
-    if (!element || document.activeElement === element) return;
+    if (!element) return;
     if (element.value.trim() !== task.title.trim()) element.value = task.title.trim() ? task.title : '';
     resize();
   }, [task.title, resize]);
+  // A new title waits while this one is being typed in, and shows on leaving
+  // it. One clicked into in a window someone has since left follows along.
+  useEffect(() => {
+    if (document.activeElement?.matches('[data-entity-title]') && root.current?.contains(document.activeElement) && document.hasFocus()) return;
+    showTitle();
+  }, [showTitle]);
   useEffect(() => {
     if (!empty) return;
     const frame = requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[data-entity-title]')?.focus());
@@ -74,6 +80,7 @@ export function TaskDocument({ task, onTitleChange, onAreaChange, onDeadlineChan
             resize();
             onTitleChange(event.currentTarget.value.trim() || ' ');
           }}
+          onBlur={showTitle}
           onKeyDown={(event) => {
             if (event.key !== 'Enter') return;
             event.preventDefault();

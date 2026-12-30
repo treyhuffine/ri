@@ -432,6 +432,17 @@ export const uiSystemAllowlist = [
     "reason": "Native task completion circle keeps its compact list geometry."
   },
   {
+    "id": "document-tabs-bar-Tab-button",
+    "file": "src/components/documents/document-tabs-bar.tsx",
+    "owner": "Tab",
+    "elements": [
+      "button"
+    ],
+    "maxMatches": 1,
+    "category": "drag",
+    "reason": "Native draggable note tab label retains its dnd listeners beside its close control."
+  },
+  {
     "id": "execution-chat-tabs-ChatTab-button-34",
     "file": "src/components/executions/execution-chat-tabs.tsx",
     "owner": "ChatTab",
@@ -632,9 +643,9 @@ export const uiSystemAllowlist = [
     "reason": "Drag handle retains dnd-kit attributes/listeners."
   },
   {
-    "id": "task-row-TaskRow-button-49",
-    "file": "src/components/tasks/task-row.tsx",
-    "owner": "TaskRow",
+    "id": "completion-control-CompletionControl-button-49",
+    "file": "src/components/tasks/completion-control.tsx",
+    "owner": "CompletionControl",
     "elements": [
       "button"
     ],

@@ -47,6 +47,13 @@ export const HOTKEYS = {
   agentBoard: { key: 'a', meta: true, shift: true, label: '\u2318\u21E7A' },
   taskBoard: { key: 'b', meta: true, shift: true, label: '\u2318\u21E7B' },
   calendar: { key: 'c', meta: true, shift: true, label: '\u2318\u21E7C' },
+  // The Notes & tasks page: D for documents. N is the browser's own there.
+  documents: { key: 'd', meta: true, shift: true, label: '\u2318\u21E7D' },
+  // Its tabs, the keys of every app with tabs. The desktop app has them. A
+  // browser keeps them for its own tabs.
+  closeTab: { key: 'w', meta: true, label: '\u2318W' },
+  nextTab: { key: 'Tab', ctrl: true, label: '\u2303\u21E5' },
+  previousTab: { key: 'Tab', ctrl: true, shift: true, label: '\u2303\u21E7\u21E5' },
   submitCapture: { key: 'Enter', label: 'Enter' },
   submitCaptureModified: { key: 'Enter', meta: true, label: '\u2318\u21A9' },
   // Sending from a chat composer or any box that takes more than one line.
@@ -213,6 +220,7 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
   { id: 'archive-chats', label: 'Archive chats', keywords: 'archive clear clean up tidy old finished inactive chats bulk select many', icon: 'Archive', group: 'navigate' },
   { id: 'go-deck', label: 'Go to Deck', keywords: 'navigate deck dashboard', icon: 'LayoutDashboard', group: 'navigate' },
   { id: 'go-tasks', label: 'Go to Tasks', keywords: 'navigate tasks list', icon: 'ListTodo', group: 'navigate' },
+  { id: 'open-documents', label: 'Open Notes & tasks', keywords: 'notes tasks page tabs documents write read list editor full', icon: 'NotebookText', shortcut: HOTKEYS.documents.label, group: 'navigate', capability: 'privatePlanning' },
   { id: 'open-board', label: 'Open Board: Agent Activity', keywords: 'board agent agents activity chats kanban lanes columns progress working waiting', icon: 'SquareKanban', shortcut: HOTKEYS.agentBoard.label, group: 'navigate' },
   { id: 'open-task-board', label: 'Open Board: Tasks', keywords: 'board tasks kanban lanes columns lifecycle progress', icon: 'SquareKanban', shortcut: HOTKEYS.taskBoard.label, group: 'navigate' },
   { id: 'go-notes', label: 'Go to Notes', keywords: 'navigate notes', icon: 'FileText', group: 'navigate' },

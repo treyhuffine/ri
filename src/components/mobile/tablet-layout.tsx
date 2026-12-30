@@ -8,6 +8,7 @@ import { DashboardAgentView } from '@/components/agents/dashboard-agent-view';
 import { AppsShell } from '@/components/apps/apps-shell';
 import { useOptionalHomeContext } from '@/components/home/home-context';
 import { SkillView } from '@/components/skills/skill-view';
+import { DocumentsPage } from '@/components/documents/documents-page';
 import { MobileAgentsView } from './mobile-agents-view';
 
 /**
@@ -33,6 +34,8 @@ export function TabletLayout() {
           <DashboardAgentView view={activeView} />
         ) : activeView.kind === 'skill' ? (
           <SkillView skillRef={activeView.ref} />
+        ) : activeView.kind === 'documents' ? (
+          <DocumentsPage doc={activeView.doc ?? null} />
         ) : team && mobileTab === 'agents' ? <MobileAgentsView /> : (
           <ContentPanel panelId="a" mobileTab={team ? mobileTab === 'chat' ? 'chat' : mobileTab === 'notes' ? 'notes' : 'tasks' : undefined} />
         )}

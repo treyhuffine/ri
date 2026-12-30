@@ -1,9 +1,9 @@
 'use client';
 
-import { useContext, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Loader2, Pencil } from 'lucide-react';
 import { ChatInputEditor, type ChatInputEditorHandle } from '@/components/chat/editor/chat-input-editor';
-import { hasDraft, removeDraft, saveDraft } from '@/components/chat/editor/draft-storage';
+import { hasDraft, isDraftOf, removeDraft, saveDraft } from '@/components/chat/editor/draft-storage';
 import { TurnChangesProvider } from '@/components/chat-ui/turn-changes/context';
 import { useHomeDocumentScope } from '@/components/home/home-context';
 import { Button } from '@/components/system/button';
@@ -40,7 +40,9 @@ function EditButton({ event, disabled, onOpen }: { event: Message; disabled: boo
   const touch = useTouchFirst();
   const open = async () => {
     const content = event.content ?? '';
-    saveDraft(editKey(event.id), messageDraft(content, event.attachments ?? [], await referenceTitles(content)), scope);
+    const titles = await referenceTitles(content);
+    // Already being changed in another window: this opens the same words.
+    if (!hasDraft(editKey(event.id), scope)) saveDraft(editKey(event.id), messageDraft(content, event.attachments ?? [], titles), scope);
     onOpen();
   };
   return (
@@ -67,6 +69,12 @@ function MessageEditor({ event, controls, onClose }: { event: Message; controls:
     removeDraft(editKey(event.id), scope);
     onClose();
   };
+  // Sent or cancelled in another window, so it's over here too.
+  useEffect(() => {
+    const follow = (stored: StorageEvent) => { if (isDraftOf(stored.key, editKey(event.id), scope) && !hasDraft(editKey(event.id), scope)) onClose(); };
+    window.addEventListener('storage', follow);
+    return () => window.removeEventListener('storage', follow);
+  }, [event.id, scope, onClose]);
   const send = async () => {
     const box = editor.current;
     if (!box || sending || box.isEmpty() || box.hasPendingUploads()) return;

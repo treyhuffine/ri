@@ -6,11 +6,15 @@ import type { DesktopConnectionAction, DesktopConnectionState } from '../src/lib
 // No Node, filesystem, arbitrary IPC, or credentials cross this bridge.
 if (process.isMainFrame) {
   if (typeof document !== 'undefined') observeDesktopTheme(document, theme => ipcRenderer.send('desktop:appearance', theme));
-  const binding = ipcRenderer.sendSync('desktop:bridge-mode') as { mode?: unknown; document?: unknown };
+  const binding = ipcRenderer.sendSync('desktop:bridge-mode') as { mode?: unknown; document?: unknown; windowId?: unknown };
   const local = binding?.mode === 'local';
+  const windowId = typeof binding?.windowId === 'string' ? binding.windowId : undefined;
+  // Ri's other windows are plain views. What there can be only one of stays with the main one (docs/multi-window.md).
+  const main = windowId === undefined || windowId === 'main';
   const viewerDocument = typeof binding?.document === 'string' ? binding.document : undefined;
   contextBridge.exposeInMainWorld('riDesktop', Object.freeze({
     platform: process.platform,
+    ...(windowId ? { windowId, openWindow: (href: string): Promise<void> => ipcRenderer.invoke('desktop:open-window', href) } : {}),
     openExternal: (url: string): Promise<void> => ipcRenderer.invoke('desktop:open-external', url),
     notificationStatus: () => ipcRenderer.invoke('desktop:notifications', 'status'),
     // A connected Home's page may ask. The main process asks the person natively before enabling.
@@ -18,21 +22,6 @@ if (process.isMainFrame) {
     openNotificationSettings: (): Promise<void> => ipcRenderer.invoke('desktop:notification-settings'),
     connection: (action: DesktopConnectionAction): Promise<DesktopConnectionState> => ipcRenderer.invoke('desktop:connection', action),
     deviceSettings: (action: unknown) => ipcRenderer.invoke('desktop:device-settings', action),
-    // The person's own browser, whose pages the main process owns. Its cookies and passwords never cross this bridge.
-    browser: {
-      act: (action: DesktopBrowserAction): Promise<unknown> => ipcRenderer.invoke('desktop:browser', action),
-      onEvent: (callback: (event: DesktopBrowserEvent) => void) => {
-        const listener = (_event: Electron.IpcRendererEvent, event: DesktopBrowserEvent) => callback(event);
-        ipcRenderer.on('desktop:browser', listener);
-        return () => { ipcRenderer.removeListener('desktop:browser', listener); };
-      },
-    },
-    onOpenSettings: (callback: () => void) => {
-      const listener = () => callback();
-      ipcRenderer.on('desktop:open-settings', listener);
-      ipcRenderer.send('desktop:settings-ready', viewerDocument);
-      return () => { ipcRenderer.removeListener('desktop:open-settings', listener); ipcRenderer.send('desktop:settings-closed', viewerDocument); };
-    },
     onConnectionChange: (callback: (state: DesktopConnectionState) => void) => {
       const listener = (_event: Electron.IpcRendererEvent, state: DesktopConnectionState) => callback(state);
       ipcRenderer.on('desktop:connection', listener);
@@ -43,21 +32,38 @@ if (process.isMainFrame) {
       computer: (action: unknown) => ipcRenderer.invoke('desktop:computer', action),
       setupHarness: (request: unknown) => ipcRenderer.invoke('desktop:harness-setup', request),
     } : {}),
-    onQuickCapture: (callback: () => void) => {
-      const listener = () => callback();
-      ipcRenderer.on('desktop:quick-capture', listener);
-      ipcRenderer.send('desktop:capture-ready', viewerDocument);
-      return () => ipcRenderer.removeListener('desktop:quick-capture', listener);
-    },
-    onPrepareBackground: (callback: () => boolean) => {
-      const listener = (_event: Electron.IpcRendererEvent, nonce: string) => {
-        let ok = false;
-        try { ok = callback() === true; } catch { /* Keep the window reachable. */ }
-        ipcRenderer.send('desktop:background-ready', { nonce, ok });
-      };
-      ipcRenderer.on('desktop:prepare-background', listener);
-      return () => ipcRenderer.removeListener('desktop:prepare-background', listener);
-    },
+    ...(main ? {
+      // The person's own browser, whose pages the main process owns. Its cookies and passwords never cross this bridge.
+      browser: {
+        act: (action: DesktopBrowserAction): Promise<unknown> => ipcRenderer.invoke('desktop:browser', action),
+        onEvent: (callback: (event: DesktopBrowserEvent) => void) => {
+          const listener = (_event: Electron.IpcRendererEvent, event: DesktopBrowserEvent) => callback(event);
+          ipcRenderer.on('desktop:browser', listener);
+          return () => { ipcRenderer.removeListener('desktop:browser', listener); };
+        },
+      },
+      onOpenSettings: (callback: () => void) => {
+        const listener = () => callback();
+        ipcRenderer.on('desktop:open-settings', listener);
+        ipcRenderer.send('desktop:settings-ready', viewerDocument);
+        return () => { ipcRenderer.removeListener('desktop:open-settings', listener); ipcRenderer.send('desktop:settings-closed', viewerDocument); };
+      },
+      onQuickCapture: (callback: () => void) => {
+        const listener = () => callback();
+        ipcRenderer.on('desktop:quick-capture', listener);
+        ipcRenderer.send('desktop:capture-ready', viewerDocument);
+        return () => ipcRenderer.removeListener('desktop:quick-capture', listener);
+      },
+      onPrepareBackground: (callback: () => boolean) => {
+        const listener = (_event: Electron.IpcRendererEvent, nonce: string) => {
+          let ok = false;
+          try { ok = callback() === true; } catch { /* Keep the window reachable. */ }
+          ipcRenderer.send('desktop:background-ready', { nonce, ok });
+        };
+        ipcRenderer.on('desktop:prepare-background', listener);
+        return () => ipcRenderer.removeListener('desktop:prepare-background', listener);
+      },
+    } : {}),
     onResume: (callback: () => void) => {
       // Never pass Electron's IPC event (and its sender) into page callbacks.
       const listener = () => callback();
@@ -73,6 +79,7 @@ if (process.isMainFrame) {
         }, () => ipcRenderer.send('desktop:prepared', { nonce, ok: false }));
       };
       ipcRenderer.on('desktop:prepare-close', listener);
+      ipcRenderer.send('desktop:saves');
       return () => ipcRenderer.removeListener('desktop:prepare-close', listener);
     },
   }));

@@ -83,3 +83,4 @@ function subscribe(listener: () => void): () => void {
 }
 export function useBoardState(): BoardState { return useSyncExternalStore(subscribe, () => state, () => initial); }
 export function useTaskBoardOpen(): boolean { return useBoardState().open; }
+export function isTaskBoardOpen(): boolean { return state.open; }
