@@ -27,7 +27,7 @@ beforeAll(async () => {
   home = await voiceHome({ engineFile: engine.file, stepTimeoutMs: 4_000, models: { [LIVE]: model, [MANY]: model } });
 }, 120_000);
 afterAll(async () => { await home?.close(); fs.rmSync(root, { recursive: true, force: true }); });
-afterEach(() => { engine.behave({ crash: null, hang: null, refuse: null, loadMs: 0, pace: 0, says: null }); home.restore(); });
+afterEach(() => { engine.behave({ crash: null, hang: null, refuse: null, loadMs: 0, pace: 0, holds: false, says: null }); home.restore(); });
 
 const editor = (page: Page) => page.locator('.ProseMirror');
 /** What's in the draft, and so what would be saved or sent. */
@@ -42,9 +42,9 @@ const select = async (page: Page, text: string) => {
   }, text);
   await page.waitForFunction((text) => getSelection()?.toString() === text, text);
 };
-/** The keyboard is in the box, with its caret where the box had it: an editor puts it back a moment after the browser gives it focus. */
+/** The keyboard goes to the box as its shortcut does it, with the caret where the box had it. The editor may put that back a moment later. */
 const focus = async (page: Page) => {
-  await editor(page).focus();
+  await page.evaluate(() => (document.querySelector('.ProseMirror') as HTMLElement & { editor: { view: { focus(): void } } }).editor.view.focus());
   await page.waitForTimeout(60);
   await page.waitForFunction(() => {
     const { view, state } = (document.querySelector('.ProseMirror') as HTMLElement & { editor: { view: { posAtDOM(node: Node, offset: number): number }; state: { selection: { head: number } } } }).editor;
@@ -121,46 +121,48 @@ describe('the message box', () => {
       for (const enter of ['before', 'after']) {
         await mic(page).click();
         await expect.poll(() => draft(page), slow).toMatch(/^Okay, meet Jon\./);
-        engine.behave({ pace: 500 });
+        engine.behave({ holds: true });
         await stop(page).click();
         await page.locator('[data-voice-transcribing]').waitFor();
         await editor(page).click();
         await select(page, 'Jon');
         await page.keyboard.type('Jona');
         // It's settled as they type, and doesn't go with half a name in it.
-        if (enter === 'after') { await mic(page).waitFor(slow); await page.waitForTimeout(300); expect(await sent(page)).toHaveLength(1); }
+        if (enter === 'after') { engine.behave({ holds: false }); await mic(page).waitFor(slow); await page.waitForTimeout(300); expect(await sent(page)).toHaveLength(1); }
         await page.keyboard.type('than');
         await page.keyboard.press('Enter');
+        engine.behave({ holds: false });
         await expect.poll(async () => (await sent(page)).length, slow).toBe(enter === 'before' ? 1 : 2);
         expect((await sent(page)).at(-1)).toMatchObject({ text: expect.stringMatching(/^Okay meet Jonathan\./) });
-        engine.behave({ pace: 0 });
       }
     } finally { await context.close(); }
   }, 60_000);
 
-  it('leaves sending to someone who taps or erases a word after they stopped', async () => {
+  it('leaves sending to someone who goes back into the box after they stopped, by hand or by keyboard', async () => {
     engine.behave({ says: SENTENCES });
     const { page, context } = await home.open({ model: LIVE, sound });
     try {
-      for (const how of ['tap', 'erase']) {
+      // Undo goes first, with nothing before it to take back.
+      const keys = { undo: 'ControlOrMeta+z', tap: null, erase: 'Backspace', cut: 'ControlOrMeta+x', move: 'ArrowLeft', break: 'Shift+Enter' };
+      for (const [how, key] of Object.entries(keys)) {
         await mic(page).click();
         await expect.poll(() => draft(page), slow).toMatch(/^Okay, meet Jon\./);
-        if (how === 'erase') await select(page, 'Jon');
-        engine.behave({ pace: 500 });
+        if (how === 'erase' || how === 'cut') await select(page, 'Jon');
+        engine.behave({ holds: true });
         await stop(page).click();
         await page.locator('[data-voice-transcribing]').waitFor();
-        if (how === 'tap') await editor(page).click(); else { await focus(page); await page.keyboard.press('Backspace'); }
+        if (key) { await focus(page); await page.keyboard.press(key); } else await editor(page).click();
+        engine.behave({ holds: false });
         await mic(page).waitFor(slow);
         await page.waitForTimeout(300);
-        expect(await sent(page)).toEqual([]);
-        expect(await draft(page)).toMatch(how === 'tap' ? /^Okay meet Jon\./ : /^Okay meet ?\./);
-        engine.behave({ pace: 0 });
+        expect(await sent(page), how).toEqual([]);
+        expect(await draft(page), how).toMatch(how === 'erase' || how === 'cut' ? /^Okay meet ?\./ : /^Okay meet Jon\./);
         await editor(page).click();
         await page.keyboard.press('ControlOrMeta+a');
         await page.keyboard.press('Backspace');
       }
     } finally { await context.close(); }
-  }, 60_000);
+  }, 90_000);
 
   it('sends the whole box once when the person stops, with everything that was said', async () => {
     const { page, context } = await home.open({ model: LIVE, sound });

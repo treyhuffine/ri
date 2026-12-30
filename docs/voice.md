@@ -168,8 +168,9 @@ goes back to the box. An upload that fails, before or after the words are in,
 leaves the sending to them. Up and Down don't bring back sent messages while
 someone speaks, since the words belong to the draft they started in.
 
-Typing, erasing or tapping in the box after Stop takes the message back
-(`takenBack`). The finished words still go in, and Enter or Send sends it. A
+Going back into the box after Stop, by hand or by keyboard, takes the message
+back (`takenBack`), also when Enter asked for it to be sent. The finished words
+still go in, and Enter or Send sends it. A
 wrong word is easiest to see just then, and half a correction can't be unsent.
 
 A message that can't be sent goes back in the box, where it's saved as a draft.
@@ -221,7 +222,10 @@ Capture's (`src/hooks/use-spoken-text.ts`) both follow them:
   stays as they left it. What was heard is the start of the same recording, so
   words the finished text has after it are new and always go in. Matching the
   two from both ends instead once took the first sentence's full stop for the
-  last one's, and lost the sentences between them (`differences`).
+  last one's, and lost the sentences between them (`differences`). A heard word
+  that's gone counts for more there than two new ones. Counting them the same
+  took a new word in front of a corrected last word for that word, and then put
+  the last word in again behind the correction.
 - **The cursor goes along with the words** only for someone who isn't writing:
   it was at the end of them, nothing was typed there for a second, and no `@`
   or `/` menu is open. A selection never grows.

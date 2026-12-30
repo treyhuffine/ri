@@ -240,9 +240,11 @@ function differences(old: string[], said: string[]): { from: number; to: number;
   const width = columns + 1;
   const before = old.slice(start);
   const after = said.slice(start);
-  // Stops and commas change from one reading to the next. One word counts for more than a few of them.
-  const weigh = (words: string[]) => Uint8Array.from(words, (word) => (isLetter(word.trimStart()) ? 4 : 1));
-  const [taken, given] = [weigh(before), weigh(after)];
+  // Stops and commas change from one reading to the next, so they count for little. A word that was heard and
+  // is gone counts for more than two new ones and the stops around them. Otherwise one or two put in before the
+  // last word would make that look gone, and it would go in again.
+  const weigh = (words: string[], word: number) => Uint8Array.from(words, (each) => (isLetter(each.trimStart()) ? word : 1));
+  const [taken, given] = [weigh(before, 17), weigh(after, 6)];
   const numbers = new Map<string, number>();
   const number = (words: string[]) => Uint32Array.from(words, (word) => numbers.get(word) ?? (numbers.set(word, numbers.size), numbers.size - 1));
   const [one, two] = [number(before), number(after)];
@@ -256,7 +258,7 @@ function differences(old: string[], said: string[]): { from: number; to: number;
     steps[i * width] = OUT;
     for (let j = 1; j <= columns; j++) {
       const same = one[i - 1] === two[j - 1];
-      let least = costs[j - 1] + (same ? 0 : taken[i - 1] === given[j - 1] ? taken[i - 1] : taken[i - 1] + given[j - 1]);
+      let least = costs[j - 1] + (same ? 0 : Math.max(taken[i - 1], given[j - 1]));
       let step = same ? SAME : OUT | IN;
       if (costs[j] + taken[i - 1] < least) { least = costs[j] + taken[i - 1]; step = OUT; }
       if (row[j - 1] + given[j - 1] < least) { least = row[j - 1] + given[j - 1]; step = IN; }

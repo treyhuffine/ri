@@ -121,6 +121,9 @@ export const DEFAULT_COMPOSER_PLACEHOLDER = 'Ask for anything. @ to mention, / f
  */
 /** How many earlier pages History's pick loads to reach its message (1,000 events each). */
 const SHOW_MESSAGE_MAX_PAGES = 5;
+/** Keys that change the box or move in it without any input, since the editor handles them itself. */
+const editsByKey = ({ key, shiftKey, metaKey, ctrlKey }: React.KeyboardEvent) =>
+  /^(Backspace|Delete|Home|End|Arrow\w+)$/.test(key) || (key === 'Enter' && shiftKey) || ((metaKey || ctrlKey) && /^[zy]$/i.test(key));
 const FOCUS_HINT_CLEARANCE = 'sm:[&_.ProseMirror_p.is-editor-empty:first-child::before]:pr-[66px]';
 
 /**
@@ -1046,10 +1049,10 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
               onFocus={() => setEditorFocused(true)}
               onBlur={() => setEditorFocused(false)}
               onPointerDown={engage}
-              // The editor handles some of these itself, and then there's no input.
-              onKeyDown={(event) => { if (event.key === 'Backspace' || event.key === 'Delete') engage(); }}
+              onKeyDown={(event) => { if (editsByKey(event)) engage(); }}
               onInput={engage}
               onPaste={engage}
+              onCut={engage}
             >
                 <ChatInputEditor
                   sourceChatId={sessionId ?? undefined}

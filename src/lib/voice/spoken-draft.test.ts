@@ -105,6 +105,15 @@ describe('a correction', () => {
     expect(comma.hear('Okay first Jon, then Sam, and then, I think, Ann.', 4).text).toBe('Okay first John, then Sam, and then, I think, Ann.');
   });
 
+  it('of the last word isn’t doubled when the finished text has a word or two more in front of it', () => {
+    const fixed = (heard: string, finished: string) => new Box().hear(heard).type('John', 3, 'Jon').hear(finished, 4).text;
+    expect(fixed('I meet Jon', 'I meet with Jon at noon')).toBe('I meet John at noon');
+    expect(fixed('Then I meet Jon.', 'Then I will meet up with Jon at noon. Call Sam.')).toBe('Then I will meet John at noon. Call Sam.');
+    // What's typed after it stays there, in front of what was said later.
+    expect(new Box().hear('I meet Jon').type(' (his brother)', 3).hear('I meet with Jon at noon', 2.5).text).toBe('I meet with Jon at noon (his brother)');
+    expect(new Box().hear('I meet Jon').type(' (his brother)', 3).hear('I meet with Jon at noon', 4).text).toBe('I meet with Jon (his brother) at noon');
+  });
+
   it('that ended the sentence leaves one full stop', () => {
     const box = new Box().hear('I went home').type('.', 2);
     expect(box.hear('I went home. Then', 1.5).text).toBe('I went home. Then');
@@ -183,6 +192,9 @@ describe('what’s left of a recording whose first words are in the draft', () =
     // The end of what was heard comes back later in what wasn't.
     expect(wordsAfter('Okay, so meet with Jon.', 'Okay so meet with Jon. Then call Sam.')).toBe('Then call Sam.');
     expect(wordsAfter('Okay, talk to the', 'Okay talk to the team. Then ask the')).toBe('team. Then ask the');
+    // The finished text has words in front of it that weren't heard at first.
+    expect(wordsAfter('I meet Jon', 'I meet with Jon at noon')).toBe('at noon');
+    expect(wordsAfter('I meet Jon', 'I meet up with Jon at noon')).toBe('at noon');
   });
 });
 
@@ -214,12 +226,19 @@ it('loses nothing that was said last, however the finished text differs', () => 
     const shown = 2 + roll(said.length - 2);
     const read = (words: string[]) => words.map((word) => word + STOPS[roll(STOPS.length)]).join(' ');
     // Every reading has stops of its own, and the last one has all of it.
-    const live = read(said.slice(0, shown));
+    // The live one may have missed a word or two between its first and its last one.
+    const missing = Math.min(roll(3), shown - 2);
+    const from = 1 + roll(shown - 1 - missing);
+    const missed = said.slice(from, from + missing);
+    const heard = said.slice(0, shown).filter((word) => !missed.includes(word));
+    const live = read(heard);
     const finished = read(said);
-    const fixed = Math.max(0, shown - 1 - roll(3));
-    const box = new Box().hear(live).type('fixed', 3, `said${fixed}`).hear(finished, 4);
+    const fixed = heard[Math.max(0, heard.length - 1 - roll(3))];
+    const box = new Box().hear(live).type('fixed', 3, fixed).hear(finished, 4);
     const names = (text: string) => text.match(/[a-z]+\d*/g) ?? [];
-    expect(names(box.text), `${live} | ${finished} | ${box.text}`).toEqual(said.map((word, n) => (n === fixed ? 'fixed' : word)));
+    // A missed word stays out beside the correction, where they've seen what's there.
+    const known = (words: string[]) => words.filter((word) => !missed.includes(word));
+    expect(known(names(box.text)), `${live} | ${finished} | ${box.text}`).toEqual(known(said).map((word) => (word === fixed ? 'fixed' : word)));
     expect(names(wordsAfter(live, finished)), `${live} | ${finished}`).toEqual(said.slice(shown));
   }
 });

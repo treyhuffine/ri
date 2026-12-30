@@ -45,7 +45,7 @@ You don't have to wait until you're done to fix something. While you speak you c
 
 Tap stop when you're done. You see **Transcribing…** or **Finishing…** for a moment while Ri listens to the whole recording once more, which can fix a word it got wrong. Whatever you corrected or typed stays the way you left it. To stop and send in one step, press Enter.
 
-With auto-send on, going back into the message after you tap stop leaves the sending to you, so nothing goes out while you're fixing a word. Press Enter or tap send when it's right.
+If you go back into the message after you stop, it waits for you to send it, so nothing goes out while you're fixing a word. Press Enter or tap send when it's right.
 
 If you don't like how it came out, undo in a chat takes out everything you said in one step and leaves what you typed.
 
