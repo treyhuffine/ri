@@ -54,7 +54,6 @@ import { GroupedSessionList } from '@/components/workspaces/started-group';
 import { stackStartedChats, type StartedBy, type StartedFields } from '@/lib/sessions/started-by';
 import { RunOnSheet } from './run-on-sheet';
 import { Tip } from '@/components/ui/tip';
-import { MobileReviewRow } from '@/components/results/mobile-review-attention';
 
 /**
  * The phone's Agents tab (docs/chat-lenses.md). The same chats answer three
@@ -139,8 +138,8 @@ export function MobileAgentsView() {
 
 function UnreadLens({ work }: { work: AgentsTabWork }) {
   const agentName = useAgentNames();
-  const { agents, blocked, unread, unreadInactive, reviewsWaiting } = work;
-  const empty = agents.length + blocked.length + unread.length + reviewsWaiting.length === 0;
+  const { agents, blocked, unread, unreadInactive } = work;
+  const empty = agents.length + blocked.length + unread.length === 0;
   return (
     <div className="px-3 pb-24">
       {empty && (
@@ -154,7 +153,6 @@ function UnreadLens({ work }: { work: AgentsTabWork }) {
         {blocked.map((s) => (
           <MobileChatRow key={s.id} session={s} agentName={s.workspaceName ?? undefined} waitingOn={s.waitingOn} />
         ))}
-        {reviewsWaiting.map((review) => <MobileReviewRow key={review.reviewId} review={review} />)}
         {stackStartedChats(unread, 'unread', (s) => s.startedBy).map((entry) => entry.kind === 'stack' ? (
           <MobileStartedStack key={entry.key} startedBy={entry.startedBy} sessions={entry.items} agentName={agentName} />
         ) : (
@@ -173,10 +171,10 @@ function UnreadLens({ work }: { work: AgentsTabWork }) {
 // ─── Working ──────────────────────────────────────────────────────
 
 function WorkingLens({ work }: { work: AgentsTabWork }) {
-  const { working, reviewsWorking } = work;
+  const { working } = work;
   return (
     <div className="px-3 pb-24">
-      {working.length + reviewsWorking.length === 0 && (
+      {working.length === 0 && (
         <LensEmpty title="Nothing running right now" detail="A chat shows here while its agent is working." />
       )}
       <div className="space-y-0.5">
@@ -185,7 +183,6 @@ function WorkingLens({ work }: { work: AgentsTabWork }) {
         ) : (
           <MobileChatRow key={entry.item.id} session={entry.item} agentName={entry.item.workspaceName ?? undefined} />
         ))}
-        {reviewsWorking.map((review) => <MobileReviewRow key={review.reviewId} review={review} />)}
       </div>
     </div>
   );

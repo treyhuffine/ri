@@ -129,19 +129,23 @@ A handoff stays the last thing in the chat, so a finished command never sits bet
 A chat that finishes something you'll check, use, or decide on hands it off to you. The chat's last message tells you everything that matters: what it did or found, what that means, and what it needs from you. The handoff under it adds ways to open the work, check it, and act on it in a minute, without reading back through the chat. If that last message only points at the handoff, the handoff shows its own summary too:
 
 - **Open it.** Buttons for the work itself. A link to an app on your Home's computer opens in [Browser](/docs/guides/browser) when you're on another device. The pull request shows its live checks, and a published package or document has its own button.
-- **Open preview** starts the app when you open it, even after the chat has finished or Ri has stopped an idle preview. You see the current app in the chat's folder. To open it on another device, set up remote previews first.
-- **Open** beside an HTML file shows the copy saved with the handoff. A self-contained demo works without a running app or a public link. The download button saves the original file.
+- **Open preview** starts the app when you open it, even after the chat has finished or Ri has stopped an idle preview. It opens in the chat's **Preview** tab, on the page the agent wants you to see, and shows the app as it is now in the chat's folder. From Results, it takes you to the chat. To open it on another device, set up remote previews first.
+- **Open** on an HTML file shows the copy saved with the handoff, at full height beside the chat, so you can read it and keep talking. Choose **Large** at the top for more room. On a phone it opens large. A self-contained demo works without a running app or a public link. The download button saves the original file.
 - Open **Agent checks** at the top to see what the agent checked, what it couldn't test, and details like the branch and commits. On a narrow screen, look for the check count. If the agent listed no checks, the button says **Details**.
 - **Screenshots** you can open and page through with the arrow keys, and any files the chat made.
 - **What the agent chose** lists decisions the agent made without asking and what they mean for you. Press **Change this** to start a reply about one.
 - **For you to check** lists only the checks the agent can't make for you, like how something feels or a device it can't reach. Each says what you should see. If it doesn't match, press **Didn't work** to start a reply.
 - **Your decision** shows a question and the options. The agent can mark one **Recommended**. Press an option to send that reply, or type your own in the message box. When there's just one next step, it gets a button at the bottom, like **Merge PR #81**.
 
-On a phone or in a narrow chat, the review button sits above the next step. Long labels wrap to fit.
-
 Findings and research come the same way: the verdict first, then the calls behind it and how to confirm what matters. When the work changes, the chat hands it off again and the earlier handoff shrinks to one line.
 
-At the bottom, **Have another agent review the code** asks a separate agent to read the work against your request and report what it finds. It only looks. It never changes, merges, or ships anything. For work that isn't code, the button says **Have another agent check this**. To have every handoff from an agent reviewed this way, turn on **Review before handoff** in that agent's settings. It's off by default, since each review takes time and uses your plan.
+To have another agent check the work, ask for it in the chat, like "have another agent review this". A separate agent reads the work against your request. It only looks. It never changes, merges, or ships anything. When it's done, its findings come back to the chat where you asked. That chat's agent checks them, then tells you what matters and what it would do about it. Say "and fix what it finds" when you ask, and it does that too.
+
+The chat shows as working while the review runs, and as unread when there's something for you to read. If the review couldn't finish, the chat says why. If the reviewer needs permission for something, the chat waits on you like any other.
+
+You can read the whole review yourself. Press **Read findings** where it came back, or on the handoff. Both say which agent, model, and effort Ri started the review with. To stop a review, press **Cancel** on the handoff. Archiving the chat or closing its tab stops it too.
+
+To have every handoff from an agent reviewed, turn on **Review before handoff** in that agent's settings. Those findings wait on the handoff until you press **Ask to address it**, which starts a reply to the chat's agent. It's off by default, since each review takes time and uses your plan.
 
 If a chat finishes work without a handoff, ask it for one in the chat. To find an earlier one, open **Results** in the chat's Tools. **Saved results** in search (⌘K or Ctrl+K) lists them from every chat. A handoff never merges, ships, or completes anything by itself.
 

@@ -45,7 +45,7 @@ const WAIT_MS = 400;
 /** After lsof gets stuck on a drive that stopped answering. Each stuck one stays until the drive is back, so they mustn't pile up. */
 const REST_MS = 10 * 60_000;
 
-interface Known { page: LocalPage | null; folder: string | null; askAgain: number }
+interface Known { page: LocalPage | null; folder: string | null; askAgain: number; /** It isn't waiting for a sign-in, so it can be asked. */ safe: boolean }
 const state = processState('local-apps', () => ({
   known: new Map<string, Known>(),
   last: null as { at: number; apps: Promise<LocalApps> } | null,
@@ -76,7 +76,7 @@ export const isSigningIn = (args: string[]) => args.some(arg => /^(?:auth|log-?i
 
 export const computerName = () => (state.computer ??= defaultDeviceName());
 
-const keyOf = ({ port, pid }: ListeningPort) => `${port} ${pid}`;
+const keyOf = ({ port, pid }: Pick<ListeningPort, 'port' | 'pid'>) => `${port} ${pid}`;
 
 async function scan(): Promise<LocalApps> {
   const now = Date.now();
@@ -88,14 +88,26 @@ async function scan(): Promise<LocalApps> {
   const { known } = state;
   const listening = new Set(ports.map(keyOf));
   for (const key of known.keys()) if (!listening.has(key)) known.delete(key);
-  const unknown = await argumentsOf(ports.flatMap(listener => (listener.pid !== null && !known.has(keyOf(listener)) ? [listener.pid] : [])));
-  for (const listener of ports) if (isSigningIn(unknown.get(listener.pid ?? 0) ?? [])) known.set(keyOf(listener), { page: null, folder: null, askAgain: Infinity });
-  const asking = ports.filter(listener => (known.get(keyOf(listener))?.askAgain ?? 0) <= now).map(async listener => {
-    const it = known.get(keyOf(listener)) ?? { page: null, folder: null, askAgain: 0 };
-    known.set(keyOf(listener), Object.assign(it, { askAgain: Infinity }));
-    // One that's busy keeps what it said last.
-    const page = await readLocalPage(listener.port).catch(() => undefined);
-    Object.assign(it, page === undefined ? { askAgain: Date.now() + RETRY_MS } : { page, askAgain: Date.now() + PAGE_MS });
+  const due = ports.filter(listener => (known.get(keyOf(listener))?.askAgain ?? 0) <= now).map(({ port, pid }) => {
+    const it = known.get(keyOf({ port, pid })) ?? { page: null, folder: null, askAgain: 0, safe: pid === null };
+    known.set(keyOf({ port, pid }), Object.assign(it, { askAgain: Infinity }));
+    return { port, pid, it };
+  });
+  const started = argumentsOf(due.flatMap(({ pid, it }) => (it.safe || pid === null ? [] : [pid])));
+  const asking = due.map(async ({ port, pid, it }) => {
+    try {
+      if (!it.safe) {
+        const args = (await started).get(pid!);
+        if (!args) throw new Error('The system didn\'t say what it is.');
+        // Never asked, for as long as it runs.
+        if (isSigningIn(args)) return;
+        it.safe = true;
+      }
+      Object.assign(it, { page: await readLocalPage(port), askAgain: Date.now() + PAGE_MS });
+    } catch {
+      // One that's busy keeps what it said last.
+      it.askAgain = Date.now() + RETRY_MS;
+    }
   });
   await Promise.race([Promise.all(asking), sleep(WAIT_MS)]);
 

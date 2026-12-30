@@ -1,4 +1,4 @@
-import { browserHandedBack, browserRequest, backgroundWork, liveTaskIds, planState, planInProgress, planWork, timerWork, coordinationDeliveryExample, SENDER_CHAT_ID, RECEIVER_CHAT_ID, GALLERY_UNCOMMITTED_FILES, GALLERY_FORM_SCHEMA, approvals, CHAT_ID, connectionResponse, CONNECTION_VIEW, DRAFT_ID, emailDraft, event, HANDOFF, HANDOFF_COMMIT, HANDOFF_DECISION, HANDOFF_EARLIER, HANDOFF_EARLIER_ID, HANDOFF_FINDINGS, HTML_DOCUMENT, mentionExample, NOW, pendingInput, RECORD_ID, VERSIONS } from './fixtures';
+import { browserHandedBack, browserRequest, backgroundWork, liveTaskIds, planState, planInProgress, planWork, timerWork, coordinationDeliveryExample, SENDER_CHAT_ID, RECEIVER_CHAT_ID, GALLERY_UNCOMMITTED_FILES, GALLERY_FORM_SCHEMA, approvals, CHAT_ID, connectionResponse, CONNECTION_VIEW, DRAFT_ID, emailDraft, event, HANDOFF, HANDOFF_COMMIT, HANDOFF_DECISION, HANDOFF_EARLIER, HANDOFF_EARLIER_ID, HANDOFF_FINDINGS, HANDOFF_REVIEW, HTML_DOCUMENT, mentionExample, NOW, pendingInput, RECORD_ID, VERSIONS } from './fixtures';
 import type { ChatEventRecord, EmailDraft, ModelFavorite, WorkResultDecisionRecord } from '@/db/types';
 import { forkEvents, TurnChangesHome, turnChangesEvents } from './turn-changes-home';
 import type { ChatUiExampleId } from './catalog';
@@ -21,12 +21,16 @@ export class GalleryRuntime {
   private listeners = new Set<() => void>();
   private decisions: WorkResultDecisionRecord[] = [];
   private versionRows = VERSIONS;
-  private galleryReview = false;
+  private reviewCancelled = false;
 
-  /** A review by another agent that has started, so the card shows it running. Nothing runs. */
-  private galleryReviewRow() {
-    return { id: 'gallery-review', createdAt: NOW, updatedAt: NOW, userId: 'local', resultId: RECORD_ID, status: 'running', statusReason: null, reviewerSessionId: null, report: null,
-      provenance: { method: 'fresh_session', independence: 'observed' }, scope: { requested: {}, observed: null }, selection: { harness: 'claude', model: null, variant: null, effort: null } } as never;
+  /** Another agent's review of the example handoff, running or done. Nothing runs. */
+  private galleryReviews() {
+    const returned = this.state === 'returned';
+    const done = this.state === 'reviewed' || returned;
+    if (!done && this.state !== 'reviewing') return [];
+    return [{ id: 'gallery-review', createdAt: NOW, updatedAt: NOW, userId: 'local', resultId: RECORD_ID, actorSessionId: returned ? CHAT_ID : null, statusReason: this.reviewCancelled ? 'user_cancelled' : null, reviewerSessionId: null,
+      status: done ? 'completed' : this.reviewCancelled ? 'cancelled' : 'running', report: done ? HANDOFF_REVIEW : null,
+      provenance: { method: 'fresh_session', independence: 'observed' }, scope: { requested: {}, observed: done ? {} : null }, selection: { harness: 'claude', model: 'opus', variant: null, effort: 'high' } }] as never[];
   }
   private formStatus: 'open' | 'accepted' | 'declined' | 'expired' = 'open';
   private formAgain: Record<string, unknown> | null = null;
@@ -232,13 +236,8 @@ export class GalleryRuntime {
       return { ok: true };
     }
     if (path === 'results.capabilities') return { handoffsEnabled: true, aiReviewEnabled: true };
-    if (path === 'results.requestReview') {
-      this.galleryReview = true;
-      this.changed('Example review requested. No agent was started');
-      return { review: this.galleryReviewRow(), idempotentReplay: false };
-    }
-    if (path === 'results.cancelReview') { this.galleryReview = false; this.changed('Example review cancelled'); return { ok: true }; }
-    if (path === 'results.get') return { result: input.id === HANDOFF_EARLIER_ID ? HANDOFF_EARLIER : this.state === 'findings' ? HANDOFF_FINDINGS : this.state === 'decision' ? HANDOFF_DECISION : HANDOFF, taskIds: [], tasks: [], reviews: this.decisions, aiReviews: this.galleryReview && input.id !== HANDOFF_EARLIER_ID ? [this.galleryReviewRow()] : [], successorId: input.id === HANDOFF_EARLIER_ID ? RECORD_ID : null, reviewTargetId: null, associatedWorkspace: null, feedbackDelivery: {}, sourceAvailable: true, completion: null };
+    if (path === 'results.cancelReview') { this.reviewCancelled = true; this.changed('Example review cancelled'); return { ok: true }; }
+    if (path === 'results.get') return { result: input.id === HANDOFF_EARLIER_ID ? HANDOFF_EARLIER : this.state === 'findings' ? HANDOFF_FINDINGS : this.state === 'decision' ? HANDOFF_DECISION : HANDOFF, taskIds: [], tasks: [], reviews: this.decisions, aiReviews: input.id === HANDOFF_EARLIER_ID ? [] : this.galleryReviews(), successorId: input.id === HANDOFF_EARLIER_ID ? RECORD_ID : null, reviewTargetId: null, associatedWorkspace: null, feedbackDelivery: {}, sourceAvailable: true, completion: null };
     if (path === 'results.list') return { results: [], total: 0 };
     if (path === 'results.prepare') {
       this.changed('Example handoff update requested. No agent was started');

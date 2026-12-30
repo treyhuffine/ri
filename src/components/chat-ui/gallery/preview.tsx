@@ -80,7 +80,7 @@ import { ModelPickerPreview } from './model-picker-preview';
 import { galleryExample, type ChatUiExampleId } from './catalog';
 
 declare const __GALLERY_EXAMPLE__: ChatUiExampleId;
-import { CHAT_ID, DRAFT_ID, event, HANDOFF_EARLIER_ID, IMAGE_URL, mentionExample, NOW, PDF_PAGES, RECORD_ID, SCREENSHOTS, chatMessageExample, isReturnedAnswerState, planState } from './fixtures';
+import { CHAT_ID, DRAFT_ID, event, HANDOFF_EARLIER_ID, returnedReview, IMAGE_URL, mentionExample, NOW, PDF_PAGES, RECORD_ID, SCREENSHOTS, chatMessageExample, isReturnedAnswerState, planState } from './fixtures';
 import { fixtureConfig as config, fixtureQueryClient as client, fixtureRuntime as runtime } from './fixture-client';
 
 document.documentElement.classList.toggle('dark', config.theme === 'dark');
@@ -406,10 +406,19 @@ function Handoffs() {
       ? 'Tasks can now repeat weekly. Set Repeat to Weekly and the next date appears under the due date, and marking a task done makes next week\'s copy right away. Before I merge, one choice: merge now, or check it on the Windows app first. I recommend merging now.'
       : 'Tasks can now repeat weekly. Set Repeat to Weekly and the next date appears under the due date, and marking a task done makes next week\'s copy right away. All the task tests pass, and it\'s ready to merge.';
   const placement = { replaced: false, actionable: true, summarized: true, answerLength: answer.length };
+  const asked = config.state === 'returned' || config.state === 'review-failed';
   return <div className="space-y-4">
     {config.state === 'replaced' && <ResultRenderer resultId={HANDOFF_EARLIER_ID} placement={{ ...placement, replaced: true }} sessionId={CHAT_ID} />}
     <ExecutionEvent event={event('agent', { content: answer })} sessionId={CHAT_ID} />
-    <ResultRenderer resultId={RECORD_ID} placement={placement} sessionId={CHAT_ID} />
+    <ResultRenderer resultId={RECORD_ID} placement={{ ...placement, actionable: !asked }} sessionId={CHAT_ID} />
+    {asked && <>
+      <ExecutionEvent event={event('user', { id: 'gallery-review-ask', role: 'user', content: 'Have another agent review this first.' })} sessionId={CHAT_ID} />
+      <ExecutionEvent event={event('agent', { id: 'gallery-review-started', content: 'The review is running. I\'ll tell you what it finds.' })} sessionId={CHAT_ID} />
+      <ExecutionEvent event={returnedReview(config.state === 'review-failed')} sessionId={CHAT_ID} />
+      <ExecutionEvent event={event('agent', { id: 'gallery-review-answer', content: config.state === 'review-failed'
+        ? 'Ri restarted while the review was running, so nobody has checked this yet. I\'ve asked for the review again.'
+        : 'The review found two real problems, and I agree with both. A task due on the 31st skips the months that don\'t have one, and the new menu has no label for a screen reader. Each is a small fix. Shall I make them before I merge?' })} sessionId={CHAT_ID} />
+    </>}
     <HandoffComposer />
   </div>;
 }

@@ -70,7 +70,7 @@ export interface BrowserViewState {
   name: string;
   /** The profile an agent is signed in with, when it isn't the person's own. */
   signedInAs: string | null;
-  /** Signing in here signs in all their agents. */
+  /** Signing in here signs in their agents too. */
   sharesSignIns: boolean;
   tabs: BrowserViewTab[];
   activeTabId: string | null;

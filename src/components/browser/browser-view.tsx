@@ -157,7 +157,7 @@ function NativeBrowser({ profile, pick, onAddToChat }: { profile: string | null 
           <NativePage view={view} picking={picking} recording={recording} hidden={blank || !!failure || view.state?.page === 'crashed' || !view.state}>
             {failure && <Cover title={failure.title} detail={failure.detail} action={<div className="flex flex-wrap justify-center gap-2">
               <Button size="md" onClick={() => void view.run({ kind: 'reload' })}>Try again</Button>
-              <OpenOnHome url={view.state?.tabs.find(tab => tab.id === view.state?.activeTabId)?.url ?? ''} pick={pick} />
+              <OpenOnHome profile={profile} url={view.state?.tabs.find(tab => tab.id === view.state?.activeTabId)?.url ?? ''} pick={pick} />
             </div>} />}
             {children}
           </NativePage>
@@ -167,14 +167,14 @@ function NativeBrowser({ profile, pick, onAddToChat }: { profile: string | null 
   );
 }
 
-/** `localhost` is this computer, and what they're after may be running on the Home's. */
-function OpenOnHome({ url, pick }: { url: string; pick: (profile: string) => void }) {
+/** `localhost` is this computer, and what they're after may be running on the Home's. It opens there in the same profile. */
+function OpenOnHome({ profile, url, pick }: { profile: string | null; url: string; pick: (profile: string) => void }) {
   const away = useClientLocation().kind === 'remote' && isLocalAddress(url);
   const { data } = useQuery({ ...localPortOptions(url), enabled: away, refetchInterval: 4_000 });
   const { data: browsers } = useBrowsers({ enabled: away });
-  const theirs = browsers?.find(({ kind }) => kind === 'default');
-  if (!away || !data?.running || !theirs) return null;
-  return <Button variant="primary" size="md" onClick={() => { askForAddress(theirs.profile, url); pick(theirs.profile); }}>Open it on {data.computer}</Button>;
+  const there = profile ?? browsers?.find(({ kind }) => kind === 'default')?.profile;
+  if (!away || !data?.running || !there) return null;
+  return <Button variant="primary" size="md" onClick={() => { askForAddress(there, url); pick(there); }}>Open it on {data.computer}</Button>;
 }
 
 interface FrameProps extends Omit<BrowserProps, 'chat'> {
@@ -213,7 +213,7 @@ function BrowserFrame({ view, target, pick, onAddToChat, touch, zoom, setZoom, n
   const stateName = state?.name ?? '';
   const signedInAs = state?.signedInAs ?? null;
   const browsers = useMemo(() => {
-    const choices = browserChoices(onHome ?? []);
+    const choices = browserChoices(onHome ?? [], here);
     // An agent is only listed once it has been somewhere, and this may be its first page.
     if (onHome && here?.startsWith(AGENT_PREFIX) && !choices.some(({ profile }) => profile === here)) choices.push({ profile: here, name: stateName, kind: 'agent', signedInAs });
     return choices;
@@ -231,13 +231,15 @@ function BrowserFrame({ view, target, pick, onAddToChat, touch, zoom, setZoom, n
     if (!touch) focusPage();
   };
   useAskedAddress(connection === 'live' ? target.profile ?? null : null, address => run(blank ? { kind: 'go', address } : { kind: 'new-tab', address }));
-  // An app on the Home's computer opens there. The desktop app's own pages are on this one, which may be another.
+  // An app on the Home's computer opens there, in the same profile. The desktop app's own pages are on this one, which may be another.
   const away = useClientLocation().kind === 'remote';
   const home = onHome?.find(({ kind }) => kind === 'default')?.profile;
   const goToApp = (address: string) => {
-    if (!away || !home || !here || profileHere(here) === undefined) return go(address);
-    askForAddress(home, address);
-    pick(home);
+    const inApp = here && profileHere(here);
+    const there = inApp ?? home;
+    if (!away || !there || inApp === undefined) return go(address);
+    askForAddress(there, address);
+    pick(there);
   };
   const newTab = () => { void view.run({ kind: 'new-tab' }).then(opened => { if (opened && !phone) setEditing(true); }); };
   // Another tab in front, or the page gone, and there's nothing to pick from.
@@ -309,14 +311,14 @@ function BrowserFrame({ view, target, pick, onAddToChat, touch, zoom, setZoom, n
  * where chats browse: the main chat in their own, and any that was asked to use
  * another of their profiles in that.
  */
-function browserChoices(onHome: Array<ListedBrowser & { chats: boolean }>): BrowserChoice[] {
+function browserChoices(onHome: Array<ListedBrowser & { chats: boolean }>, showing?: string): BrowserChoice[] {
   const here = hasNativeBrowser();
   const all = hasNativeProfiles();
   return onHome.flatMap(({ kind, profile, name, signedInAs, chats }): BrowserChoice[] => {
     if (kind === 'default') return here ? [{ profile: HERE, name, kind: 'own' }, { profile, name: 'Main chat', kind: 'agent' }] : [{ profile, name, kind: 'own' }];
     if (kind === 'agent' || kind === 'other') return [{ profile, name, kind: 'agent', signedInAs }];
     const theirs: BrowserChoice = { profile: all ? hereOn(profile) : profile, name, kind: kind === 'incognito' ? kind : 'own' };
-    return all && chats ? [theirs, { profile, name: `Chats in ${name}`, kind: 'agent' }] : [theirs];
+    return all && (chats || profile === showing) ? [theirs, { profile, name: `Chats in ${name}`, kind: 'agent' }] : [theirs];
   });
 }
 
@@ -517,7 +519,7 @@ function StartPage({ target, touch, name, incognito, shared, browser, away, onIm
     <div data-over-page className="absolute inset-0 flex touch-auto flex-col items-center overflow-y-auto bg-background px-6 pt-[14vh] pb-20">
       <div className="w-full max-w-md">
         <h2 className="px-2.5 text-lg font-semibold text-balance">{name}</h2>
-        {ready && !sites.length && <p className="px-2.5 text-sm text-pretty text-muted-foreground">{incognito ? 'You start signed out everywhere. Close the last tab and it\'s all forgotten.' : shared ? 'Sign in to a site once, and all your agents are signed in.' : 'Sites you sign in to here stay signed in.'}</p>}
+        {ready && !sites.length && <p className="px-2.5 text-sm text-pretty text-muted-foreground">{incognito ? 'You start signed out everywhere. Close the last tab and it\'s all forgotten.' : shared ? 'Sign in to a site once, and your agents are signed in too.' : 'Sites you sign in to here stay signed in.'}</p>}
         {isNew && onImport && others?.some(({ locked }) => !locked) && <Button size="md" className="mt-4 ml-2.5" onClick={onImport}><Import size={13} />Import sign-ins from another browser</Button>}
         {ready && apps.length > 0 && <StartSection title={away ? `Running on ${running.data!.computer}` : 'Running on this computer'}>
           {apps.map(app => (

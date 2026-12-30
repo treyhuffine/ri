@@ -69,6 +69,8 @@ export const desktopBrowserActionSchema = z.discriminatedUnion('type', [
   /** The other browsers on this computer, and bringing in the sign-ins of one. */
   z.object({ type: z.literal('import-sources') }).strict(),
   z.object({ type: z.literal('import'), source: z.string().min(1).max(4096), site: z.string().min(1).max(253).optional() }).strict(),
+  /** They cancelled while it waited for an answer. */
+  z.object({ type: z.literal('import-stop') }).strict(),
   /** Where macOS lets an app read Safari's. */
   z.object({ type: z.literal('disk-access') }).strict(),
 ]);

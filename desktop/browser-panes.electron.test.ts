@@ -3,7 +3,7 @@
  * site and a Home served here. Off by default: RI_BROWSER_ELECTRON=1. It opens
  * no personal profile and changes nothing outside its own temporary folder.
  */
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
@@ -13,7 +13,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { build } from 'esbuild';
 import { expect, it } from 'vitest';
-import { lock, makeChromium } from '@/lib/browser/import/fixtures';
+import { lock, makeChromium, makeFirefox } from '@/lib/browser/import/fixtures';
 import { cookieKey, cookieValue, type JarCookie } from '@/lib/browser/sign-ins/model';
 import type { SignInRequest } from '@/lib/browser/sign-ins/replica';
 
@@ -62,7 +62,11 @@ it.skipIf(!enabled)('keeps each profile to itself, forgets Incognito, and clears
     makeChromium(path.join(root, 'computer', '.config', 'google-chrome', 'Default', 'Cookies'), [
       { ...locked('127.0.0.1', 'who'), secure: false }, locked('shop.example', '__Host-seat'), locked('.northwind.example', 'sid'),
     ]).close();
-    const env: NodeJS.ProcessEnv = { ...process.env, ROOT: root, SITE: at(site), HOME_ORIGIN: at(home) };
+    // Reading what it hasn't written down yet waits, as it does for someone who hasn't answered macOS.
+    const firefox = path.join(root, 'computer', 'Library', 'Application Support', 'Firefox', 'Profiles', 'a.default', 'cookies.sqlite');
+    makeFirefox(firefox, [{ domain: '.northwind.example', name: 'sid', value: 'Kim' }]);
+    execFileSync('mkfifo', [`${firefox}-wal`]);
+    const env: NodeJS.ProcessEnv = { ...process.env, ROOT: root, SITE: at(site), HOME_ORIGIN: at(home), FIREFOX: firefox };
     delete env.ELECTRON_RUN_AS_NODE;
     const { stdout } = await promisify(execFile)(createRequire(import.meta.url)('electron') as string, [path.join(root, 'main.cjs')], { env, timeout: 80_000 });
     expect(stdout.split('\n').filter(line => line.startsWith('CHECK '))).toMatchInlineSnapshot(`
@@ -88,6 +92,8 @@ it.skipIf(!enabled)('keeps each profile to itself, forgets Incognito, and clears
         "CHECK brings in what it has, each for its own site",
         "CHECK and is signed in",
         "CHECK says why when it can't",
+        "CHECK waits for an answer",
+        "CHECK stops when they cancel",
         "CHECK waits to be in step with Ri first, so the older one doesn't win",
         "CHECK still has their own",
         "CHECK starts over with another Home",
@@ -101,8 +107,8 @@ it.skipIf(!enabled)('keeps each profile to itself, forgets Incognito, and clears
 
 const DRIVER = `
 const { app, BrowserWindow } = require('electron');
-const fs = require('node:fs'), path = require('node:path');
-const { ROOT, SITE, HOME_ORIGIN } = process.env;
+const { execFileSync } = require('node:child_process'), fs = require('node:fs'), path = require('node:path');
+const { ROOT, SITE, HOME_ORIGIN, FIREFOX } = process.env;
 app.setPath('userData', path.join(ROOT, 'user-data'));
 setTimeout(() => { console.error('Stuck', JSON.stringify([...states])); app.exit(1); }, 60_000);
 process.on('uncaughtException', error => { console.error('Uncaught', error); app.exit(1); });
@@ -119,7 +125,8 @@ app.whenReady().then(async () => {
   const window = new BrowserWindow({ width: 1000, height: 700, show: false });
   window.showInactive();
   await window.loadURL('data:text/html,<title>Ri</title>');
-  const make = () => createBrowserPanes({ window: () => window, directory, downloads: () => ROOT, find() {}, moved() {}, returned() {}, importing: { computer: { platform: 'linux', home: path.join(ROOT, 'computer'), env: {} } }, tell: (event, profile) => { if (event.type === 'state') states.set(profile, event.state); } });
+  const computer = { platform: 'linux', home: path.join(ROOT, 'computer'), env: {} };
+  const make = () => createBrowserPanes({ window: () => window, directory, downloads: () => ROOT, find() {}, moved() {}, returned() {}, importing: { computer }, tell: (event, profile) => { if (event.type === 'state') states.set(profile, event.state); } });
   const connect = id => panes.connect({ id, origin: HOME_ORIGIN, here: true, request: (endpoint, init) => fetch(HOME_ORIGIN + endpoint, init) });
   let panes = make();
   connect('home');
@@ -190,6 +197,15 @@ app.whenReady().then(async () => {
   await until('brings in what it has, each for its own site', async () => (await bringIn({}, CLIENT)).imported === 3);
   await until('and is signed in', async () => await visit('', CLIENT) === 'Pat');
   await until('says why when it can\\'t', async () => (await bringIn({ site: 'elsewhere.example' }, CLIENT)).error === 'You aren\\'t signed in to elsewhere.example in Chrome.' && (await bringIn({}, 'incognito')).error.startsWith('Incognito starts signed out'));
+
+  // On a Mac it can wait for them to answer. Nothing comes in once they've changed their mind.
+  computer.platform = 'darwin';
+  const waits = () => execFileSync('ps', ['-Ao', 'command']).toString().includes('cat ' + FIREFOX + '-wal');
+  const going = bringIn({ source: 'firefox' }, CLIENT);
+  await until('waits for an answer', waits);
+  await panes.handle({ type: 'import-stop' }, CLIENT);
+  await until('stops when they cancel', async () => (await going).error === 'This import was stopped.' && !waits());
+  computer.platform = 'linux';
 
   await bringIn({ site: 'northwind.example' }, KNOWN);
   await until('waits to be in step with Ri first, so the older one doesn\\'t win', async () => {

@@ -140,7 +140,7 @@ describe('Chrome and the browsers made from it', () => {
     const cookies = await read(0, { ask });
     expect(await values(Promise.resolve(cookies))).toEqual(['.northwind.example sid=Robin', 'app.northwind.example seat=4', 'localhost dev=plain']);
     expect(cookies[0]).toMatchObject({ path: '/', httpOnly: true, secure: true, sameSite: 'Lax', partition: null, expires: expect.closeTo(Date.now() / 1000 + 86_400, -2) });
-    expect(ask).toHaveBeenCalledExactlyOnceWith(KEYCHAIN_PROGRAM, ['find-generic-password', '-w', '-s', 'Chrome Safe Storage', '-a', 'Chrome']);
+    expect(ask).toHaveBeenCalledExactlyOnceWith(KEYCHAIN_PROGRAM, ['find-generic-password', '-w', '-s', 'Chrome Safe Storage', '-a', 'Chrome'], undefined);
     db.close();
   });
 
