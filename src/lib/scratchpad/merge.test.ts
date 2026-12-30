@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changesStillIn, mergeScratchpad } from './merge';
+import { mergeScratchpad } from './merge';
 
 /** Two devices saving the same scratchpad (docs/scratchpad.md, "Every device"). */
 describe('mergeScratchpad', () => {
@@ -196,25 +196,5 @@ describe('any two edits to paragraphs', () => {
         if (edit.gone) expect(parts, said).not.toContain(edit.gone);
       }
     }
-  });
-});
-
-describe('changesStillIn', () => {
-  const plan = 'Project A\n\nPending\n\nProject B\n\nPending';
-  it('counts what was changed when all of it is there, whatever else was', () => {
-    expect(changesStillIn(plan, plan.replace('Pending', 'Done'), plan.replace('Pending', 'Done').replace('Project B', 'Project B, new'))).toBe(2);
-    expect(changesStillIn('A\nB', 'A\nB\nours', 'A\nB\nours\ntheirs')).toBe(1);
-    expect(changesStillIn('A\nB\nC', 'B\nC\nA', 'B\nC\nA\nD')).toBe(2);
-  });
-  it("doesn't take the same change to another line for this one", () => {
-    expect(changesStillIn(plan, plan.replace('Pending', 'Done'), plan.replace(/Pending$/, 'Done'))).toBeNull();
-    expect(changesStillIn('A\nB\nC', 'A\nnew\nB\nC', 'A\nB\nnew\nC')).toBeNull();
-  });
-  it("doesn't take the same line under a heading someone else added for this one", () => {
-    expect(changesStillIn('Project A', 'Project A\n\nPending', 'Project A\n\nProject B\n\nPending')).toBeNull();
-  });
-  it("doesn't take part of a change for all of it", () => {
-    expect(changesStillIn('A\n\nB', 'A!\n\nB!', 'A!\n\nB')).toBeNull();
-    expect(changesStillIn('A\n\nB', 'B', 'new\n\nB')).toBeNull();
   });
 });

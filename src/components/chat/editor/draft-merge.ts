@@ -33,11 +33,7 @@ export function mergeDraft(state: EditorState, base: Node, theirs: Node): Transa
   return tr.setMeta('addToHistory', false);
 }
 
-/**
- * Undo starts over once the box holds words that came from somewhere else.
- * Taking back an earlier edit takes everything between its ends, so undoing a
- * paste would remove what another window wrote in the middle of it.
- */
+/** Undo starts over when the box shows another draft, so it never brings the last chat's words into this one. */
 export function forgetUndo(view: EditorView): void {
   const { state } = view;
   if (!undoDepth(state) && !redoDepth(state)) return;

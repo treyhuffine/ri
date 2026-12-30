@@ -165,24 +165,19 @@ it('takes back only what was typed in this window', async () => {
   expect(await stored(main)).toBe('');
 }, 30_000);
 
-it('keeps what the other window wrote in the middle of a paste that is taken back here', async () => {
+it('still takes back what was typed here after words arrive from the other window', async () => {
   const main = await open();
   const second = await open(main);
-  await box(main).click();
-  await main.keyboard.insertText('Buy milk');
+  await type(main, 'Buy milk');
   await expect.poll(() => box(second).innerText()).toBe('Buy milk');
-  await typeAt(second, 'Buy '.length, 'oat ');
-  await expect.poll(() => box(main).innerText()).toBe('Buy oat milk');
+  await typeAt(second, 'Buy milk'.length, ' and bread');
+  await expect.poll(() => box(main).innerText()).toBe('Buy milk and bread');
 
   await box(main).click();
   await main.keyboard.press('ControlOrMeta+z');
-  expect(await box(main).innerText()).toBe('Buy oat milk');
-  // What's typed from here on can be taken back as always.
-  await main.keyboard.press('ControlOrMeta+ArrowRight');
-  await main.keyboard.type(' today');
-  await expect.poll(() => box(second).innerText()).toBe('Buy oat milk today');
-  await main.keyboard.press('ControlOrMeta+z');
-  for (const page of [main, second]) await expect.poll(() => box(page).innerText()).toBe('Buy oat milk');
+  for (const page of [main, second]) await expect.poll(() => box(page).innerText().then(text => text.trim())).toBe('and bread');
+  await main.keyboard.press('ControlOrMeta+Shift+z');
+  for (const page of [main, second]) await expect.poll(() => box(page).innerText()).toBe('Buy milk and bread');
 }, 30_000);
 
 it('keeps the message being written in the other window when an earlier one is sent again here', async () => {
@@ -201,7 +196,7 @@ it('keeps the message being written in the other window when an earlier one is s
   expect(await stored(main)).toContain('Something new');
 }, 30_000);
 
-it.each(['before', 'during'])('keeps what the other window wrote %s a look at an earlier message when undo follows', async (when) => {
+it.each(['before', 'during'])('comes back to what the other window wrote %s a look at an earlier message', async (when) => {
   const main = await open();
   const second = await open(main);
   if (when === 'before') {
@@ -217,9 +212,7 @@ it.each(['before', 'during'])('keeps what the other window wrote %s a look at an
   }
   await box(main).click();
   await main.keyboard.press('ArrowDown');
-  await expect.poll(() => box(main).innerText()).toBe('Something new');
-  await main.keyboard.press('ControlOrMeta+z');
-  for (const page of [main, second]) expect(await box(page).innerText()).toBe('Something new');
+  for (const page of [main, second]) await expect.poll(() => box(page).innerText()).toBe('Something new');
   expect(await stored(main)).toContain('Something new');
 }, 30_000);
 

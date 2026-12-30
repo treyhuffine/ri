@@ -20,15 +20,15 @@
  * was sent without an answer is remembered, and recognised when it returns.
  */
 import { bodyConflict } from '@/lib/api/body-conflict';
-import { changesStillIn, mergeScratchpad } from '@/lib/scratchpad/merge';
+import { mergeScratchpad } from '@/lib/scratchpad/merge';
 
 export interface StoredBody { body: string; revision: number }
 
 interface OpenBody {
   stored: StoredBody;
   held: string | null;
-  /** What was sent and never answered, the stored text it was sent to replace, and the typing it was sent for. */
-  unanswered: { onto: string; sent: string; typed: string }[];
+  /** What was sent and never answered, and the typing it was sent for. */
+  unanswered: { sent: string; typed: string }[];
   /** Writes any markdown as the editor would. Agents write `*` lists and the
    * editor writes `-`, and without this every such line would look edited. */
   canonical: (markdown: string) => string;
@@ -39,37 +39,13 @@ const MAX_ATTEMPTS = 6;
 /** Enough for a long stretch of typing with no connection. */
 const MAX_UNANSWERED = 50;
 
-/**
- * What was sent without an answer and turns out to have been stored: the
- * stored text is exactly that, or still has every change it made, each at its
- * own place, with someone else's writing around it. Where several fit, the one
- * that says the most. Anything less sure counts as never stored, which can
- * double a line but loses none.
- */
-function arrived(doc: OpenBody): OpenBody['unanswered'][number] | null {
-  const { unanswered, canonical } = doc;
-  const exact = storedAsSent(doc);
-  if (exact) return exact;
-  const now = canonical(doc.stored.body);
-  let best: OpenBody['unanswered'][number] | null = null;
-  let most = 0;
-  for (const attempt of unanswered) {
-    const changes = changesStillIn(canonical(attempt.onto), canonical(attempt.sent), now) ?? 0;
-    if (changes >= most && changes > 0) { best = attempt; most = changes; }
-  }
-  return best;
-}
-
-/** What was sent without an answer and is stored word for word. */
-function storedAsSent({ unanswered, stored, canonical }: OpenBody) {
-  if (!unanswered.length) return undefined;
-  const now = canonical(stored.body);
-  return unanswered.findLast(({ sent }) => canonical(sent) === now);
-}
-
-/** What this window typed since was typed on that. */
-function takeAsSaved(doc: OpenBody, { typed }: OpenBody['unanswered'][number]): void {
-  doc.held = typed;
+/** If the stored text is one this window sent without an answer, what it typed since was typed on that. */
+function recognise(doc: OpenBody): void {
+  if (!doc.unanswered.length || doc.stored.body === doc.held) return;
+  const now = doc.canonical(doc.stored.body);
+  const ours = doc.unanswered.findLast(({ sent }) => doc.canonical(sent) === now);
+  if (!ours) return;
+  doc.held = ours.typed;
   doc.unanswered = [];
 }
 
@@ -104,9 +80,7 @@ export class LiveBodies {
     if (doc && stored.revision <= doc.stored.revision) return;
     if (doc) {
       doc.stored = stored;
-      // Known for certain now. Once someone writes around it, that can be a guess.
-      const ours = stored.body === doc.held ? undefined : storedAsSent(doc);
-      if (ours) takeAsSaved(doc, ours);
+      recognise(doc);
     } else this.open.set(key, { stored, held: null, unanswered: [], canonical: (markdown) => markdown });
     this.changed(key);
   }
@@ -130,12 +104,10 @@ export class LiveBodies {
     if (!doc || doc.held === null) return write(typed, undefined);
     for (let attempt = 1; ; attempt += 1) {
       const { body, revision } = doc.stored;
-      const ours = body === doc.held ? null : arrived(doc);
-      if (ours) takeAsSaved(doc, ours);
       const held: string = doc.held;
       const next = body === held ? typed : mergeScratchpad(doc.canonical(held), typed, doc.canonical(body));
       const before = doc.unanswered;
-      doc.unanswered = before.filter(({ sent }) => sent !== next).concat({ onto: body, sent: next, typed });
+      doc.unanswered = before.filter(({ sent }) => sent !== next).concat({ sent: next, typed });
       // The oldest is the one that was on its way when the connection went, so it stays.
       if (doc.unanswered.length > MAX_UNANSWERED) doc.unanswered.splice(1, 1);
       try {
@@ -151,6 +123,7 @@ export class LiveBodies {
         // Refused, so this one is not on its way. An earlier one may be.
         doc.unanswered = before;
         doc.stored = { body: current.body, revision: current.bodyRevision };
+        recognise(doc);
         this.changed(key);
       }
     }

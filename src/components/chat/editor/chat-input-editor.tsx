@@ -332,17 +332,10 @@ export interface ChatInputEditorProps {
    * paging and merges live messages. Omit (or pass empty) to disable recall.
    */
   history?: string[];
-  /**
-   * Keep an emptied box as an empty draft instead of removing it, for a box
-   * that is open only while it has a draft: a message being changed.
-   */
-  keepEmptyDraft?: boolean;
 }
 
 /** On a change this box made because another window did. */
 const FROM_OTHER_WINDOW = 'fromOtherWindow';
-
-const EMPTY_DRAFT: ProseMirrorJSONNode = { type: 'doc', content: [{ type: 'paragraph' }] };
 
 // ─── Tunables ──────────────────────────────────────────────────
 //
@@ -498,7 +491,6 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       issues,
       draftKey: requestedDraftKey,
       history,
-      keepEmptyDraft,
     },
     ref,
   ) {
@@ -654,8 +646,7 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       return hasPendingFileChip(ed.getJSON() as ProseMirrorJSONNode, FILE_CHIP_NAME);
     }, []);
     /** What to keep of the draft, or null when that's nothing. */
-    const draftDoc = useCallback((ed: Editor) => (ed.isEmpty ? null : withoutPendingFiles(ed.getJSON() as ProseMirrorJSONNode, FILE_CHIP_NAME))
-      ?? (keepEmptyDraft ? EMPTY_DRAFT : null), [keepEmptyDraft]);
+    const draftDoc = useCallback((ed: Editor) => ed.isEmpty ? null : withoutPendingFiles(ed.getJSON() as ProseMirrorJSONNode, FILE_CHIP_NAME), []);
 
     /** What this box holds of a chat's draft, as it's stored. */
     const draftHeld = useCallback((key: string, ed: Editor): string | null => {
@@ -725,8 +716,6 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
           } else {
             ed.chain().clearContent(true).focus().run();
           }
-          // Undo would put the earlier message over the draft, here and in every window showing it.
-          forgetUndo(ed.view);
         } else {
           // Set the index before swapping content: the `emitUpdate` below
           // runs `onUpdate` synchronously, and `triggerDraftSave` keys off a
@@ -764,12 +753,9 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       const { schema } = ed;
       const nodeOf = (value: unknown) => value ? schema.nodeFromJSON(value) : schema.topNodeType.createAndFill()!;
       const change = mergeDraft(ed.state, nodeOf(kept && decodeChatDraft(key, kept, homeScope)), nodeOf(doc));
-      // Gone in the other window, so this box, empty now, has nothing to put back.
-      keptRef.current.set(key, stored ?? (keepEmptyDraft ? encodeChatDraft(key, EMPTY_DRAFT) : null));
-      if (!change.docChanged) return;
-      ed.view.dispatch(change.setMeta(FROM_OTHER_WINDOW, true));
-      forgetUndo(ed.view);
-    }, [homeScope, draftHeld, keepEmptyDraft]);
+      keptRef.current.set(key, stored);
+      if (change.docChanged) ed.view.dispatch(change.setMeta(FROM_OTHER_WINDOW, true));
+    }, [homeScope, draftHeld]);
 
     /** Keep what changed here since the draft was read or last written. False when that isn't stored. */
     const writeDraftSync = useCallback((key: string): boolean => {

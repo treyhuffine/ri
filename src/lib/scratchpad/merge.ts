@@ -190,25 +190,6 @@ function settle(local: string[], remote: string[], rewrote: boolean): string[] {
   return [...remote, ...gap, ...mine];
 }
 
-/**
- * How many lines `sent` changed in `base`, when every one of those changes is
- * also in `stored`, at the same place. Null when any of them isn't, so a line
- * someone else wrote elsewhere never passes for this one.
- */
-export function changesStillIn(base: string, sent: string, stored: string): number | null {
-  const o = linesIn(base);
-  const ours = changesTo(o, linesIn(sent)), now = changesTo(o, linesIn(stored));
-  if (!ours || !now) return null;
-  let count = 0;
-  for (const { from, to, lines } of ours) {
-    const same = now.find(change => change.from === from && change.to === to);
-    // Someone may have added more after what was added here. Before it, that could be the same line under a heading of theirs.
-    if (!same || (lines.length === 0 ? same.lines.length > 0 : lines.some((line, n) => same.lines[n] !== line))) return null;
-    count += to - from + lines.length;
-  }
-  return count;
-}
-
 /** The fallback for versions too far apart: the stored text, then each line this side added. */
 function appendNewLines(base: string, local: string, remote: string): string {
   const lines = (text: string) => text.split('\n').map(line => line.trim()).filter(Boolean);
