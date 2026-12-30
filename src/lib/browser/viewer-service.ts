@@ -259,7 +259,7 @@ function isItStuck(room: Room, front: Front): void {
   // A page that's still waiting for its site can't answer, and isn't stuck.
   if (front.crashed || room.session.boxes.has(front.page) || room.session.browser.waiting.has(front.page)) { front.asked = null; return; }
   if (front.asked !== null) return;
-  front.asked = Date.now();
+  front.asked = performance.now();
   const answered = () => { front.asked = null; };
   void front.cdp.send('Runtime.evaluate', { expression: 'navigator.userActivation?.hasBeenActive' }).then(({ result }) => { answered(); if (result.value === true) listen(room, front.page); }, answered);
 }
@@ -1011,7 +1011,8 @@ function tabPage(room: Room, tabId: string): Page {
   return tab.page;
 }
 
-const isStuck = (front: Front) => front.asked !== null && Date.now() - front.asked > BUSY_MS;
+/** Not by the time of day: a computer that slept meanwhile didn't wait for the page. */
+const isStuck = (front: Front) => front.asked !== null && performance.now() - front.asked > BUSY_MS;
 
 /** A stuck page can't be sent anywhere else, so a new tab takes its place. */
 async function visit(viewer: Viewer, front: Front, url: string): Promise<void> {

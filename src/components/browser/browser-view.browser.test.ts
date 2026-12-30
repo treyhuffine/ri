@@ -817,14 +817,15 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
     expect(text).toMatch(/1\. 0:00 The start, on the page .*\/keys\)\n2\. 0:0[01] I clicked\n3\. 0:0[2-4] The end$/);
     // Nothing they typed is in the words.
     expect(text).not.toContain('Plan');
-    // It plays, and is as wide as the page.
+    // It plays, and is as wide as the page. The picture is sent along with it, and can get there first.
+    const film = view.uploads.findLast(({ type }) => type.startsWith('video/'))!;
     const seconds = await page.evaluate(async data => {
       const player = document.createElement('video');
       player.src = data;
       await new Promise((resolve, reject) => { player.onloadedmetadata = resolve; player.onerror = () => reject(new Error('It doesn\'t play')); });
       return [player.duration, player.videoWidth];
-    }, `data:${view.uploads.at(-2)!.type};base64,${Buffer.from(await view.uploads.at(-2)!.arrayBuffer()).toString('base64')}`);
-    if (view.uploads.at(-2)!.type === 'video/mp4') expect(seconds[0]).toBeGreaterThan(1.8);
+    }, `data:${film.type};base64,${Buffer.from(await film.arrayBuffer()).toString('base64')}`);
+    if (film.type === 'video/mp4') expect(seconds[0]).toBeGreaterThan(1.8);
     expect(seconds[1]).toBe(960);
   });
 
