@@ -3,7 +3,7 @@ title: Your data and backups
 description: Everything in your Ri lives in one folder you own, and here's what's in it, how to back it up, and how to move it.
 ---
 
-Your tasks, notes, chats, and files live in one folder on the computer that runs your Ri: your Home. Nothing is kept on a server of ours. That makes your data yours, and it also means a copy somewhere else matters, so this page covers both.
+Your tasks, notes, chats, and files live in one folder on the computer that runs your Ri: your Home. That makes your data yours, and it also means a copy somewhere else matters, so this page covers both.
 
 ## What's in your Home
 
@@ -31,7 +31,7 @@ Everything Ri keeps for you:
 - Your [apps](/docs/concepts/apps) and what's in them.
 - Your settings and keys.
 
-[Search](/docs/guides/search) runs on your computer too, on a model Ri downloads for you. There's no Ri account, and nothing to sign up for.
+[Search](/docs/guides/search) runs on your computer too, on a model Ri downloads for you.
 
 ## What leaves your computer
 
