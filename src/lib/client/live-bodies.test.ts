@@ -171,6 +171,41 @@ describe('LiveBodies', () => {
     });
   });
 
+  describe('when a save is stored unheard and someone else writes after it', () => {
+    const lost = (server: ReturnType<typeof home>) => async (next: string, expected: number | undefined) => {
+      await server.write(next, expected);
+      throw new TypeError('Failed to fetch');
+    };
+
+    it("doesn't double the line being typed", async () => {
+      const server = home('Plan\n\nCall Sam');
+      const a = window_(server);
+      await expect(a.save(KEY, 'Plan for the wee\n\nCall Sam', lost(server))).rejects.toThrow();
+      server.edit('Plan for the wee\n\nCall Sam tonight');
+      await a.save(KEY, 'Plan for the weekend\n\nCall Sam', server.write);
+      expect(server.state.body).toBe('Plan for the weekend\n\nCall Sam tonight');
+    });
+
+    it("doesn't bring back what was deleted next", async () => {
+      const server = home('Plan\n\nCall Sam');
+      const a = window_(server);
+      await expect(a.save(KEY, 'Plan\n\nMilk\n\nCall Sam', lost(server))).rejects.toThrow();
+      server.edit('Plan\n\nMilk\n\nCall Sam tonight');
+      await a.save(KEY, 'Plan\n\nCall Sam', server.write);
+      expect(server.state.body).toBe('Plan\n\nCall Sam tonight');
+    });
+
+    it('keeps typing that never got there, even when someone else removed the same lines', async () => {
+      const server = home('a\n\nb\n\nc\n\nd');
+      const a = window_(server);
+      const offline = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+      await expect(a.save(KEY, 'a\n\ntyped', offline)).rejects.toThrow();
+      server.edit('a');
+      await a.save(KEY, 'a\n\ntyped', server.write);
+      expect(server.state.body).toContain('typed');
+    });
+  });
+
   it('gives up after repeated refusals instead of going round forever', async () => {
     const server = home('text');
     const a = window_(server);

@@ -2,17 +2,19 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, createElement, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { parseHTML } from 'linkedom';
+import { memoryStorage } from '@/test/fixtures/memory-storage';
 import { DocumentSaveQueue, documentSaves } from '@/lib/client/document-saves';
-import { useDocumentAutosave } from './use-document-autosave';
+import { liveBodies } from '@/lib/client/live-bodies';
+import { useDocumentAutosave, useLiveText, usePendingDocument } from './use-document-autosave';
 
-const notices = vi.hoisted(() => ({ warning: vi.fn(), error: vi.fn() }));
+const notices = vi.hoisted(() => ({ warning: vi.fn(() => 'question'), error: vi.fn(), dismiss: vi.fn() }));
 vi.mock('sonner', () => ({ toast: notices }));
 
 let root: Root | undefined;
 let stored: Map<string, string>;
-let storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+let storage: ReturnType<typeof memoryStorage>;
 let cleanupAllowed: boolean;
-const writer = vi.fn(async () => {});
+const writer = vi.fn(async (_input: unknown): Promise<unknown> => undefined);
 
 function Harness() {
   useDocumentAutosave('notes', 'review-note', { body: 'original' }, writer);
@@ -24,13 +26,11 @@ beforeEach(() => {
   const { window, document } = parseHTML('<!doctype html><html><body></body></html>');
   stored = new Map();
   cleanupAllowed = true;
-  storage = {
-    getItem: key => stored.get(key) ?? null,
-    setItem: (key, value) => { stored.set(key, value); },
-    removeItem: key => {
-      if (!cleanupAllowed) throw new Error('storage cleanup denied');
-      stored.delete(key);
-    },
+  storage = memoryStorage(stored);
+  const remove = storage.removeItem;
+  storage.removeItem = key => {
+    if (!cleanupAllowed) throw new Error('storage cleanup denied');
+    remove(key);
   };
   Object.assign(window, { localStorage: storage, location: new URL('http://127.0.0.1/') });
   vi.stubGlobal('window', window);
@@ -38,6 +38,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   notices.warning.mockClear();
   notices.error.mockClear();
+  notices.dismiss.mockClear();
   writer.mockClear();
 });
 afterEach(async () => {
@@ -165,4 +166,52 @@ it('offers what this window was typing before a reload at once, before typing ca
   await act(async () => notices.warning.mock.calls[0][1].action.onClick());
   await act(async () => { await documentSaves.flushAll(); });
   expect(writer).toHaveBeenCalledExactlyOnceWith({ id: 'review-note', body: 'typed just before the reload' });
+});
+
+const DRAFT = 'ri:document-draft:v1:notes:review-note@earlier';
+interface Doc { body: string; bodyRevision: number }
+/** A note open in this window, as its page reads it. */
+function Open({ id = 'review-note', doc }: { id?: string; doc: Doc }) {
+  const shown = usePendingDocument('notes', id, doc);
+  const live = useLiveText('notes', id);
+  const save = useDocumentAutosave<{ id: string; body?: string }>('notes', id, doc, writer);
+  useEffect(() => { live.took(doc.body, text => text); }, [live, doc.body]);
+  opened = { save, body: shown!.body };
+  return null;
+}
+let opened: { save: (patch: { body?: string }) => void; body: string };
+
+it('puts back what a draft changed, and leaves what was written since', async () => {
+  storage.setItem(DRAFT, JSON.stringify({ patch: { body: 'First, typed offline\n\nSecond' }, base: { body: 'First\n\nSecond' } }));
+  root = createRoot(document.createElement('div'));
+  await act(async () => root!.render(createElement(Open, { doc: { body: 'First\n\nSecond, from the phone', bodyRevision: 7 } })));
+  await act(async () => notices.warning.mock.calls.at(-1)![1].action.onClick());
+  // The recovery copy stays until the Home has it.
+  expect(stored.has(DRAFT)).toBe(true);
+  await act(async () => { await documentSaves.flushAll(); });
+  expect(writer).toHaveBeenCalledExactlyOnceWith({ id: 'review-note', body: 'First, typed offline\n\nSecond, from the phone', expectedBodyRevision: 7 });
+  expect(stored.has(DRAFT)).toBe(false);
+});
+
+it('takes its question away with the document it was about', async () => {
+  storage.setItem(DRAFT, JSON.stringify({ patch: { body: 'typed offline' }, base: { body: 'original' } }));
+  root = createRoot(document.createElement('div'));
+  await act(async () => root!.render(createElement(Open, { doc: { body: 'original', bodyRevision: 1 } })));
+  expect(notices.warning).toHaveBeenCalledOnce();
+  await act(async () => root!.render(createElement(Open, { id: 'other-note', doc: { body: 'other', bodyRevision: 1 } })));
+  expect(notices.dismiss).toHaveBeenCalledExactlyOnceWith('question');
+  // And asks again when it's back.
+  await act(async () => root!.render(createElement(Open, { doc: { body: 'original', bodyRevision: 1 } })));
+  expect(notices.warning).toHaveBeenCalledTimes(2);
+});
+
+it('stays empty when the note was cleared elsewhere and nothing changed here', async () => {
+  root = createRoot(document.createElement('div'));
+  const at = (body: string, bodyRevision: number) => createElement(Open, { id: 'cleared', doc: { body, bodyRevision } });
+  await act(async () => root!.render(at('Plan', 1)));
+  // A letter typed and taken back, while the other window's clearing is on its way.
+  await act(async () => opened.save({ body: 'Plan' }));
+  liveBodies.observe('notes:cleared', { body: '', revision: 2 });
+  await act(async () => { await documentSaves.flushAll(); });
+  expect(writer).toHaveBeenCalledExactlyOnceWith({ id: 'cleared', body: '', expectedBodyRevision: 2 });
 });

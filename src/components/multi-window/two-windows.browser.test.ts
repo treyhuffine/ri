@@ -143,6 +143,21 @@ it('keeps typing, the caret and undo where they are when text arrives', async ()
   expect(stored(note.id)).toContain('Passport');
 }, 60_000);
 
+it('leaves the caret and undo in a paragraph when an agent changes the ones around it', async () => {
+  const note = q.createNote({ title: 'Trip', body: 'Pack bags\n\nBook train\n\nCall home' });
+  const a = await openWindow(note.id);
+  await typeAtEndOf(a, 'Book train', ' early');
+  await expect.poll(() => stored(note.id)).toContain('Book train early');
+
+  q.updateNote(note.id, { body: 'Pack two bags\n\nBook train early\n\nCall home at six' }, { source: 'ai' });
+  await paragraph(a, 'Call home at six').waitFor();
+  await a.keyboard.type(' on Friday');
+  await expect.poll(() => stored(note.id)).toBe('Pack two bags\n\nBook train early on Friday\n\nCall home at six');
+
+  for (let i = 0; i < 2; i += 1) await a.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
+  await expect.poll(() => stored(note.id)).toBe('Pack two bags\n\nBook train\n\nCall home at six');
+}, 60_000);
+
 it('keeps every word when both windows type at the same time', async () => {
   const note = q.createNote({ title: 'Trip', body: 'Morning\n\nMiddle\n\nEvening' });
   const a = await openWindow(note.id);

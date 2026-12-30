@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import { parseHTML } from 'linkedom';
 import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest';
 import { documentSaves } from '@/lib/client/document-saves';
+import { memoryStorage } from '@/test/fixtures/memory-storage';
 import { optimisticPatch, rollbackOptimistic, type EntityRoot } from '@/lib/query/optimistic-entity';
 import { useDocumentAutosave, usePendingDocument } from './use-document-autosave';
 
@@ -13,7 +14,7 @@ import { useDocumentAutosave, usePendingDocument } from './use-document-autosave
 // on fixture keys, while exercising the production tRPC key shape.
 const fixtureKey = (key: QueryKey): QueryKey => key;
 
-const notices = vi.hoisted(() => ({ warning: vi.fn(), error: vi.fn() }));
+const notices = vi.hoisted(() => ({ warning: vi.fn(), error: vi.fn(), dismiss: vi.fn() }));
 vi.mock('sonner', () => ({ toast: notices }));
 let client: QueryClient;
 let root: Root;
@@ -57,7 +58,7 @@ beforeEach(() => {
   const { window, document } = parseHTML('<!doctype html><html><body></body></html>');
   stored = new Map();
   Object.assign(window, { location: new URL('http://127.0.0.1/') });
-  Object.assign(window, { localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key) } });
+  Object.assign(window, { localStorage: memoryStorage(stored) });
   vi.stubGlobal('window', window); vi.stubGlobal('document', document); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);

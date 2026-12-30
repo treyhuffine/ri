@@ -67,9 +67,8 @@ import { FileChipNode, FILE_CHIP_NAME, type FileChipAttrs } from './file-chip-no
 import { hasPendingFileChip, withoutPendingFiles, type ProseMirrorJSONNode } from './pending-uploads';
 import {
   draftStorageAction,
-  scopedDraftKey, draftIdentity, encodeChatDraft, restoreChatDraft,
+  scopedDraftKey, decodeChatDraft, draftIdentity, encodeChatDraft, restoreChatDraft,
   DRAFT_STORAGE_PREFIX,
-  DRAFT_SAVE_DEBOUNCE_MS,
 } from './draft-storage';
 import { pastedLines } from '@/lib/entity-refs/pasted-links';
 import { recallStep, textToDocJSON, type RecallDirection } from './history-recall';
@@ -627,13 +626,12 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
     // so we track the key the current content "belongs to" and flush
     // synchronously on key change before loading the next.
     const draftKeyRef = useRef(draftKey);
-    const draftSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    // Keys whose stored draft this editor has already loaded (or
-    // confirmed absent). Until a key is in here we must not let a
-    // transient empty `onUpdate` — which fires while the editor is being
-    // populated on mount — delete the draft we're about to restore. See
+    // Each key's draft as this editor last read or wrote it, null when
+    // there was none. Until a key is in here we must not let a transient
+    // empty `onUpdate`, which fires while the editor is being populated on
+    // mount, delete the draft we're about to restore. See
     // `draftStorageAction` for the full rationale.
-    const hydratedKeysRef = useRef<Set<string>>(new Set());
+    const keptRef = useRef<Map<string, string | null>>(new Map());
 
     const editorHasPendingChip = useCallback((ed: Editor): boolean => {
       // A pending chip serializes as a spinner with no fileName, so
@@ -709,45 +707,44 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
     );
     recallRef.current = applyRecall;
 
-    const writeDraftSync = useCallback(
-      (key: string) => {
-        const ed = editorRef.current;
-        if (!ed) return;
-        const storageKey = `${DRAFT_STORAGE_PREFIX}${key}`;
-        // While navigating sent-message history the visible doc is a
-        // recalled message, not the user's draft. Persist the stashed
-        // pre-navigation draft instead (or clear the slot when it was
-        // empty) so a session switch mid-recall doesn't overwrite the real
-        // draft with a recalled message.
-        if (historyIndexRef.current !== null) {
-          if (!hydratedKeysRef.current.has(key)) return;
-          const stash = historyStashRef.current;
-          try {
-            if (stash) {
-              window.localStorage.setItem(storageKey, encodeChatDraft(key, stash.doc));
-            } else {
-              window.localStorage.removeItem(storageKey);
-            }
-          } catch {
-            // Quota exceeded / storage disabled / SSR — drop silently.
-          }
-          return;
-        }
-        const doc = draftDoc(ed);
-        const action = draftStorageAction({ isEmpty: !doc, hydrated: hydratedKeysRef.current.has(key) });
-        if (action === 'skip') return;
-        try {
-          if (action === 'remove') {
-            window.localStorage.removeItem(storageKey);
-          } else {
-            window.localStorage.setItem(storageKey, encodeChatDraft(key, doc));
-          }
-        } catch {
-          // Quota exceeded / storage disabled / SSR — drop silently.
-        }
-      },
-      [draftDoc],
-    );
+    /** What this box holds of a chat's draft, as it's stored. */
+    const draftHeld = useCallback((key: string, ed: Editor): string | null => {
+      // While navigating sent-message history the visible doc is a
+      // recalled message, not the user's draft. The stashed pre-navigation
+      // draft is, so a session switch mid-recall doesn't overwrite the real
+      // draft with a recalled message.
+      const doc = historyIndexRef.current !== null ? historyStashRef.current?.doc : draftDoc(ed);
+      return doc ? encodeChatDraft(key, doc) : null;
+    }, [draftDoc]);
+
+    /** Keep what changed here since the draft was read or last written. False when that isn't stored. */
+    const writeDraftSync = useCallback((key: string): boolean => {
+      const ed = editorRef.current;
+      if (!ed) return false;
+      const storageKey = `${DRAFT_STORAGE_PREFIX}${key}`;
+      const draft = draftHeld(key, ed);
+      const action = draftStorageAction({ draft, kept: keptRef.current.get(key) });
+      if (action === 'skip') return keptRef.current.has(key);
+      try {
+        if (draft === null) window.localStorage.removeItem(storageKey);
+        else window.localStorage.setItem(storageKey, draft);
+        if (window.localStorage.getItem(storageKey) !== draft) return false;
+      } catch {
+        // Quota exceeded / storage disabled / SSR.
+        return false;
+      }
+      keptRef.current.set(key, draft);
+      return true;
+    }, [draftHeld]);
+
+    /** Put a stored draft in the box, which then has nothing of its own to save. */
+    const showDraft = useCallback((ed: Editor, key: string, doc: unknown) => {
+      // Said before the text goes in, since that calls `triggerDraftSave`, and after, since the editor may write it another way.
+      keptRef.current.set(key, encodeChatDraft(key, doc));
+      ed.commands.setContent(doc as Parameters<typeof ed.commands.setContent>[0], { emitUpdate: true });
+      keptRef.current.set(key, draftHeld(key, ed));
+      ed.commands.setTextSelection(ed.state.doc.content.size);
+    }, [draftHeld]);
 
     const triggerDraftSave = useCallback(() => {
       const key = draftKeyRef.current;
@@ -758,39 +755,11 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       // the draft. The pre-navigation draft is already stashed and is what
       // `writeDraftSync` flushes on a mid-recall key switch / unmount.
       if (historyIndexRef.current !== null) return;
-      const action = draftStorageAction({ isEmpty: !draftDoc(ed), hydrated: hydratedKeysRef.current.has(key) });
-      // Pre-hydration empty `onUpdate` (the populate-time race) → leave
-      // storage untouched so the restore effect can still read the draft.
-      if (action === 'skip') return;
-      // Retain the current draft before yielding to the network/render loop.
-      // Process destruction does not guarantee a debounce or unmount callback.
-      if (action === 'save') writeDraftSync(key);
-      // Empty editor → remove immediately so the post-send clear is
-      // visible even if the user navigates away inside the debounce
-      // window. Saves are debounced; deletes are not.
-      if (action === 'remove') {
-        if (draftSaveTimerRef.current) {
-          clearTimeout(draftSaveTimerRef.current);
-          draftSaveTimerRef.current = null;
-        }
-        try {
-          window.localStorage.removeItem(`${DRAFT_STORAGE_PREFIX}${key}`);
-        } catch {
-          // ignore
-        }
-        return;
-      }
-      if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
-      draftSaveTimerRef.current = setTimeout(() => {
-        draftSaveTimerRef.current = null;
-        // Re-read the current key at fire time: if it changed during
-        // the debounce, the key-change effect has already flushed and
-        // we shouldn't write the new content to the old slot.
-        const liveKey = draftKeyRef.current;
-        if (!liveKey) return;
-        writeDraftSync(liveKey);
-      }, DRAFT_SAVE_DEBOUNCE_MS);
-    }, [writeDraftSync, draftDoc]);
+      // At once, so nothing is lost when the process ends before a timer or an
+      // unmount runs, and so a sent message is gone from here even if the user
+      // leaves right after. Before the draft is loaded this does nothing.
+      writeDraftSync(key);
+    }, [writeDraftSync]);
 
     /**
      * Core upload path. Inserts a pending placeholder chip with a
@@ -965,15 +934,10 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
 
     // Load/swap drafts when the editor mounts or the key changes. The
     // previous key's content is flushed synchronously first so a fast
-    // session switch (typed in A → pick B before the debounce fires)
-    // doesn't lose A's draft or mis-route it to B.
+    // session switch doesn't lose A's draft or mis-route it to B.
     useLayoutEffect(() => {
       if (!editor) return;
       const previousKey = draftKeyRef.current;
-      if (draftSaveTimerRef.current) {
-        clearTimeout(draftSaveTimerRef.current);
-        draftSaveTimerRef.current = null;
-      }
       if (previousKey && previousKey !== draftKey) {
         writeDraftSync(previousKey);
       }
@@ -984,29 +948,46 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       // across a session switch.
       resetHistoryNav();
       if (!draftKey) return;
-      // Mark this key hydrated *before* reading: from here on an empty
-      // editor genuinely means "user cleared it", so saves/removes are
-      // allowed. The populate-time empty `onUpdate` that fires before
-      // this effect runs already saw the un-hydrated flag and skipped,
-      // so the draft below is still intact.
-      hydratedKeysRef.current.add(draftKey);
       try {
         const doc = restoreChatDraft(window.localStorage, draftKey, homeScope, personalDrafts);
         if (doc) {
-          editor.commands.setContent(doc as Parameters<typeof editor.commands.setContent>[0], { emitUpdate: true });
-          editor.commands.setTextSelection(editor.state.doc.content.size);
+          showDraft(editor, draftKey, doc);
           return scheduleEditorAutoFocus(editor.view.dom, () => {
             if (!editor.isDestroyed) editor.view.focus();
           });
         }
       } catch { /* Unavailable storage never replaces the live document. */ }
-      // No draft for this key. Only wipe the editor if we're switching
-      // *between* keys; on the very first mount (previousKey undefined)
-      // leave whatever the editor was constructed with intact.
+      // No draft for this key, so from here on an empty editor genuinely
+      // means "user cleared it" and what's typed is new. The populate-time
+      // empty `onUpdate` that fired before this found nothing kept and skipped.
+      keptRef.current.set(draftKey, null);
+      // Only wipe the editor if we're switching *between* keys; on the very
+      // first mount (previousKey undefined) leave whatever the editor was
+      // constructed with intact.
       if (previousKey && previousKey !== draftKey) {
         editor.commands.clearContent(true);
       }
-    }, [editor, draftKey, homeScope, personalDrafts, writeDraftSync, resetHistoryNav]);
+    }, [editor, draftKey, homeScope, personalDrafts, writeDraftSync, resetHistoryNav, showDraft]);
+
+    // The same chat in another window has the same unsent message. What's typed
+    // there shows here, and once it's sent there it's gone here too.
+    useEffect(() => {
+      const follow = (event: StorageEvent) => {
+        const key = draftKeyRef.current;
+        const ed = editorRef.current;
+        if (!key || !ed || ed.isDestroyed || !keptRef.current.has(key) || event.key !== DRAFT_STORAGE_PREFIX + key) return;
+        // A recalled message, a file on its way up or words being spoken are this window's own.
+        if (historyIndexRef.current !== null || editorHasPendingChip(ed) || isDictating(ed) || event.newValue === draftHeld(key, ed)) return;
+        const doc = event.newValue && decodeChatDraft(key, event.newValue, homeScope);
+        if (doc) showDraft(ed, key, doc);
+        else if (!event.newValue) {
+          keptRef.current.set(key, null);
+          ed.commands.clearContent(true);
+        }
+      };
+      window.addEventListener('storage', follow);
+      return () => window.removeEventListener('storage', follow);
+    }, [homeScope, showDraft, draftHeld, editorHasPendingChip]);
 
     // Apps hands references to an exact chat. Hydrate its existing draft first,
     // append a real chip, and leave sending and access approval to the person.
@@ -1062,24 +1043,13 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       if (editorHasPendingChip(ed)) return false;
       const key = draftKeyRef.current;
       if (!key) return ed.isEmpty;
-      if (!hydratedKeysRef.current.has(key)) return false;
-      writeDraftSync(key);
-      const doc = historyIndexRef.current !== null ? historyStashRef.current?.doc : draftDoc(ed);
-      try {
-        const retained = window.localStorage.getItem(`${DRAFT_STORAGE_PREFIX}${key}`);
-        return doc ? retained === encodeChatDraft(key, doc) : retained === null;
-      } catch { return false; }
-    }), [writeDraftSync, draftDoc, editorHasPendingChip]);
+      return writeDraftSync(key);
+    }), [writeDraftSync, editorHasPendingChip]);
 
-    // Final flush on unmount so a debounced save in flight isn't lost
-    // when the editor tears down (page nav, parent unmount). At once, since
-    // spoken words that arrive later are added to what's saved here.
+    // Final flush on unmount, when the editor tears down (page nav, parent
+    // unmount). Spoken words that arrive later are added to what's saved here.
     useLayoutEffect(() => {
       return () => {
-        if (draftSaveTimerRef.current) {
-          clearTimeout(draftSaveTimerRef.current);
-          draftSaveTimerRef.current = null;
-        }
         const key = draftKeyRef.current;
         if (key) writeDraftSync(key);
       };

@@ -1,9 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { memoryStorage } from '@/test/fixtures/memory-storage';
 import { DocumentSaveQueue, draftDisposition, draftSettlesIn } from './document-saves';
 afterEach(() => vi.useRealTimers());
-function queue() {
-  const data = new Map<string, string>();
-  return new DocumentSaveQueue(() => ({ getItem: key => data.get(key) ?? null, setItem: (key, value) => { data.set(key, value); }, removeItem: key => { data.delete(key); } }));
+function queue(storage = memoryStorage()) {
+  return new DocumentSaveQueue(() => storage);
 }
 it('retains keystrokes before the debounce and flushes title and body on close', async () => {
   vi.useFakeTimers();
@@ -55,14 +55,10 @@ it('does not block close after acknowledged writes when local storage is disable
 it('continues serial writes when storage becomes unavailable during a save', async () => {
   vi.useFakeTimers();
   let storageAvailable = true;
-  const stored = new Map<string, string>();
+  const storage = memoryStorage();
   const saves = new DocumentSaveQueue(() => {
     if (!storageAvailable) throw new Error('storage is disabled');
-    return {
-      getItem: key => stored.get(key) ?? null,
-      setItem: (key, value) => { stored.set(key, value); },
-      removeItem: key => { stored.delete(key); },
-    };
+    return storage;
   });
   let acknowledge!: () => void;
   const writer = vi.fn().mockImplementationOnce(() => new Promise<void>(resolve => { acknowledge = resolve; })).mockResolvedValue(undefined);
@@ -202,4 +198,47 @@ it("doesn't wait for a save of its own that a reload cut off", () => {
   expect(draftSettlesIn({ ...saved, by: 'a1b2c3d4' }, 'main')).toBeGreaterThan(0);
   // A browser that keeps no name for the window can't tell, so it waits.
   expect(draftSettlesIn(saved, null)).toBeGreaterThan(0);
+});
+
+it("keeps one window's draft when another window's save of the same note succeeds", async () => {
+  vi.useFakeTimers();
+  const storage = memoryStorage();
+  const a = queue(storage), b = queue(storage);
+  a.schedule('notes:1', { body: 'from A' }, { body: '' }, async () => {});
+  b.schedule('notes:1', { body: 'from B' }, { body: '' }, async () => { throw new TypeError('Failed to fetch'); });
+  await expect(b.flush('notes:1')).rejects.toThrow();
+  await a.flushAll();
+  expect(a.draft('notes:1')).toBeNull();
+  // B's window is gone. The next one to open the note finds what it typed.
+  const [left, ...more] = queue(storage).left('notes:1');
+  expect(more).toEqual([]);
+  expect(left.draft.patch).toEqual({ body: 'from B' });
+});
+
+it('keeps a draft from before a reload while the same note is typed in again', async () => {
+  vi.useFakeTimers();
+  const storage = memoryStorage();
+  queue(storage).schedule('notes:1', { body: 'before the reload' }, { body: '' }, async () => {});
+  const after = queue(storage);
+  after.schedule('notes:1', { body: 'after it' }, { body: '' }, async () => {});
+  await after.flushAll();
+  const [left] = after.left('notes:1');
+  expect(left.draft.patch).toEqual({ body: 'before the reload' });
+  after.retire(left);
+  expect(after.left('notes:1')).toEqual([]);
+});
+
+it('finds drafts kept before each page had its own, never another note’s, and retires only what it read', () => {
+  const storage = memoryStorage();
+  const text = (body: string, at?: number) => JSON.stringify({ patch: { body }, base: { body: '' }, at });
+  storage.setItem('ri:document-draft:v1:notes:1', text('from an older Ri'));
+  storage.setItem('ri:document-draft:v1:notes:1@x', text('newer', 5));
+  storage.setItem('ri:document-draft:v1:notes:11', text('another note'));
+  storage.setItem('ri:document-draft:v1:team:maya:notes:1', text('someone else’s'));
+  const saves = queue(storage);
+  const left = saves.left('notes:1');
+  expect(left.map(({ draft }) => draft.patch.body)).toEqual(['newer', 'from an older Ri']);
+  storage.setItem('ri:document-draft:v1:notes:1@x', text('typed in since', 6));
+  for (const each of left) saves.retire(each);
+  expect(saves.left('notes:1').map(({ draft }) => draft.patch.body)).toEqual(['typed in since']);
 });

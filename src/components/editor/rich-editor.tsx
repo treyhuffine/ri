@@ -38,23 +38,21 @@ import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
 import type { Editor, JSONContent } from '@tiptap/core'
 import type { Attachment } from '@/db/types'
 import { insertUploadedFiles, type AttachmentStore } from './upload-files'
+import { changedParts } from './changed-parts'
 
 const lowlight = createLowlight(common)
 
 /**
- * Show a new version of the text by changing only the part that differs. The
+ * Show a new version of the text by changing only the parts that differ. The
  * caret, the scroll position and open menus stay where they are, and undo
  * still takes back only what was typed here, never what arrived.
  */
 function showDocument(editor: Editor, content: JSONContent): void {
   const next = editor.schema.nodeFromJSON(content)
   const { doc, tr } = editor.state
-  const start = doc.content.findDiffStart(next.content)
-  const ends = doc.content.findDiffEnd(next.content)
-  if (start === null || !ends) return
-  // Repeated text can match from both sides. Keep the two ends past the start.
-  const overlap = Math.max(0, start - Math.min(ends.a, ends.b))
-  tr.replace(start, ends.a + overlap, next.slice(start, ends.b + overlap))
+  // From the end, so the places before each change stay where they were.
+  for (const { from, to, slice } of changedParts(doc, next).reverse()) tr.replace(from, to, slice)
+  if (!tr.docChanged) return
   if (!tr.doc.eq(next)) {
     editor.commands.setContent(content, { emitUpdate: false })
     return
@@ -517,10 +515,8 @@ export function NoteEditor({
       // document-level listener in the slideout. Don't jump focus into the
       // body — let the navigation listener take over.
       if (e.metaKey || e.ctrlKey) return
-      const editorEl = document.querySelector('.rich-editor-body')
-      if (editorEl instanceof HTMLElement) {
-        editorEl.focus()
-      }
+      // This note's own text. Other open tabs have theirs on the page too.
+      e.currentTarget.closest('.note-editor')?.querySelector<HTMLElement>('.rich-editor-body')?.focus()
     },
     []
   )

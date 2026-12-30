@@ -20,7 +20,7 @@
  * was sent without an answer is remembered, and recognised when it returns.
  */
 import { bodyConflict } from '@/lib/api/body-conflict';
-import { mergeScratchpad } from '@/lib/scratchpad/merge';
+import { linesApart, mergeScratchpad } from '@/lib/scratchpad/merge';
 
 export interface StoredBody { body: string; revision: number }
 
@@ -39,6 +39,26 @@ const MAX_ATTEMPTS = 6;
 /** Enough for a long stretch of typing with no connection. */
 const MAX_UNANSWERED = 50;
 
+const linesOf = (text: string) => new Set(text.split('\n').filter((line) => line.trim()));
+
+/**
+ * What was sent without an answer and turns out to have been stored, even
+ * where someone else has written since: everything it added is there, and it's
+ * nearer to the stored text than what this window held before it. Anything
+ * less sure counts as never stored, which can double a line but loses none.
+ */
+function arrived(held: string, unanswered: OpenBody['unanswered'], stored: string): OpenBody['unanswered'][number] | null {
+  const before = linesOf(held), now = linesOf(stored);
+  let nearest: OpenBody['unanswered'][number] | null = null;
+  let least = linesApart(held, stored);
+  for (const attempt of unanswered) {
+    const apart = linesApart(attempt.sent, stored);
+    if (apart >= least || ![...linesOf(attempt.sent)].every((line) => before.has(line) || now.has(line))) continue;
+    nearest = attempt; least = apart;
+  }
+  return nearest;
+}
+
 export class LiveBodies {
   private open = new Map<string, OpenBody>();
   private listeners = new Map<string, Set<() => void>>();
@@ -54,6 +74,15 @@ export class LiveBodies {
   private changed(key: string) { for (const listener of this.listeners.get(key) ?? []) listener(); }
 
   stored(key: string): StoredBody | undefined { return this.open.get(key)?.stored; }
+
+  /** The stored text this window's typing was typed on. */
+  held(key: string): string | undefined { return this.open.get(key)?.held ?? undefined; }
+
+  /** Text typed on `base` in an earlier session, brought up to `now`: what it changed, and nothing it was only older than. */
+  rebase(key: string, base: string, typed: string, now: string): string {
+    const canonical = this.open.get(key)?.canonical ?? ((markdown: string) => markdown);
+    return mergeScratchpad(canonical(base), typed, canonical(now));
+  }
 
   /** A copy of the record arrived. Answers can cross on the way, so an older one is ignored. */
   observe(key: string, stored: StoredBody): void {
@@ -83,10 +112,12 @@ export class LiveBodies {
     if (!doc || doc.held === null) return write(typed, undefined);
     for (let attempt = 1; ; attempt += 1) {
       const { body, revision } = doc.stored;
-      const ours = doc.unanswered.find(({ sent }) => sent === body);
-      if (ours) doc.held = ours.typed;
+      const ours = body === doc.held ? null : arrived(doc.canonical(doc.held), doc.unanswered, doc.canonical(body));
+      // What this window typed since was typed on that.
+      if (ours) { doc.held = ours.typed; doc.unanswered = []; }
       const next = body === doc.held ? typed : mergeScratchpad(doc.canonical(doc.held), typed, doc.canonical(body));
-      doc.unanswered = doc.unanswered.filter(({ sent }) => sent !== next).concat({ sent: next, typed });
+      const before = doc.unanswered;
+      doc.unanswered = before.filter(({ sent }) => sent !== next).concat({ sent: next, typed });
       // The oldest is the one that was on its way when the connection went, so it stays.
       if (doc.unanswered.length > MAX_UNANSWERED) doc.unanswered.splice(1, 1);
       try {
@@ -99,6 +130,8 @@ export class LiveBodies {
       } catch (error) {
         const current = bodyConflict(error);
         if (!current || attempt === MAX_ATTEMPTS) throw error;
+        // Refused, so this one is not on its way. An earlier one may be.
+        doc.unanswered = before;
         doc.stored = { body: current.body, revision: current.bodyRevision };
         this.changed(key);
       }

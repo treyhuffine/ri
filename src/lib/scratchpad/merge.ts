@@ -6,14 +6,13 @@
  * wrote in between, and the two are merged here instead of the later save
  * replacing the earlier one.
  *
- * A three-way merge by line (diff3): lines both sides kept line them up, and
- * between them each stretch takes whichever side changed it, so an edit on
- * one device and an edit elsewhere on the other both land where they were
- * made, and a line one side removed stays removed. Where both changed the
- * same stretch, the stored text's version comes first, then what this side
- * wrote that it doesn't already have. Lines one side only added around a
- * stretch the other rewrote are no conflict: both are kept in place. Nothing typed is lost. Blank lines are
- * kept, since the editor writes an empty paragraph as one.
+ * A three-way merge by line: each side's changes to `base` are worked out on
+ * their own, and all of them are made to it. So an edit on one device and an
+ * edit elsewhere on the other both land where they were made, on the very next
+ * line too, and a line one side changed or removed never comes back. Where
+ * both changed the same lines, the stored text's version comes first, then
+ * what this side wrote that it doesn't already have. Nothing typed is lost.
+ * Blank lines are kept, since the editor writes an empty paragraph as one.
  */
 
 /** A scratchpad holds working memory, not documents. Far above real use. */
@@ -70,48 +69,93 @@ export function mergeScratchpad(base: string, local: string, remote: string): st
   const inRemote = lineUp(o, b);
   if (!inLocal || !inRemote) return appendNewLines(base, local, remote);
 
+  const mine = changesTo(o, a, inLocal);
+  const theirs = changesTo(o, b, inRemote);
   const out: string[] = [];
-  let io = 0, ia = 0, ib = 0;
-  for (let i = 0; i <= o.length; i += 1) {
-    const end = i === o.length;
-    if (!end && (inLocal[i] < 0 || inRemote[i] < 0)) continue;
-    // A line both sides kept, or the end: settle the stretch before it.
-    const ja = end ? a.length : inLocal[i];
-    const jb = end ? b.length : inRemote[i];
-    out.push(...settle(o.slice(io, i), a.slice(ia, ja), b.slice(ib, jb)));
-    if (!end) out.push(o[i]);
-    io = i + 1; ia = ja + 1; ib = jb + 1;
+  let at = 0;
+  while (mine.length || theirs.length) {
+    const first = !mine.length || (theirs.length && comesFirst(theirs[0], mine[0])) ? theirs[0] : mine[0];
+    let { from, to } = first;
+    // Everything from either side that touches the same lines is settled together.
+    const both: Record<'mine' | 'theirs', Change[]> = { mine: [], theirs: [] };
+    for (let found = true; found;) {
+      found = false;
+      for (const [side, left] of [['theirs', theirs], ['mine', mine]] as const) {
+        while (left.length && (left[0] === first || meets(left[0], from, to))) {
+          const next = left.shift()!;
+          both[side].push(next);
+          from = Math.min(from, next.from);
+          to = Math.max(to, next.to);
+          found = true;
+        }
+      }
+    }
+    out.push(...o.slice(at, from));
+    if (!both.mine.length || !both.theirs.length) out.push(...[...both.mine, ...both.theirs].flatMap(change => change.lines));
+    else {
+      const lines = settle(written(o, from, to, both.mine), written(o, from, to, both.theirs));
+      // Both removed text here, each with a blank line on another side of it. One of the two goes with it.
+      if (!lines.length && out.length && !out[out.length - 1].trim() && !o[to]?.trim()) out.pop();
+      out.push(...lines);
+    }
+    at = to;
   }
-  return out.join('\n');
+  out.push(...o.slice(at));
+  return (remote.trim() ? out : out.slice(Math.max(0, out.findIndex(line => line.trim())))).join('\n');
 }
 
-function same(x: string[], y: string[]) {
-  return x.length === y.length && x.every((line, i) => line === y[i]);
+/** Lines `from` up to `to` of the text both started from became `lines`. None between them means lines were added. */
+interface Change { from: number; to: number; lines: string[] }
+
+function changesTo(o: string[], x: string[], at: number[]): Change[] {
+  const changes: Change[] = [];
+  for (let i = 0, j = 0; i < o.length || j < x.length;) {
+    if (i < o.length && at[i] === j) { i += 1; j += 1; continue; }
+    const from = i;
+    while (i < o.length && at[i] < 0) i += 1;
+    const lines = x.slice(j, i < o.length ? at[i] : x.length);
+    j += lines.length;
+    // As many lines as before: each one was changed where it stood.
+    if (lines.length === i - from) lines.forEach((line, n) => changes.push({ from: from + n, to: from + n + 1, lines: [line] }));
+    else changes.push({ from, to: i, lines });
+  }
+  return changes;
 }
 
-/** `rewritten` with the lines `added` put before or after `base`, or null when it did more than that. */
-function addedAround(base: string[], added: string[], rewritten: string[]): string[] | null {
-  if (added.length <= base.length || !rewritten.some(line => line.trim())) return null;
-  const n = base.length;
-  if (same(added.slice(0, n), base)) return [...rewritten, ...added.slice(n)];
-  if (same(added.slice(-n), base)) return [...added.slice(0, -n), ...rewritten];
-  return null;
+/** Lines added in front of a line come before what became of that line. */
+const comesFirst = (x: Change, y: Change) => x.from < y.from || (x.from === y.from && x.to < y.to);
+
+/** Whether a change is to these same lines, or adds lines among them. Beside them is not. */
+const meets = (change: Change, from: number, to: number) =>
+  (change.from < to && change.to > from) || (from === to && change.from === from && change.to === to);
+
+/**
+ * What one side made of these lines. A line it left alone is one the other
+ * side changed or removed, so it's left out, with one blank line beside it.
+ */
+function written(o: string[], from: number, to: number, changes: Change[]): string[] {
+  const lines: { text: string; stale?: boolean }[] = [];
+  let at = from;
+  for (const change of [...changes, { from: to, to, lines: [] }]) {
+    lines.push(...o.slice(at, change.from).map(text => ({ text, stale: !!text.trim() })), ...change.lines.map(text => ({ text })));
+    at = change.to;
+  }
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    if (!lines[i].stale) continue;
+    if (lines[i + 1] && !lines[i + 1].text.trim()) lines.splice(i, 2);
+    else if (i === lines.length - 1 && i > 0 && !lines[i - 1].text.trim()) { lines.splice(i - 1, 2); i -= 1; }
+    else lines.splice(i, 1);
+  }
+  return lines.map(line => line.text);
 }
 
 const LIST_ITEM = /^\s*([-*+]|\d+[.)])\s/;
 
-/** One stretch between lines both sides kept. */
-function settle(base: string[], local: string[], remote: string[]): string[] {
-  if (same(local, base)) return remote;
-  if (same(remote, base)) return local;
-  if (same(local, remote)) return local;
-  // One side only added lines around these and the other rewrote them, so both fit.
-  if (base.some(line => line.trim())) {
-    const around = addedAround(base, remote, local) ?? addedAround(base, local, remote);
-    if (around) return around;
-  }
-  // Only new empty lines here (Enter at the end of a line): they come after the other side's.
+/** Both sides changed the same lines. */
+function settle(local: string[], remote: string[]): string[] {
+  // Only new empty lines (Enter at the end of a line) come after the other side's.
   if (!local.some(line => line.trim())) return [...remote, ...local];
+  if (!remote.some(line => line.trim())) return [...local, ...remote];
   const theirs = new Set(remote.map(line => line.trim()).filter(Boolean));
   const mine = local.filter(line => !line.trim() || !theirs.has(line.trim()));
   while (mine.length > 0 && !mine[0].trim()) mine.shift();
@@ -150,6 +194,17 @@ function lineUp(o: string[], x: string[]): number[] | null {
     else j += 1;
   }
   return at;
+}
+
+/** How many lines only one of two texts has. */
+export function linesApart(one: string, other: string): number {
+  if (one === other) return 0;
+  const count = new Map<string, number>();
+  for (const line of one.split('\n')) count.set(line, (count.get(line) ?? 0) + 1);
+  for (const line of other.split('\n')) count.set(line, (count.get(line) ?? 0) - 1);
+  let apart = 0;
+  for (const left of count.values()) apart += Math.abs(left);
+  return apart;
 }
 
 /** The fallback for versions too far apart: the stored text, then each line this side added. */

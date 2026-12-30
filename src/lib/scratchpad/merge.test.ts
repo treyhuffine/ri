@@ -46,7 +46,8 @@ describe('mergeScratchpad', () => {
   });
 
   it('never loses typing when the stored text was emptied', () => {
-    expect(mergeScratchpad('old', 'old\n\nnew', '').trim()).toBe('old\n\nnew');
+    expect(mergeScratchpad('old', 'old\n\nnew', '')).toBe('new');
+    expect(mergeScratchpad('old\n\nolder', 'old\n\nolder, edited', '')).toBe('older, edited');
   });
 
   it('still merges versions too far apart to line up, by adding the new lines after', () => {
@@ -70,5 +71,88 @@ describe('lines one side added around a line the other edited', () => {
   });
   it('still keeps both when both rewrote it', () => {
     expect(mergeScratchpad('text', 'mine', 'theirs')).toBe('theirs\n\nmine');
+  });
+});
+
+/** Lines with no blank line between them, as in a list or code. */
+describe('edits to lines next to each other', () => {
+  const list = '- Buy milk\n- Call Sam\n- Book flights';
+  it('lands each edit on its own item', () => {
+    expect(mergeScratchpad('- Buy milk\n- Call Sam', '- Buy milk\n- Call Sam tonight', '- Buy oat milk\n- Call Sam'))
+      .toBe('- Buy oat milk\n- Call Sam tonight');
+    expect(mergeScratchpad(list, '- Buy milk\n- Call Sam tonight\n- Book flights', '- Buy oat milk\n- Call Sam\n- Book trains'))
+      .toBe('- Buy oat milk\n- Call Sam tonight\n- Book trains');
+  });
+  it('keeps both removals', () => {
+    expect(mergeScratchpad(list, '- Call Sam\n- Book flights', '- Buy milk\n- Book flights')).toBe('- Book flights');
+  });
+  it('keeps a removal beside an edit', () => {
+    expect(mergeScratchpad(list, '- Call Sam\n- Book flights', '- Buy milk\n- Call Sam tonight\n- Book flights')).toBe('- Call Sam tonight\n- Book flights');
+    expect(mergeScratchpad(list, '- Buy milk\n- Call Sam tonight\n- Book flights', '- Call Sam\n- Book flights')).toBe('- Call Sam tonight\n- Book flights');
+  });
+  it('keeps an item added between two others beside an edit to one of them', () => {
+    expect(mergeScratchpad(list, '- Buy milk\n- Water plants\n- Call Sam\n- Book flights', '- Buy milk\n- Call Sam tonight\n- Book flights'))
+      .toBe('- Buy milk\n- Water plants\n- Call Sam tonight\n- Book flights');
+  });
+  it('keeps two versions only of the item both changed', () => {
+    expect(mergeScratchpad(list, '- Buy oat milk\n- Call Sam at 5\n- Book flights', '- Buy milk\n- Call Sam tonight\n- Book trains'))
+      .toBe('- Buy oat milk\n- Call Sam tonight\n- Call Sam at 5\n- Book trains');
+  });
+  it('never brings back what one side replaced, even inside a stretch both changed', () => {
+    const merged = mergeScratchpad(list, '- Buy oat milk\n- Water plants\n- Call Sam at 5\n- Book flights', '- Buy milk\n- Call Sam tonight\n- Book flights');
+    expect(merged.split('\n')).not.toContain('- Buy milk');
+    expect(merged.split('\n')).not.toContain('- Call Sam');
+    for (const line of ['- Buy oat milk', '- Water plants', '- Call Sam at 5', '- Call Sam tonight', '- Book flights']) expect(merged.split('\n').filter(each => each === line)).toHaveLength(1);
+  });
+  it('keeps an edit to a line when the other side removed everything around it', () => {
+    expect(mergeScratchpad('One\n\nTwo\n\nThree\n\nEnd', 'End', 'One\n\nTwo, edited\n\nThree\n\nEnd')).toBe('Two, edited\n\nEnd');
+    expect(mergeScratchpad('One\n\nTwo\n\nThree\n\nEnd', 'One\n\nTwo, edited\n\nThree\n\nEnd', 'End')).toBe('Two, edited\n\nEnd');
+  });
+});
+
+/** Every pair of small edits to a small text, both ways round. */
+describe('any two small edits', () => {
+  const base = ['a', '', 'b', '- c', '- d', '', 'e'];
+  const edits = base.flatMap((line, at) => [
+    { at, lines: line ? base.with(at, `${line}!`) : null, wrote: `${line}!` as string | null, gone: line },
+    { at, lines: line ? base.toSpliced(at, 1) : null, wrote: null, gone: line },
+    { at, lines: base.toSpliced(at, 0, `new ${at}`), wrote: `new ${at}`, gone: null },
+  ]).filter((edit): edit is typeof edit & { lines: string[] } => !!edit.lines);
+  it('keeps everything written, and brings back nothing replaced or removed', () => {
+    for (const mine of edits) for (const theirs of edits) {
+      const said = `${mine.lines.join('|')} with ${theirs.lines.join('|')}`;
+      const name = (line: string | null, by: string) => line && line.startsWith('new') ? `${line} ${by}` : line;
+      const local = mine.lines.map(line => name(line, 'mine')!), remote = theirs.lines.map(line => name(line, 'theirs')!);
+      const merged = mergeScratchpad(base.join('\n'), local.join('\n'), remote.join('\n')).split('\n');
+      for (const wrote of [name(mine.wrote, 'mine'), name(theirs.wrote, 'theirs')]) if (wrote) expect(merged.filter(line => line === wrote), said).toHaveLength(1);
+      for (const gone of [mine.gone, theirs.gone]) if (gone) expect(merged, said).not.toContain(gone);
+      for (const line of base) if (line && line !== mine.gone && line !== theirs.gone) expect(merged.filter(each => each === line), said).toHaveLength(1);
+    }
+  });
+});
+
+/** The same with paragraphs, each edit as an editor writes it. */
+describe('any two edits to paragraphs', () => {
+  const base = ['A', 'B', 'C', 'D'];
+  const edits = base.flatMap((name, at) => [
+    { lines: base.with(at, `${name}!`), wrote: `${name}!`, gone: name },
+    { lines: base.toSpliced(at, 1), wrote: null, gone: name },
+    { lines: base.toSpliced(at, 2), wrote: null, gone: name },
+    { lines: base.toSpliced(at, 0, 'new'), wrote: 'new', gone: null },
+    { lines: base.toSpliced(at, 2, 'both'), wrote: 'both', gone: name },
+  ]).concat({ lines: [...base, 'new'], wrote: 'new', gone: null });
+  it('never runs two together or leaves an empty one', () => {
+    for (const mine of edits) for (const theirs of edits) {
+      const by = (who: string, edit: typeof mine) => edit.lines.map(line => ['new', 'both'].includes(line) ? `${line} by ${who}` : line);
+      const said = `${mine.lines} with ${theirs.lines}`;
+      const merged = mergeScratchpad(base.join('\n\n'), by('me', mine).join('\n\n'), by('them', theirs).join('\n\n'));
+      const parts = merged ? merged.split('\n\n') : [];
+      for (const part of parts) expect(part.trim() && !part.includes('\n'), `${said} gave ${JSON.stringify(merged)}`).toBeTruthy();
+      expect(new Set(parts).size, said).toBe(parts.length);
+      for (const [who, edit] of [['me', mine], ['them', theirs]] as const) {
+        if (edit.wrote) expect(parts, said).toContain(['new', 'both'].includes(edit.wrote) ? `${edit.wrote} by ${who}` : edit.wrote);
+        if (edit.gone) expect(parts, said).not.toContain(edit.gone);
+      }
+    }
   });
 });

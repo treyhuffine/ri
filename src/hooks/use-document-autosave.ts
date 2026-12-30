@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
-import { documentSaves, draftDisposition, draftSettlesIn } from '@/lib/client/document-saves';
+import { documentSaves, draftDisposition, draftSettlesIn, type RetainedDraft } from '@/lib/client/document-saves';
 import { liveBodies } from '@/lib/client/live-bodies';
 import { windowName } from '@/lib/client/window-state';
 import type { LiveText } from '@/components/editor/rich-editor';
@@ -89,27 +89,25 @@ export function useDocumentAutosave<Input extends { id: string }>(
   const credential = documentCredential(getAuthToken());
   const current = useRef(entity);
   useEffect(() => { current.current = entity; }, [entity]);
-  const recovered = useRef<string | null>(null);
-  const restoredLegacy = useRef<{ key: string; destination: string; snapshot: string } | null>(null);
+  const restored = useRef<{ key: string; draft: RetainedDraft }[]>([]);
   const save = useCallback((patch: Omit<Input, 'id'>) => {
     if (!key || !id) return;
+    const now = (current.current ?? {}) as Record<string, unknown>;
     try {
-      documentSaves.schedule(key, patch, (current.current ?? {}) as Record<string, unknown>, async delta => {
+      // A draft says what it was typed on, which the record this window last read may be ahead of.
+      documentSaves.schedule(key, patch, { ...now, body: liveBodies.held(`${kind}:${id}`) ?? now.body }, async delta => {
         assertDocumentCredential(credential, documentCredential(getAuthToken()));
-        const legacy = restoredLegacy.current?.destination === key ? restoredLegacy.current : null;
+        const old = restored.current.filter(each => each.key === key);
         const { body } = delta as { body?: string | null };
+        // Merging can leave nothing, and an empty text is stored the way this document writes one.
+        const empty = kind === 'tasks' ? null : '';
         const result = kind === 'areas' || body === undefined
           ? await writer({ id, ...delta } as Input)
           : await liveBodies.save(`${kind}:${id}`, body ?? '', (text, expectedBodyRevision) =>
-              writer({ id, ...delta, body: text || body, ...(expectedBodyRevision === undefined ? {} : { expectedBodyRevision }) } as unknown as Input) as Promise<unknown>);
-        if (legacy) {
-          // Only the acknowledged restore retires its old copy. A concurrent
-          // legacy editor may have replaced it while this request was in flight.
-          try {
-            if (JSON.stringify(documentSaves.draft(legacy.key)) === legacy.snapshot) documentSaves.discard(legacy.key);
-          } catch { /* Retain the old draft for explicit recovery. */ }
-          if (restoredLegacy.current === legacy) restoredLegacy.current = null;
-        }
+              writer({ id, ...delta, body: text || empty, ...(expectedBodyRevision === undefined ? {} : { expectedBodyRevision }) } as unknown as Input) as Promise<unknown>);
+        // Only an acknowledged restore retires the old copy it came from.
+        restored.current = restored.current.filter(each => !old.includes(each));
+        for (const { draft } of old) try { documentSaves.retire(draft); } catch { /* Retain it for explicit recovery. */ }
         return result;
       });
     } catch {
@@ -122,48 +120,56 @@ export function useDocumentAutosave<Input extends { id: string }>(
   const saveNow = useRef(save);
   useEffect(() => { saveNow.current = save; }, [save]);
   useEffect(() => {
-    if (!key || !loaded || recovered.current === key) return;
+    if (!key || !loaded) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const asked = new Map<string, string | number>();
+    const restore = (found: RetainedDraft) => {
+      const patch = { ...found.draft.patch };
+      if (typeof patch.body === 'string') {
+        // What it changed goes into the text as it is now. Someone else may have written since.
+        const name = `${kind}:${id}`;
+        const saved = current.current as StoredEntity | null | undefined;
+        const typing = documentSaves.pendingPatch(key);
+        const now = typing && 'body' in typing ? typing.body : liveBodies.stored(name)?.body ?? saved?.body;
+        patch.body = liveBodies.rebase(name, String(found.draft.base.body ?? ''), patch.body, String(now ?? ''));
+      }
+      restored.current.push({ key, draft: found });
+      saveNow.current(patch as Omit<Input, 'id'>);
+    };
     const offer = () => {
-      if (documentSaves.has(key)) { recovered.current = key; return; }
       try {
-        const legacyKey = `${kind}:${id}`;
         // Keep old personal drafts recoverable by an explicit restore. A team
         // never reads an unscoped draft, whose original audience is unknown.
-        const scopedDraft = documentSaves.draft(key);
-        const draft = scopedDraft ?? (personal ? documentSaves.draft(legacyKey) : null);
-        const retainedKey = scopedDraft ? key : legacyKey;
+        const found = [key, ...(personal && key !== `${kind}:${id}` ? [`${kind}:${id}`] : [])].flatMap(name => documentSaves.left(name));
         // Another window may be typing in this very document. Its save clears
         // the draft in a moment, and only one nobody finishes is worth offering.
-        const wait = draft ? draftSettlesIn(draft, windowName()) : 0;
-        if (wait > 0) { timer = setTimeout(offer, wait); return; }
-        recovered.current = key;
-        if (!draft) return;
-        const action = draftDisposition(draft, (current.current ?? {}) as Record<string, unknown>);
-        if (action === 'saved') documentSaves.discard(retainedKey);
-        // Matching the old base does not prove the draft is still current. The
-        // server may have been edited back to that value, or an acknowledged
-        // draft may have survived a denied storage cleanup. Recover explicitly.
-        else toast.warning(action === 'conflict'
-          ? 'A retained draft differs from the saved document.'
-          : 'A retained draft is available for this document.', {
-          duration: Infinity,
-          action: { label: 'Restore draft', onClick: () => {
-            if (retainedKey !== key) restoredLegacy.current = { key: retainedKey, destination: key, snapshot: JSON.stringify(draft) };
-            saveNow.current(draft.patch as Omit<Input, 'id'>);
-          } },
-          cancel: { label: 'Discard draft', onClick: () => {
-            try { documentSaves.discard(retainedKey); }
-            catch { toast.error('Could not discard the retained draft. It was left in storage.'); }
-          } },
-        });
+        const waits = found.map(({ draft }) => draftSettlesIn(draft, windowName())).filter(wait => wait > 0);
+        if (waits.length) timer = setTimeout(offer, Math.min(...waits));
+        for (const each of found) {
+          if (asked.has(each.name) || draftSettlesIn(each.draft, windowName()) > 0) continue;
+          const action = draftDisposition(each.draft, (current.current ?? {}) as Record<string, unknown>);
+          if (action === 'saved') { documentSaves.retire(each); continue; }
+          // Matching the old base does not prove the draft is still current. The
+          // server may have been edited back to that value, or an acknowledged
+          // draft may have survived a denied storage cleanup. Recover explicitly.
+          asked.set(each.name, toast.warning(action === 'conflict'
+            ? 'A retained draft differs from the saved document.'
+            : 'A retained draft is available for this document.', {
+            duration: Infinity,
+            action: { label: 'Restore draft', onClick: () => restore(each) },
+            cancel: { label: 'Discard draft', onClick: () => {
+              try { documentSaves.retire(each); }
+              catch { toast.error('Could not discard the retained draft. It was left in storage.'); }
+            } },
+          }));
+        }
       } catch {
-        recovered.current = key;
         toast.error('Could not read the retained draft. It was left in storage.');
       }
     };
     offer();
-    return () => clearTimeout(timer);
+    // The question is about this document, so it goes when the document does, and comes back with it.
+    return () => { clearTimeout(timer); for (const question of asked.values()) toast.dismiss(question); };
   }, [key, loaded, personal, kind, id]);
 
   useEffect(() => () => { if (key) void documentSaves.flush(key).catch(() => {}); }, [key]);

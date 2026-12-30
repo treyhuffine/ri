@@ -489,9 +489,9 @@ function LaunchModalInner({
    * launch, so starting a chat left the draft behind and the next open of the
    * launcher came back pre-filled with a prompt already running somewhere.
    *
-   * Clearing is enough to delete the stored copy too: an empty hydrated editor
-   * makes `draftStorageAction` return 'remove', and removes are immediate
-   * rather than debounced, so it lands before `closeLauncher` unmounts us.
+   * Clearing is enough to delete the stored copy too: an editor emptied after
+   * its draft was loaded makes `draftStorageAction` return 'remove', at once,
+   * so it lands before `closeLauncher` unmounts us.
    *
    * Deliberately conditional. An "Open" launch never sends the text, and
    * silently deleting words the user typed but didn't send would be the worse
