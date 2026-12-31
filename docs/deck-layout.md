@@ -33,7 +33,7 @@ The Deck answers four questions (orient, monitor, decide, focus), and a command 
   - Header: `TODAY` with the change log as quiet meta ("7 carried over · 1 new", via `summarizeDeckChanges`) and a small **Versions** toggle that opens the revert list (`DeckVersionList`).
   - The deck's framing as a one-line glimpse.
   - **Status row** of chips, each shown only when it applies: `N in progress · M to review` (expands `CurrentWorkSection`), `N to triage` (opens Stream) or, when nothing awaits a decision, `Triaged while you were away` (an unseen triage digest), `N done` (what you finished from the deck today), and the heartbeat chip when it needs you (`heartbeatDeckSignal`).
-  - The ranked stack (`DeckStack`), flat, drag to reorder.
+  - The ranked stack (`DeckStack`), flat, drag to reorder. With Home's three tabs on, the chats that need you are ranked among the tasks (`DeckWithChats`, [deck-chats.md](deck-chats.md)).
 
 **Pinned footer:** More options (alternatives, bumped, radar, view all tasks).
 
@@ -53,6 +53,8 @@ Without a deck on screen (intake, generating, or generation unavailable), `Curre
 - `src/lib/deck/change-summary.ts` — the change-log summary (tested).
 - `src/lib/heartbeat/status.ts` — `heartbeatDeckSignal`, when the deck mentions the heartbeat (tested).
 - `src/components/deck/deck-stack.tsx` — the cards and their one-line reasoning glimpse.
+- `src/components/deck/deck-with-chats.tsx`: the stack with the chats that need you among the tasks.
+- `src/lib/deck/rest.ts`: what's been on three decks in a row with nothing done rests a week ([deck-chats.md](deck-chats.md)).
 
 ## Still open
 

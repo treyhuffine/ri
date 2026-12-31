@@ -1,5 +1,5 @@
-import type { RailSession } from '@/lib/api/sessions';
-import { classifySession, type BucketId } from './classification';
+import { askingTab } from './asking';
+import type { BucketId } from './classification';
 import { activityDestination, type ActivityBuckets, type ActivityItem } from './activity-buckets';
 import type { ChatTurnStatus, TurnStatusEffort } from './turn-status';
 
@@ -39,19 +39,6 @@ export interface WorkItem {
 
 export type WorkColumns = Record<WorkColumnId, WorkItem[]>;
 
-/**
- * The tab of a chat that ended its turn asking for something, its list's own
- * tab first. A tab still in its turn writes its line just before its answer,
- * so it doesn't ask yet.
- */
-function askingTab(session: RailSession, openTabId: string, bucket: BucketId) {
-  const tabs = [session, ...(session.otherTabs ?? [])];
-  const lead = bucket === 'working' ? [] : tabs.filter((tab) => tab.id === openTabId);
-  return [...lead, ...tabs.filter((tab) => tab.id !== openTabId)]
-    // A tab no list would show (its answer went back, a finished scheduled run) asks nothing of you here either.
-    .find((tab) => tab.turnStatus?.needsYou && classifySession(tab, new Set(), new Set()) !== null);
-}
-
 function workItem(row: ActivityItem, bucket: BucketId): { column: WorkColumnId; item: WorkItem } {
   const pending = bucket === 'needsApproval';
   if (row.kind === 'agent') {
@@ -62,6 +49,11 @@ function workItem(row: ActivityItem, bucket: BucketId): { column: WorkColumnId; 
   const asking = pending ? undefined : askingTab(row.session, chatId, bucket);
   if (asking) return { column: 'needsYou', item: { key, row, chatId: asking.id, turnStatus: asking.turnStatus, pending } };
   return { column: COLUMN_OF_BUCKET[bucket], item: { key, row, chatId, turnStatus: row.turnStatus, pending } };
+}
+
+/** Whether a chat is one of an item's tabs. */
+export function holds({ row, chatId }: WorkItem, id: string): boolean {
+  return chatId === id || row.id === id || (row.kind === 'execution' && !!row.session.otherTabs?.some((tab) => tab.id === id));
 }
 
 /** What one of an item's tabs said when it stopped. The card shows the tab that asks, and another can be the one that's open. */

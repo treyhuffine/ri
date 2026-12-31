@@ -7,7 +7,9 @@
  * generation.
  */
 
-import type { DeckAlternative, DeckChange, DeckItem, CalendarBlock } from '../../src/lib/db/schema';
+import type { DeckAlternative, DeckChange, DeckEntry, CalendarBlock } from '../../src/lib/db/schema';
+import { formatLocalDate } from '../../src/lib/dates';
+import { REST_DAYS, restKey } from '../../src/lib/deck/rest';
 import { dateIn, daysAgo } from './time';
 
 interface DeckCtx {
@@ -16,9 +18,13 @@ interface DeckCtx {
   schema: typeof import('../../src/lib/db/schema');
   eq: typeof import('drizzle-orm').eq;
   taskIds: Map<string, string>;
+  execIds: Map<string, { executionId: string; chatId: string }>;
 }
 
-type ItemSpec = [title: string, rationale: string, continuity?: string];
+/** A chat waiting on Maya, by its key in executions.ts. Only the three tabs
+ *  draw it (docs/deck-chats.md). */
+interface ChatSpec { chat: string; rationale: string }
+type ItemSpec = [title: string, rationale: string, continuity?: string] | ChatSpec;
 type AltSpec = [title: string, reason: string];
 type ChangeSpec = [kind: DeckChange['kind'], title: string, reason: string];
 
@@ -46,8 +52,9 @@ const specs: DeckSpec[] = [
       ['Wholesale order form: validate case quantities', 'Grain & Gather got through with half a case. Small fix, and the agent can do most of it.'],
       ['Chart roast curves from Artisan logs', 'You keep screenshotting Artisan. An agent can have a first chart by lunch.'],
       ['Organize 2026 tax documents', 'The inbox folder is growing. Thirty minutes now saves a bad week in March.'],
+      ['Fix the leaky skylight', 'The bucket has been there for seven weeks. One call to Hector books it.'],
     ],
-    alternatives: [['Fix the leaky skylight', 'Rain is not in the forecast until Friday.']],
+    alternatives: [['Pick the kitchen backsplash tile', 'Samples arrive Thursday.']],
     changes: [],
     brief: '**Context brief**\n\n- Roast day. Calendar shows the roaster booked 7:00 to 12:30.\n- Three wholesale orders depend on the roast schedule.\n- No hard deadlines today.',
   },
@@ -60,7 +67,7 @@ const specs: DeckSpec[] = [
       ['Launch landing page with waitlist', 'The waitlist should exist before TestFlight round 3 goes out.', 'Hero copy is settled from the onboarding screens.'],
       ['Wholesale order form: validate case quantities', 'The agent finished. Merge it so Little Owl can reorder.', 'Carried from yesterday.'],
       ['Call Dana about the panel upgrade', "Dana's quote is good for 30 days and two have passed since you got it."],
-      ['Fix the leaky skylight', 'It has been pushed three times and rain is coming Friday.'],
+      ['Fix the leaky skylight', 'Rain is coming Friday, and it slid yesterday.'],
     ],
     alternatives: [['Pick the kitchen backsplash tile', 'Samples arrive Thursday. Better to decide with them in hand.']],
     changes: [
@@ -68,7 +75,7 @@ const specs: DeckSpec[] = [
       ['dropped', 'Weekly roast schedule', 'Done for this week.'],
       ['added', 'Launch landing page with waitlist', 'Needed before the next TestFlight round.'],
     ],
-    brief: '**Context brief**\n\n- Two Fieldnote items are in progress. The landing page is the one with a dependency (TestFlight round 3).\n- The skylight has been deferred three times.',
+    brief: '**Context brief**\n\n- Two Fieldnote items are in progress. The landing page is the one with a dependency (TestFlight round 3).\n- The skylight slid yesterday.',
   },
   {
     day: -1,
@@ -80,7 +87,7 @@ const specs: DeckSpec[] = [
       ['Call Dana about the panel upgrade', 'Still open, and the quote clock is running.', 'Carried from yesterday.'],
       ['Voice notes: transcribe on device', 'Good evening agent work. Start it before dinner and review in the morning.'],
       ['Organize 2026 tax documents', 'The agent can draft the checklist while you do the coffee order.'],
-      ['Fix the leaky skylight', 'Fourth time on the deck. Book someone or drop it.'],
+      ['Fix the leaky skylight', 'Third day on the deck. Book someone or drop it.'],
     ],
     alternatives: [
       ['Renew home insurance', 'Due in two weeks. Fine to leave until the quote comparison is in.'],
@@ -92,7 +99,7 @@ const specs: DeckSpec[] = [
       ['dropped', 'Wholesale order form: validate case quantities', 'Merged and done.'],
       ['added', 'Order green coffee for winter', 'Deadline is in four days.'],
     ],
-    brief: '**Context brief**\n\n- Hard deadline in 4 days: green coffee order.\n- The skylight has rolled over four times. Suggest a decision.',
+    brief: '**Context brief**\n\n- Hard deadline in 4 days: green coffee order.\n- The skylight has rolled over twice. Suggest a decision.',
   },
   {
     day: 0,
@@ -116,7 +123,7 @@ const specs: DeckSpec[] = [
     changes: [
       ['carried', 'Call Dana about the panel upgrade', 'Still open, and the quote expires Thursday.'],
       ['carried', 'Order green coffee for winter', 'Deadline is close.'],
-      ['deferred', 'Fix the leaky skylight', 'No rain until the weekend. Deferred again.'],
+      ['deferred', 'Fix the leaky skylight', `On the deck 3 days in a row without a start, so it rests until ${formatLocalDate(dateIn(-1 + REST_DAYS))}.`],
       ['deferred', 'Organize 2026 tax documents', 'The agent made the checklist. Nothing more is due this week.'],
       ['added', 'Long run: 18 miles', 'Scheduled for today in the training plan.'],
       ['added', 'Fix offline sync dropping sightings', 'Agent work is ready for review.'],
@@ -135,7 +142,10 @@ const specs: DeckSpec[] = [
       ['Book physio for calf strain', 'Two minutes and it was due yesterday.'],
       ['Call Dana about the panel upgrade', 'Quote expires Thursday.', 'Carried from yesterday.'],
       ['Order green coffee for winter', 'Settle it at the cupping at 10.', 'Carried from yesterday.'],
+      { chat: 'sync-fix', rationale: 'One word from you and testers stop losing sightings.' },
+      { chat: 'landing', rationale: 'The waitlist should open before TestFlight round 3 goes out.' },
       ['Fix offline sync dropping sightings', 'Review and push. The agent did the work.'],
+      { chat: 'wholesale-pricing', rationale: 'Grain & Gather renews this week and needs a price.' },
       ["Ruby's field trip permission slip", 'Sign it tonight.'],
     ],
     alternatives: [
@@ -152,11 +162,21 @@ const specs: DeckSpec[] = [
 ];
 
 export function seedDecks(ctx: DeckCtx): number {
-  const { q, db, schema, eq, taskIds } = ctx;
+  const { q, db, schema, eq, taskIds, execIds } = ctx;
   const id = (title: string) => {
     const v = taskIds.get(title);
     if (!v) throw new Error(`deck: no task "${title}"`);
     return v;
+  };
+  const entry = (spec: ItemSpec): DeckEntry => {
+    if (Array.isArray(spec)) {
+      const [title, rationale, continuity] = spec;
+      return { taskId: id(title), rationale, continuityContext: continuity ?? null, source: 'ai' };
+    }
+    const chatId = execIds.get(spec.chat)?.chatId;
+    const askedAt = chatId ? q.getChatSession(chatId)?.turnStatus?.at : undefined;
+    if (!chatId || !askedAt) throw new Error(`deck: no chat waiting as "${spec.chat}"`);
+    return { chatId, rationale: spec.rationale, askedAt, source: 'ai' };
   };
   let previous: { forDate: string; id: string } | null = null;
   for (const spec of specs) {
@@ -166,6 +186,7 @@ export function seedDecks(ctx: DeckCtx): number {
       const end = new Date(start); end.setHours(eh, em, 0, 0);
       return { start: start.toISOString(), end: end.toISOString(), title, source: 'google' };
     });
+    const items = spec.items.map(entry);
     const deck = q.supersedeAndInsertDeck({
       forDate,
       origin: spec.origin,
@@ -173,13 +194,14 @@ export function seedDecks(ctx: DeckCtx): number {
       context: spec.context ?? null,
       contextTags: [],
       model: 'claude/opus',
-      items: spec.items.map(([title, rationale, continuity]): DeckItem => ({ taskId: id(title), rationale, continuityContext: continuity ?? null, source: 'ai' })),
+      items,
       alternatives: spec.alternatives.map(([title, reason]): DeckAlternative => ({ taskId: id(title), reason })),
       changes: spec.changes.map(([kind, title, reason]): DeckChange => ({ kind, taskId: id(title), title, reason, source: 'reconcile', channel: 'digest' })),
       calendarSnapshot,
       searchContext: spec.brief,
     });
-    db.update(schema.decks).set({ createdAt: spec.createdAt, updatedAt: spec.createdAt }).where(eq(schema.decks.id, deck.id)).run();
+    // Maya looked at each of them.
+    db.update(schema.decks).set({ createdAt: spec.createdAt, updatedAt: spec.createdAt, shown: items.map(restKey) }).where(eq(schema.decks.id, deck.id)).run();
     // A same-day regenerate supersedes the earlier version at the time it ran.
     if (previous && previous.forDate === forDate) {
       db.update(schema.decks).set({ supersededAt: spec.createdAt, updatedAt: spec.createdAt }).where(eq(schema.decks.id, previous.id)).run();

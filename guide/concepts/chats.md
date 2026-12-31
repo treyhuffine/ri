@@ -94,7 +94,7 @@ When several agents have come back to you, going to each chat and back takes lon
 
 Home then has three tabs at the top of the page, and Ri opens on the one you used last:
 
-- **Coordinator:** your main chat, with the [deck](/docs/concepts/deck) beside it.
+- **Coordinator:** your main chat, with the [deck](/docs/concepts/deck#chats-that-need-you) beside it. The chats worth answering today are on it, in one order with your tasks.
 - **Board:** what your agents need from you. It's here instead of in the rail. The number on the tab is how many are waiting. In a chat, the number is beside your main agent at the top of the rail, and a click there takes you to Board. Each agent in the rail shows its own part of that number.
 - **My stuff:** two panels side by side, each with tabs for your tasks, notes, stream, and [areas](/docs/concepts/tasks-and-notes#areas). To write, choose **Editor** at the right, which opens [Notes & tasks](/docs/concepts/tasks-and-notes) right there, with a tab for each one you open. It's here instead of in the rail. **Lists** brings the panels back.
 

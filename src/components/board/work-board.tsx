@@ -13,19 +13,19 @@ import { HOTKEYS, matchesHotkey } from '@/constants/commands';
 import type { AnswerPlace } from '@/contexts/answered-context';
 import { useWorkNavigation } from '@/contexts/work-context';
 import { useActivityBuckets } from '@/hooks/use-activity-buckets';
-import { TAKE_BACK_MS, useArchiveWithUndo } from '@/hooks/use-archive-execution';
+import { TAKE_BACK_MS } from '@/hooks/use-archive-execution';
 import { stillWaiting } from '@/hooks/use-execution';
-import { useMarkSessionRead, useMarkSessionUnread, useRailSessions, useSettleAsk, useWorkspaces } from '@/hooks/use-workspaces';
+import { useRailSessions, useWorkspaces } from '@/hooks/use-workspaces';
 import { startedByOfActivity } from '@/lib/sessions/activity-buckets';
 import { stackStartedChats, type StartedBy } from '@/lib/sessions/started-by';
 import {
-  BOARD_COLUMNS, WORK_COLUMNS, answeredCard, boardColumns, finishInRun, hasMovedOn, holdAnswered, holdOpenCard, lineOf, ofAgent, runPlace, startRun, visitRun, workColumns,
+  BOARD_COLUMNS, WORK_COLUMNS, answeredCard, boardColumns, finishInRun, hasMovedOn, holdAnswered, holdOpenCard, holds, lineOf, ofAgent, runPlace, startRun, visitRun, workColumns,
   type AnsweredCard, type BoardColumnId, type BoardRun, type WorkColumnId, type WorkColumns, type WorkItem,
 } from '@/lib/sessions/work-board';
-import { isSessionUnread } from '@/lib/utils/session-sort';
 import { cn } from '@/lib/utils';
 import { BoardChat } from './board-chat';
 import { BoardMotion } from './board-motion';
+import { useWorkActions } from './use-work-actions';
 import { WorkCard, workItemIdentity } from './work-card';
 
 const COLUMN: Record<WorkColumnId, { label: string; dot: string; empty: string }> = {
@@ -241,12 +241,6 @@ function Stack({ startedBy, keys, holdOpen, children }: { startedBy: StartedBy; 
   </div>;
 }
 
-/** The tabs of an item with a reply you haven't read. */
-function unreadTabs({ row }: WorkItem): string[] {
-  if (row.kind === 'agent') return [row.id];
-  return [row.session, ...(row.session.otherTabs ?? [])].filter(isSessionUnread).map((tab) => tab.id);
-}
-
 /**
  * Cards answered from here whose agents haven't started yet, kept where they
  * were until they show up somewhere else (`holdAnswered`), or long enough
@@ -265,48 +259,6 @@ function useAnswered(columns: WorkColumns) {
     setTimeout(() => setAnswered((prev) => (prev.get(key) === card ? new Map([...prev].filter(([other]) => other !== key)) : prev)), ANSWERED_MS);
   }, []);
   return { answered, hold, showingRef };
-}
-
-/** What a card or the open chat can do to its chat without a reply. `finish` moves the open chat on. */
-function useWorkActions(finish: (key: string, answered?: string) => void) {
-  const markRead = useMarkSessionRead();
-  const markUnread = useMarkSessionUnread();
-  const settleAsk = useSettleAsk();
-  const { archive } = useArchiveWithUndo();
-  const read = (item: WorkItem) => { for (const id of unreadTabs(item)) markRead.mutate(id); };
-  return {
-    read,
-    settle: (item: WorkItem) => {
-      const { chatId: id, turnStatus } = item;
-      if (!turnStatus) return;
-      const { at, line } = turnStatus;
-      // Only the tab that asked: news in another is still news.
-      const wasUnread = unreadTabs(item).includes(id);
-      settleAsk.mutateAsync({ id, at, settled: true }).then(({ turnStatus: now }) => {
-        // Answered somewhere else meanwhile, or it has asked something else since, which stays.
-        if (now?.at !== at) { if (now) toast('It has something new for you', { description: now.line }); return; }
-        if (wasUnread) markRead.mutate(id);
-        finish(item.key, id);
-        toast('Taken off Needs you', {
-          description: line,
-          duration: TAKE_BACK_MS,
-          action: { label: 'Undo', onClick: () => {
-            settleAsk.mutate({ id, at, settled: false });
-            if (wasUnread) markUnread.mutate(id);
-          } },
-        });
-      }, () => { /* It says so, and the ask is back. */ });
-    },
-    /** Null for a main chat, which isn't archived from here. */
-    archiver: (item: WorkItem) => {
-      if (item.row.kind === 'agent') return null;
-      const { session } = item.row;
-      return () => {
-        finish(item.key);
-        void archive({ id: session.id, executionId: session.executionId, workspaceId: session.workspaceId, label: workItemIdentity(item).title });
-      };
-    },
-  };
 }
 
 /**
@@ -436,9 +388,4 @@ function useRun(chatId: string | null, agent: { id: string; name: string } | nul
       else showChat(elsewhere ? item.chatId : null);
     },
   };
-}
-
-/** Whether a chat is one of an item's tabs. */
-function holds({ row, chatId }: WorkItem, id: string): boolean {
-  return chatId === id || row.id === id || (row.kind === 'execution' && !!row.session.otherTabs?.some((tab) => tab.id === id));
 }

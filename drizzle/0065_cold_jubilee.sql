@@ -1,0 +1,1 @@
+ALTER TABLE `decks` ADD `shown` text DEFAULT '[]' NOT NULL;

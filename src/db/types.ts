@@ -26,7 +26,7 @@ export type MemberPreferencesRecord = InferSelectModel<typeof memberPreferences>
 export type UpdateMemberPreferencesInput = Pick<InferInsertModel<typeof memberPreferences>, 'voiceAutoSend' | 'voiceModel' | 'modelFavorites'>;
 export type MemberChatViewRecord = InferSelectModel<typeof memberChatViews>;
 export type MemberExecutionViewRecord = InferSelectModel<typeof memberExecutionViews>;
-export type { DeckItem, DeckAlternative, DeckChange, DeckOrigin, CalendarBlock, Attachment, StoredAttachment, RunArtifactRef, PreviewUrl, EntityVersionSnapshot, StoredNotificationEvent, StoredRenderedNotification, TriageDraft, StreamAutonomyConfig, StreamAutonomyLevel, TriageDisposition, LifecycleCommandResult } from '@/lib/db/schema';
+export type { DeckItem, DeckChatItem, DeckEntry, DeckAlternative, DeckChange, DeckOrigin, CalendarBlock, Attachment, StoredAttachment, RunArtifactRef, PreviewUrl, EntityVersionSnapshot, StoredNotificationEvent, StoredRenderedNotification, TriageDraft, StreamAutonomyConfig, StreamAutonomyLevel, TriageDisposition, LifecycleCommandResult } from '@/lib/db/schema';
 
 /**
  * Override the `attachments` column type on a record. Drizzle infers the

@@ -84,7 +84,7 @@ it('knows at once about one merged from Ri, instead of going by what GitHub said
   expect((await read(ask.id)).over).toBe(false);
   github({ [ask.keys[0]]: 'MERGED' });
   expect((await read(ask.id)).over).toBe(false);
-  const { forgetPull } = await import('./ask-pulls');
+  const { forgetPull } = await import('@/lib/sessions/ask-pulls');
   forgetPull(Number(ask.keys[0].split('#')[1]));
   expect((await read(ask.id)).over).toBe(true);
 });

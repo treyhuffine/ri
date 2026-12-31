@@ -20,7 +20,10 @@ beforeAll(async () => {
       export const useCompleteTask=()=>({});`,
     '@/lib/trpc/client': `
       const deck={id:'d1',updatedAt:'1',createdAt:'2026-01-05 08:00:00',items:['One','Two'].map(taskId=>({taskId,rationale:''})),alternatives:[],changes:[]};
-      window.saved=()=>deck.items.map(item=>item.taskId);
+      window.saved=()=>deck.items.map(item=>item.taskId??'chat '+item.chatId);
+      window.withChat=()=>{deck.items.splice(1,0,{chatId:'c',rationale:'It waits',askedAt:'monday',source:'ai'});deck.updatedAt=String(+deck.updatedAt+1);window.announce({entity:'deck',id:'d1'})};
+      window.option=taskId=>{deck.alternatives=[{taskId,reason:'Room for it'}];deck.updatedAt=String(+deck.updatedAt+1);window.announce({entity:'deck',id:'d1'})};
+      window.yours=()=>deck.items.filter(item=>item.source==='user').map(item=>item.taskId);
       window.asleep=ids=>{deck.items=ids.map(taskId=>({taskId,rationale:''}));deck.updatedAt=String(+deck.updatedAt+1)};
       window.elsewhere=ids=>{deck.items=ids.map(taskId=>({taskId,rationale:''}));deck.updatedAt=String(+deck.updatedAt+1);window.announce({entity:'deck',id:'d1'})};
       const read={query:async()=>structuredClone(deck)};
@@ -28,10 +31,11 @@ beforeAll(async () => {
     '@/lib/trpc/request-options': `export const rpcQuery=value=>value;`,
     '@/lib/realtime/page-stream': `const listeners=new Set();window.announce=(data,event='entity_updated')=>listeners.forEach(fn=>fn(event,data));
       export const pageStream=()=>({subscribeGlobal(fn){listeners.add(fn);return()=>listeners.delete(fn)}});`,
-    './deck-today': `export const DeckToday=({items,onReorder})=><><ol>{items.map(item=><li key={item.id}>{item.title}</li>)}</ol><button onClick={()=>onReorder([...items].reverse())}>Reverse</button></>;`,
+    './deck-today': `export const DeckToday=({items,onReorder,onNotToday})=>{const tasks=items.filter(item=>!item.chatId);return<><ol>{tasks.map(item=><li key={item.id}>{item.title}</li>)}</ol>
+      <button onClick={()=>onReorder([...tasks].reverse())}>Reverse</button><button onClick={()=>onNotToday('chat:c')}>Chat not today</button></>};`,
     './check-in-intake': nothing('CheckInIntake'), './current-work-section': nothing('CurrentWorkSection'), './deadline-band': nothing('DeadlineBand'),
     './deck-add-bar': nothing('DeckAddBar'), './deck-conductor': `export const DeckConductor=({onAreaFilterChange})=><button onClick={()=>onAreaFilterChange('work')}>Only work</button>;`, './deck-day-bar': nothing('DeckDayBar'),
-    './deck-interrupt-banner': nothing('DeckInterruptBanner'), './deck-more-options': nothing('DeckMoreOptions'), './deck-task-browser': nothing('DeckTaskBrowser'),
+    './deck-interrupt-banner': nothing('DeckInterruptBanner'), './deck-more-options': `export const DeckMoreOptions=({alternatives,onPromote})=>alternatives.map(one=><button key={one.id} onClick={()=>onPromote(one.id,'alternative')}>Add {one.title}</button>);`, './deck-task-browser': nothing('DeckTaskBrowser'),
   };
   fixture = await browserFixture(`
     import {createRoot} from 'react-dom/client';
@@ -96,6 +100,30 @@ it('keeps the cards a filter hides where they are in a reorder', () => deck(asyn
   await page.getByRole('button', { name: 'Reverse' }).click();
   await shows(page, ['Two', 'One']);
   await expect.poll(() => page.evaluate('window.saved()')).toEqual(['Two', 'Hidden', 'One']);
+}));
+
+it('keeps a chat in its place in every save, shown or not, until you take it off', () => deck(async (page) => {
+  const saved = (items: string[]) => expect.poll(() => page.evaluate('window.saved()')).toEqual(items);
+  await page.evaluate('window.withChat()');
+  await saved(['One', 'chat c', 'Two']);
+  await page.waitForTimeout(200);
+  // Without Three tabs only the tasks are drawn, and moved.
+  await page.getByRole('button', { name: 'Reverse' }).click();
+  await saved(['Two', 'chat c', 'One']);
+  await page.evaluate(`window.elsewhere(['One','Two'])`);
+  await shows(page, ['One', 'Two']);
+  await page.evaluate('window.withChat()');
+  await page.waitForTimeout(200);
+  await page.getByRole('button', { name: 'Chat not today' }).click();
+  await saved(['One', 'Two']);
+}));
+
+it('saves what you add from More options as yours, so it never rests', () => deck(async (page) => {
+  await page.evaluate(`window.taskArrives('New')`);
+  await page.evaluate(`window.option('New')`);
+  await page.getByRole('button', { name: 'Add New' }).click();
+  await shows(page, ['One', 'Two', 'New']);
+  await expect.poll(() => page.evaluate('window.yours()')).toEqual(['New']);
 }));
 
 it('knows every active task, however many there are, so a save never drops a card it could not draw', () => deck(async (page) => {

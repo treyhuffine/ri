@@ -15,12 +15,15 @@ import { summarizeDeckChanges } from '@/lib/deck/change-summary';
 import { HeartbeatChip, useHeartbeatDeckSignal } from '@/components/heartbeat/heartbeat-chip';
 import { CurrentWorkSection } from './current-work-section';
 import { DeckStack } from './deck-stack';
+import { DeckWithChats, type DeckFilters } from './deck-with-chats';
 import { DeckVersionList, type DeckVersionSummary } from './deck-versions';
-import type { DeckItem, DeckChangeView } from '@/types/dashboard';
+import { deckTasks } from '@/lib/deck/entries';
+import type { DeckCard, DeckItem, DeckChangeView } from '@/types/dashboard';
 import { Tip } from '@/components/ui/tip';
 
 interface DeckTodayProps {
-  items: DeckItem[];
+  /** Tasks, and the chats waiting on you among them, which show only with Three tabs on. */
+  items: DeckCard[];
   framing?: string;
   /** This deck version's change log — summarized as quiet header meta. */
   changes: DeckChangeView[];
@@ -34,10 +37,12 @@ interface DeckTodayProps {
   onStart: (id: string) => void;
   onNotToday: (id: string) => void;
   onFocus?: (id: string) => void;
-  onReorder: (items: DeckItem[]) => void;
+  onReorder: (items: DeckCard[]) => void;
   onSubtaskComplete: (itemId: string, subtaskId: string) => void;
   onSubtaskDefer: (itemId: string, subtaskId: string) => void;
   onSubtaskFocus?: (itemId: string, subtaskId: string) => void;
+  /** The filters on, which the tasks in `items` have been through. */
+  filters: DeckFilters;
 }
 
 /**
@@ -74,6 +79,7 @@ export function DeckToday({
   onSubtaskComplete,
   onSubtaskDefer,
   onSubtaskFocus,
+  filters,
 }: DeckTodayProps) {
   const [open, setOpen] = useState<'work' | 'done' | null>(null);
   const [framingOpen, setFramingOpen] = useState(false);
@@ -107,7 +113,7 @@ export function DeckToday({
   const heartbeatSignal = useHeartbeatDeckSignal();
   const doneCount = completedItems.length;
 
-  const { setPanelTab, focusedPanel } = useDashboard();
+  const { setPanelTab, focusedPanel, homeTabs } = useDashboard();
   const openStream = () => setPanelTab(focusedPanel, 'stream');
 
   // Header meta: what changed since the last deck, in the band's quiet voice.
@@ -116,6 +122,17 @@ export function DeckToday({
     return (fromCalendar ? ['adjusted for calendar', ...parts] : parts).join(' · ');
   }, [changes]);
   const hasHistory = versions.length > 1;
+
+  const tasks = deckTasks(items);
+  const stack = { deckId: currentDeckId, onComplete, onStart, onNotToday, onFocus, onReorder, onSubtaskComplete, onSubtaskDefer, onSubtaskFocus };
+  const empty = (
+    <Card padding="lg" density="comfortable" className="text-center">
+      <p className="text-sm font-medium text-foreground">Nothing queued right now</p>
+      <p className="mt-1 text-[11px] text-muted-foreground">
+        Add a task at the top to start today&apos;s deck.
+      </p>
+    </Card>
+  );
 
   const hasStatus = inProgressCount > 0 || triageCount > 0 || !!unseenDigest || doneCount > 0 || !!heartbeatSignal;
 
@@ -216,26 +233,9 @@ export function DeckToday({
       )}
 
       {/* ── The ranked stack: flat and whole. Nothing is the "top" task. ── */}
-      {items.length > 0 ? (
-        <DeckStack
-          items={items}
-          onComplete={onComplete}
-          onStart={onStart}
-          onNotToday={onNotToday}
-          onFocus={onFocus}
-          onReorder={onReorder}
-          onSubtaskComplete={onSubtaskComplete}
-          onSubtaskDefer={onSubtaskDefer}
-          onSubtaskFocus={onSubtaskFocus}
-        />
-      ) : (
-        <Card padding="lg" density="comfortable" className="text-center">
-          <p className="text-sm font-medium text-foreground">Nothing queued right now</p>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            Add a task at the top to start today&apos;s deck.
-          </p>
-        </Card>
-      )}
+      {homeTabs
+        ? <DeckWithChats {...stack} items={items} filters={filters} empty={empty} />
+        : tasks.length > 0 ? <DeckStack {...stack} items={tasks} /> : empty}
     </section>
   );
 }
