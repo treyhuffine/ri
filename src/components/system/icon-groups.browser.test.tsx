@@ -17,10 +17,10 @@ beforeAll(async () => {
       <div id="menu-fixture"><CreateMenu/></div><StreamList/><HomePhoneBar tabs={[{id:'create',label:'',icon:Plus,onClick(){window.created=true}}]}/>
     </main></TipProvider>);
   `, [{ name: 'group-data', setup(build) {
-    build.onResolve({ filter: /^@\/(?:contexts\/dashboard-context|hooks\/use-(?:stream|tasks|notes|agents-tab-work|activity-buckets|start-skill)|components\/(?:team\/team-context|home\/home-context))$/ }, args => ({ path: args.path, namespace: 'group-data' }));
+    build.onResolve({ filter: /^@\/(?:contexts\/dashboard-context|hooks\/use-(?:stream|tasks|notes|agents-tab-work|start-skill)|components\/(?:team\/team-context|home\/home-context))$/ }, args => ({ path: args.path, namespace: 'group-data' }));
     build.onLoad({ filter: /.*/, namespace: 'group-data' }, () => ({ loader: 'js', contents: `
       export const useAgentsTabWork=()=>({counts:{blocked:0,working:0,unread:0}});
-      export const useActivityBuckets=()=>({});export const useOptionalTeam=()=>null;export const useTeamNav=()=>({show(){}});export const useOptionalHomeContext=()=>null;
+      export const useOptionalTeam=()=>null;export const useTeamNav=()=>({show(){}});export const useOptionalHomeContext=()=>null;
       export const useDashboard=()=>({theme:'light',openTask(){},openNote(){}});
       export const useStartSkill=()=>({});export const useCreateNote=()=>({});export const useCreateTask=()=>({});export const useTasks=()=>({data:[]});export const useDeadlines=()=>({data:[]});export const useNotes=()=>({data:[]});
       export const useStream=()=>({data:[{id:'capture',status:'pending',source:'capture',media:'text',rawText:'Call the printer about the proof',createdAt:'2026-11-20T10:00:00Z',outcomes:[],attachments:[]}]});

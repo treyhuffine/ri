@@ -90,21 +90,23 @@ The top bar sorts your chats so you can see at a glance what needs you: **Needs 
 
 ### Answer your agents from Home
 
-When several agents have come back to you, going to each chat and back takes longer than the answers do. Home can show them all on one board instead. This is a trial and starts off. To try it, open **Settings**, then **General**, and turn on **Three tabs**. The choice belongs to the browser or app you set it in, and turning it off puts Home back as it was.
+When several agents have come back to you, going to each chat and back takes longer than the answers do. Home can show them all on one board instead. This is a trial for computers and tablets, and it starts off. To try it, open **Settings**, then **General**, and turn on **Three tabs**. The choice belongs to the browser or app you set it in, and turning it off puts Home back as it was.
 
-Home then has three tabs, at the top of the page on a computer and at the bottom on a phone:
+Home then has three tabs at the top of the page:
 
-- **Today:** your main chat, with the [deck](/docs/concepts/deck) beside it.
+- **Coordinator:** your main chat, with the [deck](/docs/concepts/deck) beside it.
 - **Board:** what your agents need from you. The number on the tab is how many are waiting. In a chat, the number is on **Board** in the rail, which takes you back here.
 - **My work:** your own tasks, with your notes or stream beside them.
 
 **Board** has three columns. **Needs you** holds questions an agent is stopped on and anything a chat asked for when it finished, with the quick ones first. **Finished** holds new replies that ask nothing. **Working** shows who's in the middle of something. Each card says what the chat needs, how much of your time it takes, and why it matters.
 
+To clear one project at a time, choose its agent from **All agents** at the right of the tabs. The list says how many of each agent's chats need you. The number on the tab still counts everyone's, so you can see when others are waiting.
+
 Click a card and its chat slides over the board. Once you answer, the next one comes up, and after the last you're back at the board. The arrows at the top move through the column without answering. **Full view** opens the chat by itself, and Back returns you to the board.
 
 Cards move as your chats do. Answer one and it goes over to **Working** once its agent starts. When an agent finishes, its card comes back to **Finished** or **Needs you**.
 
-On a computer, point at a card for a shorter way:
+With a mouse, point at a card for a shorter way:
 
 - **Reply** answers right there. If the agent gave you choices, they're buttons.
 - **Done** takes it off **Needs you** without sending a message, for something you already did. If all a chat wanted was for you to merge its pull requests, it leaves by itself once they're merged.

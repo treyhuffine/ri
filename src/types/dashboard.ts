@@ -9,7 +9,7 @@ export type AgentTab = 'overview' | 'started' | 'files' | 'preview' | 'browser' 
 export const AGENT_TABS: readonly AgentTab[] = ['overview', 'started', 'files', 'preview', 'browser', 'review', 'setup'];
 
 /** Home's tabs, with the three-tab trial on (docs/home-tabs.md). */
-export type HomeTab = 'today' | 'board' | 'work';
+export type HomeTab = 'coordinator' | 'board' | 'work';
 
 /**
  * What fills the main area: Home (the deck and chat panels, or one of its
@@ -25,7 +25,7 @@ export type HomeTab = 'today' | 'board' | 'work';
  */
 export type ActiveView =
   | { kind: 'apps'; route: string; query?: Record<string, string> }
-  | { kind: 'home'; tab?: Exclude<HomeTab, 'today'>; chat?: string }
+  | { kind: 'home'; tab?: Exclude<HomeTab, 'coordinator'>; chat?: string }
   | { kind: 'agent'; id: string; tab?: AgentTab; chat?: string; message?: string }
   | { kind: 'execution'; id: string; eventId?: string; history?: boolean }
   | { kind: 'skill'; ref: string }

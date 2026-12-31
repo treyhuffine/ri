@@ -2,7 +2,6 @@
 
 import { useDashboard } from '@/contexts/dashboard-context';
 import { ContentPanel } from '@/components/dashboard/content-panel';
-import { HomeTabScreen } from '@/components/dashboard/home-tabs';
 import { ExecutionView } from '@/components/executions/execution-view';
 import { AgentView } from '@/components/agents/agent-view';
 import { AppsShell } from '@/components/apps/apps-shell';
@@ -17,7 +16,7 @@ import { useOptionalTeam, useTeamNav } from '@/components/team/team-context';
 import { openChatSearch } from '@/components/workspaces/chat-search-store';
 
 export function MobileLayout() {
-  const { mobileTab, activeSessionId, activeView, goHome, homeTab } = useDashboard();
+  const { mobileTab, activeSessionId, activeView, goHome } = useDashboard();
   const team = useOptionalTeam();
   const nav = useTeamNav();
   const backToAgents = team ? () => nav.show('agents') : goHome;
@@ -38,10 +37,6 @@ export function MobileLayout() {
   // a Chat / Skill switch.
   const skillRef = activeView.kind === 'skill' ? activeView.ref : null;
 
-  const onHomeTab = homeTab !== null && (mobileTab === 'chat' || mobileTab === 'deck');
-  // A chat open over the Board has the screen, as one on its own page does.
-  const overBoard = onHomeTab && activeView.kind === 'home' && !!activeView.chat;
-
   const renderContent = () => {
     if (appRoute !== null) return <AppsShell route={appRoute}/>;
     // The Notes & tasks page is for a wider window. Here its address with
@@ -56,8 +51,6 @@ export function MobileLayout() {
     if (mobileTab === 'agents' && skillRef) {
       return <SkillView skillRef={skillRef} onBack={goHome} assumeNarrow />;
     }
-    // Chat and Deck are both in Today, and Board and My work beside it.
-    if (onHomeTab) return <HomeTabScreen narrow="phone" />;
     switch (mobileTab) {
       case 'review':
         return <ContentPanel panelId="a" mobileTab={team ? 'chat' : 'review'} />;
@@ -80,7 +73,7 @@ export function MobileLayout() {
 
   // Hide the search/inbox top bar while in an execution chat — the
   // ExecutionHeader already serves as the page header on that screen.
-  const showTopBar = !overBoard && !(mobileTab === 'agents' && (isExecutionActive || agentId || skillRef || appRoute !== null));
+  const showTopBar = !(mobileTab === 'agents' && (isExecutionActive || agentId || skillRef || appRoute !== null));
 
   if (activeView.kind === 'documents' && activeView.doc) return <PhoneDocument doc={activeView.doc} />;
 

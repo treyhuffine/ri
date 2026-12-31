@@ -15,13 +15,13 @@ export const HOME_VIEW: ActiveView = { kind: 'home' };
 
 /** One of Home's tabs, with `chat` open over Board. */
 export function homeView(tab: HomeTab, chat?: string | null): ActiveView {
-  if (tab === 'today') return HOME_VIEW;
+  if (tab === 'coordinator') return HOME_VIEW;
   return { kind: 'home', tab, ...(tab === 'board' && chat ? { chat } : {}) };
 }
 
 /** The Home tab on screen, or null outside Home. */
 export function homeTabOf(view: ActiveView): HomeTab | null {
-  return view.kind === 'home' ? view.tab ?? 'today' : null;
+  return view.kind === 'home' ? view.tab ?? 'coordinator' : null;
 }
 
 /**

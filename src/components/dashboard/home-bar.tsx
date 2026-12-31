@@ -10,10 +10,7 @@ import { HOTKEYS } from '@/constants/commands';
 import { useDashboard } from '@/contexts/dashboard-context';
 import { useActivityBuckets } from '@/hooks/use-activity-buckets';
 import { workColumns } from '@/lib/sessions/work-board';
-import type { HomeTab } from '@/types/dashboard';
 import { MORE_TABS } from './panel-tabs';
-
-export const HOME_TAB_LABELS: Record<HomeTab, string> = { today: 'Today', board: 'Board', work: 'My work' };
 
 /** How many chats wait on you: the count on Board's tab, and on the rail's Board away from Home. */
 export function useNeedsYouCount(): number {
@@ -25,8 +22,7 @@ export function useNeedsYouCount(): number {
  * The bar across the top of Home (docs/home-tabs.md): its tabs, then what the
  * tab on screen brings (`children`), so a tab's own choices don't need a
  * second strip under this one. It's part of Home, not of the top bar, which
- * is on every screen and has no room to spare. A phone has the tabs in its
- * tab bar instead.
+ * is on every screen and has no room to spare.
  */
 export function HomePageBar({ children }: { children?: ReactNode }) {
   const { homeTab, openHomeTab } = useDashboard();
@@ -35,10 +31,10 @@ export function HomePageBar({ children }: { children?: ReactNode }) {
     <div className="flex h-10 shrink-0 items-center gap-3 border-b border-border px-3">
       <SegmentedControl mode="choice" ariaLabel="Home" value={homeTab} onChange={openHomeTab} grow={false}
         options={[
-          { value: 'today', label: HOME_TAB_LABELS.today },
-          { value: 'board', label: HOME_TAB_LABELS.board, count: needsYou, hint: 'What your agents need from you', shortcut: HOTKEYS.agentBoard.label,
+          { value: 'coordinator', label: 'Coordinator', hint: 'Your main chat and your deck' },
+          { value: 'board', label: 'Board', count: needsYou, hint: 'What your agents need from you', shortcut: HOTKEYS.agentBoard.label,
             ...(needsYou > 0 ? { ariaLabel: `Board, ${needsYou} ${needsYou === 1 ? 'needs' : 'need'} you` } : {}) },
-          { value: 'work', label: HOME_TAB_LABELS.work },
+          { value: 'work', label: 'My work' },
         ]} />
       {children && <div className="ml-auto flex min-w-0 items-center gap-2">{children}</div>}
     </div>

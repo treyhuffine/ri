@@ -99,6 +99,31 @@ export function workColumns(buckets: ActivityBuckets): WorkColumns {
   return columns;
 }
 
+// ─── One agent ────────────────────────────────────────────────
+
+/** The agent an item is one of the chats of. */
+export function agentOf({ row }: WorkItem): string | null {
+  return row.kind === 'agent' ? row.item.workspace.id : row.session.workspaceId;
+}
+
+/** The columns with one agent's chats in them, or everyone's. */
+export function ofAgent(columns: WorkColumns, agentId: string | null): WorkColumns {
+  if (!agentId) return columns;
+  return Object.fromEntries(WORK_COLUMNS.map((id) => [id, columns[id].filter((item) => agentOf(item) === agentId)])) as WorkColumns;
+}
+
+/** The agents with something on the board and how many of their chats wait on you, the most first. */
+export function agentsOnBoard(columns: WorkColumns): { id: string; needsYou: number }[] {
+  const found = new Map<string, number>();
+  for (const column of BOARD_COLUMNS) {
+    for (const item of columns[column]) {
+      const id = agentOf(item);
+      if (id) found.set(id, (found.get(id) ?? 0) + (column === 'needsYou' ? 1 : 0));
+    }
+  }
+  return [...found].map(([id, needsYou]) => ({ id, needsYou })).sort((a, b) => b.needsYou - a.needsYou);
+}
+
 // ─── Going through a column ───────────────────────────────────
 
 /**

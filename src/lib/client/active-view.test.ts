@@ -54,7 +54,7 @@ describe('viewFromSearchParams', () => {
   });
 
   it('names the tab on screen, and none outside Home', () => {
-    expect([HOME_VIEW, homeView('board', 'c-1'), homeView('work'), executionView('s-1')].map(homeTabOf)).toEqual(['today', 'board', 'work', null]);
+    expect([HOME_VIEW, homeView('board', 'c-1'), homeView('work'), executionView('s-1')].map(homeTabOf)).toEqual(['coordinator', 'board', 'work', null]);
   });
 
   it('lets session win when a URL carries both', () => {

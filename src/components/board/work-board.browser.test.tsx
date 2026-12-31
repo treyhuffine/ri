@@ -67,14 +67,13 @@ beforeAll(async () => {
       useRailContextHydrate();
       const home = useDashboard();
       const tier = useViewportTier();
-      const narrow = tier === 'desktop' ? undefined : tier;
       window.home = home;
       return <div className="flex h-dvh flex-col">
         <main className="flex min-h-0 flex-1 flex-col">
           {home.activeSessionId ? <p>Page: {home.activeSessionId} <button onClick={home.goHome}>Close chat</button></p>
-            : tier && (home.homeTab ? <HomeTabScreen narrow={narrow} /> : <PanelLayout />)}
+            : tier && (home.homeTab ? <HomeTabScreen tablet={tier === 'tablet'} /> : <PanelLayout />)}
         </main>
-        {narrow && <MobileTabBar />}
+        {tier === 'phone' && <MobileTabBar />}
       </div>;
     }
     const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -90,6 +89,7 @@ const LONG = 'a-name-with-no-spaces-in-it-at-all-'.repeat(8);
 interface Row { id: string; label: string; turnStatus: ChatTurnStatus | null; lastActivityAt: string; lastOutcomeEventAt: string | null; lastViewedAt: string | null; [key: string]: unknown }
 interface Sent { id: string; content: string; sentFrom?: string }
 let rows: Row[];
+let agents: { id: string; name: string; attachments: []; emoji: string; areaId: null }[];
 let pending: Set<string>;
 let running: Set<string>;
 let sent: Sent[];
@@ -121,6 +121,7 @@ beforeEach(() => {
     row('tests', 'Slow tests', 7),
     row('old', 'Something read', 8),
   ];
+  agents = [{ id: 'shop', name: 'Coffee shop', attachments: [], emoji: '☕', areaId: null }, { id: 'garden', name: 'Garden club', attachments: [], emoji: '🌱', areaId: null }];
   pending = new Set(['seeds']);
   running = new Set(['tests']);
   sent = [];
@@ -150,7 +151,7 @@ async function home(route: Route) {
   const reply = (data: unknown) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ result: { data } }) });
   switch (procedure) {
     case 'sessions.railGet': return reply({ sessions: rows, pendingSessionIds: [...pending], runningSessionIds: [...running], continuingSessionIds: [], backgroundSessionIds: [], backgroundChats: [], mainChats: [], homeChat: null, resultReviewAttention: [] });
-    case 'workspaces.list': return reply([{ id: 'shop', name: 'Coffee shop', attachments: [], emoji: '☕', areaId: null }]);
+    case 'workspaces.list': return reply(agents);
     case 'sessions.boardCardGet': return reply(cards[id] ?? { lastReply: null, nextStep: null, decision: null });
     case 'sessions.askPullsGet': return reply(asked[id] ?? { pulls: [], over: false });
     case 'sessions.runtimeStatusGet': return reply({ canAnswer: true, canApprove: true });
@@ -166,7 +167,7 @@ async function home(route: Route) {
       return reply({ turnStatus: chat.turnStatus });
     }
     case 'sessions.archivePost': rows = rows.filter((r) => r.id !== id); return reply({ id });
-    case 'areas.list': case 'tasks.deadlines': return reply([]);
+    case 'areas.list': case 'tasks.deadlines': case 'sessions.needsReviewGet': return reply([]);
     case 'userState.list': return reply({});
     case 'sessions.get': return reply({ ...find(id), prNumber: find(id)?.prNumber ?? null });
     default: unknown.push(procedure); return reply(null);
@@ -243,6 +244,7 @@ it('keeps each card to what it asks, how big it is, and one line of why', async 
 it('goes between its three tabs, and Back, reload and closing a chat come back to the one you were on', async () => {
   const page = await open('');
   await page.getByText('Chat and deck').waitFor();
+  expect(await page.getByRole('group', { name: 'Home' }).getByRole('button').allInnerTexts()).toEqual(['Coordinator', 'Board\n4', 'My work']);
   await tab(page, 'Board, 4 need you').click();
   await column(page, 'Needs you').waitFor();
   expect(await address(page, 'home')).toBe('board');
@@ -473,15 +475,23 @@ it('is Home as it was until the trial is turned on', async () => {
 
 // ─── Motion ───────────────────────────────────────────────────
 
-interface Seen { copies: number; at: number[]; slid: boolean }
+interface Seen { copies: number; at: number[]; trip: [from: number, to: number] | null; slid: boolean }
 /** Watch every frame from here: what travels over the board, where it is, and whether anything slides within a column. */
 const watch = (page: Page) => page.evaluate(() => {
-  const seen = { copies: 0, at: [] as number[], slid: false };
+  const seen: Seen = { copies: 0, at: [], trip: null, slid: false };
   Object.assign(window, { seen });
   const look = () => {
     const over = [...document.querySelector('[data-board-motion]')?.children ?? []];
     seen.copies = Math.max(seen.copies, over.length);
-    if (over[0]) seen.at.push(over[0].getBoundingClientRect().left);
+    if (over[0]) {
+      const now = over[0].getBoundingClientRect().left;
+      seen.at.push(now);
+      // Where it set out from and where it's going, whichever frame this is.
+      const by = (transform: string) => new DOMMatrix(transform).m41;
+      const path = over[0].getAnimations().flatMap((one) => (one.effect as KeyframeEffect).getKeyframes()).findLast((frame) => String(frame.transform ?? 'none') !== 'none');
+      const start = now - by(getComputedStyle(over[0]).transform);
+      if (path) seen.trip = [start, start + by(String(path.transform))];
+    }
     seen.slid ||= document.getAnimations().some((animation) => animation.id === 'board-shift');
     requestAnimationFrame(look);
   };
@@ -506,12 +516,11 @@ it('takes a card to its new column, from where it was, and closes the gap behind
   await changed(page);
   await expect.poll(() => titles(page, 'Working')).toEqual(['Fix the sync', 'Slow tests']);
   await landed(page, 'Fix the sync');
-  const { at, slid } = await seen(page);
-  // It starts out of the column it left, only ever goes toward the one it's going to, and ends in it.
-  expect(at[0]).toBeGreaterThanOrEqual(from - 1);
-  expect(at[0]).toBeLessThan(from + (to - from) / 2);
+  const { at, trip, slid } = await seen(page);
+  // It sets out from the column it left, ends in the one it went to, and never turns back between them.
+  expect(Math.abs(trip![0] - from)).toBeLessThan(2);
+  expect(Math.abs(trip![1] - to)).toBeLessThan(2);
   expect(at).toEqual(at.toSorted((a, b) => a - b));
-  expect(at.at(-1)).toBeGreaterThan(from + (to - from) * 0.9);
   expect(slid).toBe(true);
   await closed(page);
 });
@@ -568,12 +577,12 @@ it("doesn't move anything as it loads, when a lot has changed, or for someone wh
   await watch(page);
   await card(page, 'Photo cleanup').getByText('Cleaned up two hundred').waitFor();
   await page.waitForTimeout(400);
-  expect(await seen(page)).toEqual({ copies: 0, at: [], slid: false });
+  expect(await seen(page)).toEqual({ copies: 0, at: [], trip: null, slid: false });
   // Away for lunch: five chats have moved on at once.
   for (const id of ['sync', 'page', 'plan', 'stock', 'photos']) take(id);
   await changed(page);
   await expect.poll(() => titles(page, 'Working')).toHaveLength(6);
-  expect(await seen(page)).toEqual({ copies: 0, at: [], slid: false });
+  expect(await seen(page)).toEqual({ copies: 0, at: [], trip: null, slid: false });
   await closed(page);
 
   rows.push(row('late', 'Late one', 1, ask('Pick a color', 1)));
@@ -583,43 +592,107 @@ it("doesn't move anything as it loads, when a lot has changed, or for someone wh
   take('late');
   await changed(page);
   await column(page, 'Working').getByRole('article', { name: 'Coffee shop: Late one' }).waitFor();
-  expect(await seen(page)).toEqual({ copies: 0, at: [], slid: false });
+  expect(await seen(page)).toEqual({ copies: 0, at: [], trip: null, slid: false });
   await closed(page);
 });
 
-it('has the same three tabs on a phone, a column at a time, with a chat over all of it', async () => {
-  const page = await open('', { width: 390, height: 844 });
-  await page.getByText('Panel: chat').waitFor();
-  await page.getByRole('group', { name: 'Today' }).getByRole('button', { name: 'Deck' }).click();
-  await page.getByText('Panel: deck').waitFor();
+it('leaves a phone as it was, whatever this browser chose', async () => {
+  const page = await open('?home=board', { width: 390, height: 844 });
+  await page.getByText('Home as it was').waitFor();
   const bar = page.getByRole('navigation', { name: 'Home' });
-  expect(await bar.getByRole('button').allInnerTexts()).toEqual(['Today', '4\nBoard', '', 'My work', 'More']);
-  await bar.getByRole('button', { name: 'My work' }).click();
-  await page.getByText('Panel: tasks').waitFor();
-  await bar.getByRole('button', { name: 'Board, 4 waiting on you' }).click();
-  await card(page, 'Landing page').waitFor();
-  expect(await column(page, 'Finished').count()).toBe(0);
-  await page.getByRole('group', { name: 'Board' }).getByRole('button', { name: 'Finished' }).click();
-  await card(page, 'Green stock').getByRole('button', { name: 'Two weeks of beans left' }).click();
-  await chat(page, 'stock').waitFor();
-  await page.waitForTimeout(250);
-  const [panel, board] = await Promise.all([page.locator('[data-board-chat]'), page.locator('[data-work-board]')].map((box) => box.boundingBox()));
-  expect(panel).toEqual(board);
-  // Tapping the tab you're on puts the chat away.
-  await bar.getByRole('button', { name: 'Board, 4 waiting on you' }).click();
-  await chat(page, 'stock').waitFor({ state: 'detached' });
+  await expect.poll(() => bar.getByRole('button').allInnerTexts()).toEqual(['Chat', '1\nAgents', '', 'Deck', 'More']);
+  expect(await page.locator('[data-work-board]').count()).toBe(0);
+  expect(await page.getByRole('group', { name: 'Home' }).count()).toBe(0);
+  // Agents is where it was, and closing a chat stays in it.
+  await bar.getByRole('button', { name: 'Agents' }).click();
+  await page.evaluate(() => { (window as unknown as { home: { openExecution: (id: string) => void } }).home.openExecution('page'); });
+  await page.getByText('Page: page').waitFor();
+  await page.getByRole('button', { name: 'Close chat' }).click();
+  await page.getByText('Home as it was').waitFor();
+  expect(await bar.getByRole('button', { name: 'Agents' }).getAttribute('aria-current')).toBe('page');
+  // The same window made wider has the tabs.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await tab(page, 'Board, 4 need you').waitFor();
   await closed(page);
 });
 
-it.each([['a phone', 390, 844], ['a desktop', 1280, 900]])('fits long names on %s without scrolling sideways', async (_name, width, height) => {
+// ─── One agent at a time ──────────────────────────────────────
+
+const garden = { workspaceId: 'garden', workspaceName: 'Garden club', workspaceEmoji: '🌱' };
+const agentMenu = (page: Page, now: string) => page.getByRole('button', { name: now, exact: true });
+async function pick(page: Page, now: string, next: string | RegExp) {
+  await agentMenu(page, now).click();
+  await page.getByRole('menuitemradio', { name: next }).click();
+}
+const allTitles = (page: Page, name: string) => column(page, name).getByRole('article').evaluateAll((all) => all.map((one) => one.getAttribute('aria-label')!));
+
+it('shows one agent at a time, and still counts everyone on the tab', async () => {
+  rows.push(
+    row('beds', 'Raised beds', 1, { ...garden, ...ask('Cedar or pine?', 1) }),
+    row('newsletter', 'Newsletter', 2, { ...garden, ...ask('Send it now?', 2, { effort: 'minutes' }) }),
+  );
+  const page = await open();
+  await tab(page, 'Board, 6 need you').waitFor();
+  // The agents with something here, the most waiting on you first.
+  await agentMenu(page, 'All agents').click();
+  expect(await page.getByRole('menuitemradio').evaluateAll((all) => all.map((one) => one.getAttribute('aria-label') ?? one.textContent))).toEqual(['All agents', 'Coffee shop, 4 need you', 'Garden club, 2 need you']);
+  await page.getByRole('menuitemradio', { name: 'Garden club' }).click();
+  await expect.poll(() => allTitles(page, 'Needs you')).toEqual(['Garden club: Raised beds', 'Garden club: Newsletter']);
+  await column(page, 'Finished').getByText('Nothing from Garden club').waitFor();
+  expect(await allTitles(page, 'Working')).toEqual([]);
+  expect(await tab(page, 'Board, 6 need you').count()).toBe(1);
+
+  // Going through the column stays with the agent, and so does the full view and back.
+  await column(page, 'Needs you').getByRole('button', { name: 'Cedar or pine?' }).click();
+  await page.getByText('Needs you · 1 of 2').waitFor();
+  await page.getByRole('button', { name: 'Full view' }).click();
+  await page.getByText('Page: beds').waitFor();
+  await page.goBack();
+  await agentMenu(page, 'Agent: Garden club').waitFor();
+  await page.getByText('Needs you · 1 of 2').waitFor();
+  await chat(page, 'beds').getByRole('textbox').fill('Cedar');
+  await chat(page, 'beds').getByRole('textbox').press('Enter');
+  await chat(page, 'newsletter').getByRole('textbox').fill('Send it');
+  await chat(page, 'newsletter').getByRole('textbox').press('Enter');
+  await page.getByText('That was the last one from Garden club').waitFor();
+  await expect.poll(() => allTitles(page, 'Working')).toEqual(['Garden club: Raised beds', 'Garden club: Newsletter']);
+  await tab(page, 'Board, 4 need you').waitFor();
+
+  // Another agent while a chat is open: on through that agent's.
+  await pick(page, 'Agent: Garden club', 'All agents');
+  await card(page, 'Fix the sync').getByRole('button', { name: 'Open the PR, or test it first?' }).click();
+  await page.getByText('Needs you · 2 of 4').waitFor();
+  await pick(page, 'All agents', /^Garden club/);
+  await expect.poll(() => allTitles(page, 'Needs you')).toEqual([]);
+  await chat(page, 'sync').waitFor();
+  await page.keyboard.press('Escape');
+  await chat(page, 'sync').waitFor({ state: 'detached' });
+  // It isn't kept: a fresh start has everything.
+  await page.reload();
+  await agentMenu(page, 'All agents').waitFor();
+  await card(page, 'Fix the sync').waitFor();
+  await closed(page);
+});
+
+it('has nothing to pick with one agent on the board', async () => {
+  const page = await open();
+  await card(page, 'Fix the sync').waitFor();
+  expect(await page.getByRole('button', { name: 'All agents' }).count()).toBe(0);
+  await closed(page);
+});
+
+it.each([['a tablet', 768, 1024], ['a desktop', 1280, 900]])('fits long names on %s without scrolling sideways', async (_name, width, height) => {
   find('sync').label = LONG;
   find('sync').workspaceName = LONG;
   find('sync').turnStatus = { ...find('sync').turnStatus!, line: LONG, unblocks: LONG };
   cards.sync = { lastReply: LONG, nextStep: null, decision: { question: LONG, options: [{ label: LONG.slice(0, 60), message: 'Yes' }, { label: LONG.slice(1, 60), message: 'No' }] } };
+  rows.push(row('beds', 'Raised beds', 1, { ...garden, ...ask('Cedar or pine?', 1) }));
+  agents[0].name = LONG;
   const page = await open('?home=board', { width, height });
+  await pick(page, 'All agents', new RegExp(LONG.slice(0, 30)));
   const long = page.getByRole('article', { name: LONG }).first();
   await long.waitFor();
-  const wide = () => page.evaluate(() => [...document.querySelectorAll('[data-board-card], [data-column] > div')].filter((box) => box.scrollWidth > box.clientWidth + 1).map((box) => `${box.tagName} ${box.scrollWidth}/${box.clientWidth}`));
+  const wide = () => page.evaluate(() => [...document.querySelectorAll('[data-board-card], [data-column] > div, [data-work-board]')].filter((box) => box.scrollWidth > box.clientWidth + 1).map((box) => `${box.tagName} ${box.scrollWidth}/${box.clientWidth}`));
   expect(await wide()).toEqual([]);
   await long.hover();
   await long.getByRole('button', { name: 'Reply' }).click();

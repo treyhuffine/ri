@@ -7,7 +7,6 @@ import { toast } from 'sonner';
 import { Button } from '@/components/system/button';
 import { Card } from '@/components/system/card';
 import { IconButton } from '@/components/system/icon-button';
-import { SegmentedControl } from '@/components/system/segmented-control';
 import { NearScreen } from '@/components/workspaces/near-screen';
 import { StartedGroupHeading } from '@/components/workspaces/started-group-heading';
 import { HOTKEYS, matchesHotkey } from '@/constants/commands';
@@ -15,12 +14,11 @@ import type { AnswerPlace } from '@/contexts/answered-context';
 import { useWorkNavigation } from '@/contexts/work-context';
 import { useActivityBuckets } from '@/hooks/use-activity-buckets';
 import { useArchiveExecution } from '@/hooks/use-archive-execution';
-import { useViewportTier } from '@/hooks/use-viewport-tier';
 import { useMarkSessionRead, useRailSessions, useSettleAsk, useWorkspaces } from '@/hooks/use-workspaces';
 import { startedByOfActivity } from '@/lib/sessions/activity-buckets';
 import { stackStartedChats, type StartedBy } from '@/lib/sessions/started-by';
 import {
-  BOARD_COLUMNS, WORK_COLUMNS, answeredCard, finishInRun, hasMovedOn, holdAnswered, holdOpenCard, runPlace, startRun, visitRun, workColumns,
+  BOARD_COLUMNS, WORK_COLUMNS, answeredCard, finishInRun, hasMovedOn, holdAnswered, holdOpenCard, ofAgent, runPlace, startRun, visitRun, workColumns,
   type AnsweredCard, type BoardColumnId, type BoardRun, type WorkColumnId, type WorkColumns, type WorkItem,
 } from '@/lib/sessions/work-board';
 import { isSessionUnread } from '@/lib/utils/session-sort';
@@ -47,33 +45,32 @@ const CARD_HEIGHT = 92;
  * has finished, or is running, a few lines each. A click slides the chat over
  * the board, and Reply opens a box on the one card you're answering, so there's
  * one thing open at a time and the rest is only to read.
- *
- * On a phone it's one column at a time.
  */
-export function WorkBoard({ chatId, onShowChat }: {
+export function WorkBoard({ chatId, agent, onShowChat }: {
   /** The chat open over the board. It's in the address (`?home=board&chat=`). */
   chatId: string | null;
+  /** The one agent whose chats it shows (`BoardAgentFilter`), or null for everyone's. */
+  agent: { id: string; name: string } | null;
   onShowChat: (chatId: string | null) => void;
 }) {
   const { recent, all } = useActivityBuckets();
   const rail = useRailSessions();
   const agents = useWorkspaces({ status: 'active' });
-  const phone = useViewportTier() === 'phone';
   const recentColumns = useMemo(() => workColumns(recent), [recent]);
   const allColumns = useMemo(() => workColumns(all), [all]);
   /** Columns showing their older chats too, for this visit. */
   const [older, setOlder] = useState<readonly BoardColumnId[]>([]);
   const shown = useMemo<WorkColumns>(() => ({ ...recentColumns, ...Object.fromEntries(older.map((id) => [id, allColumns[id]])) }), [recentColumns, allColumns, older]);
-  const [phoneColumn, setPhoneColumn] = useState<BoardColumnId>('needsYou');
   const [replying, setReplying] = useState<string | null>(null);
+  const agentId = agent?.id ?? null;
   const loading = rail.isPending || agents.isPending;
   const error = rail.isError || agents.isError;
 
   const boardRef = useRef<HTMLDivElement>(null);
   const { answered, hold, showingRef } = useAnswered(allColumns);
-  const run = useRun(chatId, shown, allColumns, loading, onShowChat, hold);
+  const run = useRun(chatId, agent, ofAgent(shown, agentId), allColumns, loading, onShowChat, hold);
   const { open, go, close, finish, current, column } = run;
-  const drawn = useMemo(() => holdAnswered(holdOpenCard(shown, run.run, allColumns), answered), [shown, run.run, allColumns, answered]);
+  const drawn = useMemo(() => ofAgent(holdAnswered(holdOpenCard(shown, run.run, allColumns), answered), agentId), [shown, run.run, allColumns, answered, agentId]);
   useEffect(() => { showingRef.current = drawn; });
   const actions = useWorkActions(finish);
 
@@ -98,35 +95,31 @@ export function WorkBoard({ chatId, onShowChat }: {
   );
 
   return <div data-work-board className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
-    {phone && <div className="shrink-0 px-3 pb-2">
-      <SegmentedControl mode="choice" size="touch" stretch distribution="natural" ariaLabel="Board" value={phoneColumn} onChange={setPhoneColumn}
-        options={BOARD_COLUMNS.map((id) => ({ value: id, label: COLUMN[id].label, count: drawn[id].length }))} />
-    </div>}
     {error && <div role="alert" className="px-4 py-2 text-xs text-destructive">
       Your chats could not be refreshed. <Button type="button" onClick={() => void Promise.all([rail.refetch(), agents.refetch()])} variant="link" size="sm">Try again</Button>
     </div>}
     <BoardMotion board={boardRef} still={!run.settled} layout={BOARD_COLUMNS.map((id) => drawn[id].map((item) => item.key).join(' ')).join('|')}
-      view={`${phone ? phoneColumn : ''}|${older.join(' ')}`}>
-    <div ref={boardRef} className="mx-auto flex min-h-0 w-full max-w-[104rem] flex-1 gap-4 overflow-x-auto px-3 md:px-4"
+      view={`${agentId ?? ''}|${older.join(' ')}`}>
+    <div ref={boardRef} className="mx-auto flex min-h-0 w-full max-w-[104rem] flex-1 gap-4 overflow-x-auto px-4"
       // The board around the cards puts the chat away, as it does a note slid over a page.
       onClick={(e) => { if (chatId && e.target instanceof Element && !e.target.closest('[data-board-card], button, a, textarea')) closeChat(); }}>
-      {BOARD_COLUMNS.filter((id) => !phone || id === phoneColumn).map((id) => {
+      {BOARD_COLUMNS.map((id) => {
         const { label, dot, empty } = COLUMN[id];
         const items = drawn[id];
-        const hidden = allColumns[id].length - recentColumns[id].length;
+        const hidden = ofAgent(allColumns, agentId)[id].length - ofAgent(recentColumns, agentId)[id].length;
         const showsOlder = older.includes(id);
         return <section key={id} aria-label={label} tabIndex={-1} data-column={id} className="group flex min-h-0 min-w-[13rem] flex-1 flex-col rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          {!phone && <div className="flex h-10 shrink-0 items-center gap-2 px-1 pt-1">
+          <div className="flex h-10 shrink-0 items-center gap-2 px-1 pt-1">
             <span aria-hidden className={cn('size-2 shrink-0 rounded-full', dot)} />
             <h2 className="text-[13px] font-semibold text-foreground">{label}</h2>
             <span className="flex-1 text-[13px] tabular-nums text-muted-foreground">{items.length || ''}</span>
             {id === 'finished' && items.length > 1 && (
               <IconButton type="button" size="sm" reveal label="Mark all as read" onClick={() => items.forEach(actions.read)}><CheckCheck /></IconButton>
             )}
-          </div>}
+          </div>
           <div data-board-list={id} className="scrolls-down min-h-0 flex-1 space-y-2 pb-4 [scrollbar-width:none]">
             {loading && !items.length ? <div aria-busy="true" aria-label={`Loading ${label}`} className="h-20 animate-pulse rounded-xl bg-muted" /> : null}
-            {!loading && !error && !items.length && <p className="px-1 py-2 text-[13px] text-muted-foreground">{empty}</p>}
+            {!loading && !error && !items.length && <p className="px-1 py-2 text-[13px] text-muted-foreground">{agent ? `Nothing from ${agent.name}` : empty}</p>}
             {id === 'needsYou'
               // An ask never folds away under the chat that started it: each one waits on you by itself.
               ? items.map((item) => card(item, id))
@@ -251,7 +244,7 @@ function useWorkActions(finish: (key: string) => void) {
  * and where it goes once the chat on screen is answered, settled or archived.
  * The open chat is in the address, so a reload picks up at the same chat.
  */
-function useRun(chatId: string | null, shown: WorkColumns, everything: WorkColumns, loading: boolean, showChat: (chatId: string | null) => void, hold: (key: string) => void) {
+function useRun(chatId: string | null, agent: { id: string; name: string } | null, shown: WorkColumns, everything: WorkColumns, loading: boolean, showChat: (chatId: string | null) => void, hold: (key: string) => void) {
   const qc = useQueryClient();
   const navigation = useWorkNavigation();
   const [run, setRun] = useState<BoardRun | null>(null);
@@ -262,11 +255,17 @@ function useRun(chatId: string | null, shown: WorkColumns, everything: WorkColum
   const settled = useDeferredValue(!loading, false);
 
   if (!chatId && run) setRun(null);
+  // Another agent's chats: go on through those, from the chat that's open.
+  const [ranFor, setRanFor] = useState(agent?.id);
+  if (ranFor !== agent?.id) {
+    setRanFor(agent?.id);
+    if (run?.current) setRun(startRun(shown, run.column, run.current));
+  }
   // Opened from the address: go on through the column the chat is in now.
   if (chatId && !run && settled) {
     const column = WORK_COLUMNS.find((id) => everything[id].some((item) => holds(item, chatId)));
     const key = column && everything[column].find((item) => holds(item, chatId))!.key;
-    setRun(column && key ? startRun(everything, column, key) : { column: 'needsYou', keys: shown.needsYou.map((item) => item.key), current: null, seen: [], done: [] });
+    setRun(column && key ? startRun(ofAgent(everything, agent?.id ?? null), column, key) : { column: 'needsYou', keys: shown.needsYou.map((item) => item.key), current: null, seen: [], done: [] });
   }
 
   const place = run ? runPlace(run, shown, everything) : { position: 0, total: 0, previous: null, next: null, afterDone: null };
@@ -294,9 +293,9 @@ function useRun(chatId: string | null, shown: WorkColumns, everything: WorkColum
       showChat(now.items.get(next)!.chatId);
     } else {
       showChat(null);
-      toast.success(`That was the last one in ${COLUMN[after.column].label}`);
+      toast.success(agent ? `That was the last one from ${agent.name}` : `That was the last one in ${COLUMN[after.column].label}`);
     }
-  }, [showChat]);
+  }, [agent, showChat]);
 
   const answerPlace = useMemo<AnswerPlace>(() => ({
     sentFrom: 'board_chat',

@@ -1,17 +1,16 @@
 "use client";
 
-import { MessageSquare, Bot, Plus, Layers3, MoreHorizontal, ListTodo, FileText, SquareKanban, Sun } from 'lucide-react';
+import { MessageSquare, Bot, Plus, Layers3, MoreHorizontal, ListTodo, FileText } from 'lucide-react';
 import { useDashboard } from '@/contexts/dashboard-context';
 import { useAgentsTabWork } from '@/hooks/use-agents-tab-work';
 import { useMobileKeyboardOpen } from '@/hooks/use-mobile-keyboard';
 import { cn } from '@/lib/utils';
-import type { HomeTab, MobileTab } from '@/types/dashboard';
+import type { MobileTab } from '@/types/dashboard';
 import { useTeamNav } from '@/components/team/team-context';
 import { useOptionalHomeContext } from '@/components/home/home-context';
 import { HOME_VIEW } from '@/lib/client/active-view';
 import { useDeadlineBadge } from '@/hooks/use-deadline-badge';
 import { deadlineBadgeSummary } from '@/lib/deck/deadline-badge';
-import { HOME_TAB_LABELS, useNeedsYouCount } from '@/components/dashboard/home-bar';
 
 const TABS: { id: MobileTab; label: string; icon: typeof MessageSquare }[] = [
   { id: 'chat', label: 'Chat', icon: MessageSquare },
@@ -22,27 +21,6 @@ const TABS: { id: MobileTab; label: string; icon: typeof MessageSquare }[] = [
 ];
 
 export function MobileTabBar() {
-  return useDashboard().homeTabs ? <HomeTabsBar /> : <HomeBar />;
-}
-
-/** Home's three tabs, with Create in the middle (docs/home-tabs.md). Agents are under More. */
-function HomeTabsBar() {
-  const { activeView, homeTab, mobileTab, openHomeTab, setMobileTab, setMobileCreateOpen } = useDashboard();
-  const needsYou = useNeedsYouCount();
-  const { badge: deadlines } = useDeadlineBadge();
-  // A chat or an agent on screen is in none of the tabs, nor is anything under More.
-  const onHome = mobileTab === 'chat' || mobileTab === 'deck';
-  const tab = (id: HomeTab, icon: typeof Plus) => ({ id, label: HOME_TAB_LABELS[id], icon, active: onHome && homeTab === id, onClick: () => openHomeTab(id) });
-  return <HomePhoneBar tabs={[
-    { ...tab('today', Sun), ...(deadlines.count > 0 ? { badge: { count: deadlines.count, kind: deadlines.tone === 'late' ? 'late' : 'due' }, ariaLabel: `Today, ${deadlineBadgeSummary(deadlines)}` } : {}) },
-    { ...tab('board', SquareKanban), ...(needsYou > 0 ? { badge: { count: needsYou, kind: 'pending' }, ariaLabel: `Board, ${needsYou} waiting on you` } : {}) },
-    { id: 'create', label: '', icon: Plus, onClick: () => setMobileCreateOpen(true) },
-    tab('work', ListTodo),
-    { id: 'more', label: 'More', icon: MoreHorizontal, active: mobileTab === 'more' || mobileTab === 'review' || (mobileTab === 'agents' && activeView.kind === 'home'), onClick: () => setMobileTab('more') },
-  ]} />;
-}
-
-function HomeBar() {
   const team = useOptionalHomeContext()?.home.kind === 'team';
   const nav = useTeamNav();
   const tabs = team ? [

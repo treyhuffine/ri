@@ -1,6 +1,7 @@
 'use client';
 
 import { useRailCollapse } from '@/hooks/use-rail-collapse';
+import { useViewportTier } from '@/hooks/use-viewport-tier';
 
 import { createContext, useContext, useState, useCallback, useMemo, useRef, type ReactNode, useEffect } from 'react';
 import { useSearchParams, usePathname } from 'next/navigation';
@@ -66,12 +67,14 @@ interface DashboardState {
   /** This browser's choice: Automatic, Light or Dark. */
   themePreference: ThemePreference;
   activeView: ActiveView;
-  /** Home is the three-tab trial (docs/home-tabs.md). Never in a team. */
+  /** Home is the three-tab trial (docs/home-tabs.md). Never in a team, or on a phone. */
   homeTabs: boolean;
   /** The Home tab on screen. Null outside Home, and with the trial off. */
   homeTab: HomeTab | null;
-  /** What My work shows of its lists: the only one on a phone or tablet, the one beside Tasks where there's room. */
+  /** What My work shows of its lists: the only one on a tablet, the one beside Tasks where there's room. */
   workList: WorkList;
+  /** The one agent Board shows, or null for all of them. Never saved, so Board starts with everything. */
+  boardAgentId: string | null;
   /** The execution chat on screen (`activeView.id` in the execution view), else null. */
   activeSessionId: string | null;
   // Execution that the active view's chat belongs to. The workspace tree
@@ -155,6 +158,7 @@ interface DashboardActions {
   /** Show a chat over Home's Board, or put it away. */
   showBoardChat: (chatId: string | null) => void;
   setWorkList: (list: WorkList) => void;
+  setBoardAgentId: (id: string | null) => void;
   setActiveExecutionId: (id: string | null) => void;
   setPanelTab: (panel: PanelId, tab: AnyPanelTab) => void;
   setExpandedPanel: (panel: PanelId | null) => void;
@@ -254,7 +258,9 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const lastExecutionKey = storageKey('ri.execution.lastId');
   const executionRailKey = storageKey('ri.rail.execution.open');
   const { on: homeTabsOn } = useHomeTabs();
-  const homeTabs = homeTabsOn && !team;
+  // A phone keeps the tabs it has, whatever this browser chose.
+  const phone = useViewportTier() === 'phone';
+  const homeTabs = homeTabsOn && !team && !phone;
   const theme = useDocumentTheme();
   const { preference: themePreference, setPreference: setThemePreference } = useThemePreference();
   // ─── Active view (URL-canonical, local-mirror for snappy swaps) ──
@@ -290,6 +296,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const activeSessionId = activeSessionIdOf(activeView);
   const homeTab = homeTabs ? homeTabOf(activeView) : null;
   const [workList, setWorkList] = useState<WorkList>('tasks');
+  const [boardAgentId, setBoardAgentId] = useState<string | null>(null);
   const [activeExecutionId, setActiveExecutionId] = useState<string | null>(null);
   const [panelATab, setPanelATab] = useState<AnyPanelTab>(() => team ? teamHomePanels(searchParams).a : DEFAULT_PANEL_A_TAB);
   const [panelBTab, setPanelBTab] = useState<AnyPanelTab>(() => team ? teamHomePanels(searchParams).b : DEFAULT_PANEL_B_TAB);
@@ -320,18 +327,10 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [mobileTab, setMobileTab] = useState<MobileTab>(() => mobileTabForView(urlView) ?? (team ? (searchParams.get('view') === 'notes' ? 'notes' : searchParams.get('view') === 'chat' ? 'chat' : 'tasks') : 'chat'));
   const activeViewKey = viewKey(activeView);
   const [tabFollowsView, setTabFollowsView] = useState(activeViewKey);
-  // With Home's tabs, a phone goes back to the tab a chat was opened from.
-  const [phoneReturnsTo, setPhoneReturnsTo] = useState<MobileTab | null>(() => (mobileTabForView(urlView) ? 'chat' : null));
   if (tabFollowsView !== activeViewKey) {
     setTabFollowsView(activeViewKey);
     const tab = mobileTabForView(activeView);
-    if (tab) {
-      if (mobileTab !== 'agents') setPhoneReturnsTo(mobileTab);
-      setMobileTab(tab);
-    } else if (homeTabs && mobileTab === 'agents' && phoneReturnsTo) {
-      setMobileTab(phoneReturnsTo);
-      setPhoneReturnsTo(null);
-    }
+    if (tab) setMobileTab(tab);
   }
   const teamDestination = team && activeView.kind === 'home' ? searchParams.get('view') ?? 'board' : null;
   useEffect(() => {
@@ -569,7 +568,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
 
   // ─── Home's tabs (docs/home-tabs.md) ─────────────────────
   // Closing a chat goes back to the tab you were last on.
-  const lastHomeTab = useRef<HomeTab>('today');
+  const lastHomeTab = useRef<HomeTab>('coordinator');
   useEffect(() => { if (homeTab) lastHomeTab.current = homeTab; }, [homeTab]);
   // Set until the click that went Home is over: what it shows there takes that history entry, not one more.
   const arriving = useRef(false);
@@ -583,17 +582,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     if (homeTabOf(viewFromSearchParams(new URLSearchParams(window.location.search), window.location.pathname)) === tab) return;
     setActiveView(homeView(tab), { replace: arriving.current });
   }, [setActiveView]);
-  const openHomeTab = useCallback((tab: HomeTab) => {
-    setPhoneReturnsTo(null);
-    setMobileTab((shown) => (tab === 'today' && shown === 'deck' ? shown : 'chat'));
-    setActiveView(homeView(tab));
-  }, [setActiveView]);
+  const openHomeTab = useCallback((tab: HomeTab) => setActiveView(homeView(tab)), [setActiveView]);
   const showBoardChat = useCallback((chatId: string | null) => setActiveView(homeView('board', chatId)), [setActiveView]);
-  // The phone's Chat and Deck are both in Today.
-  const pickMobileTab = useCallback((tab: MobileTab) => {
-    setMobileTab(tab);
-    if (homeTabs && (tab === 'chat' || tab === 'deck')) showHomeTab('today');
-  }, [homeTabs, showHomeTab]);
 
   // Picking a tab in a panel brings that tab forward, over a file it showed.
   const setPanelTab = useCallback((panel: PanelId, tab: AnyPanelTab) => {
@@ -634,7 +624,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   }, [team]);
 
   const triggerVoiceChat = useCallback(() => {
-    if (homeTab) showHomeTab('today');
+    if (homeTab) showHomeTab('coordinator');
     const aHasChat = panelATab === 'chat';
     const bHasChat = panelBTab === 'chat';
 
@@ -716,10 +706,10 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       else {
         goHome();
         showPanelTab('chat');
-        pickMobileTab('chat');
+        setMobileTab('chat');
       }
     },
-  }), [openExecution, closeAllSlideouts, setActiveView, openAgent, openTask, openNote, goHome, showPanelTab, pickMobileTab]);
+  }), [openExecution, closeAllSlideouts, setActiveView, openAgent, openTask, openNote, goHome, showPanelTab]);
   const workActivity = useMemo(() => ({ activeSessionId, activeExecutionId, streamingSessionIds, backgroundSessionIds, pendingInputSessionIds, setActiveExecutionId, setSessionStreaming }), [activeSessionId, activeExecutionId, streamingSessionIds, backgroundSessionIds, pendingInputSessionIds, setActiveExecutionId, setSessionStreaming]);
 
   return (
@@ -730,6 +720,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       homeTabs,
       homeTab,
       workList,
+      boardAgentId,
       activeSessionId,
       activeExecutionId,
       panelATab,
@@ -753,6 +744,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       openHomeTab,
       showBoardChat,
       setWorkList,
+      setBoardAgentId,
       setActiveExecutionId,
       setPanelTab,
       showPanelTab,
@@ -791,7 +783,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       openDeck,
       clearActiveDeckId,
       mobileTab,
-      setMobileTab: pickMobileTab,
+      setMobileTab,
       mobileCreateOpen,
       setMobileCreateOpen,
       quickCaptureOpen,

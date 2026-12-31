@@ -35,8 +35,8 @@ export function RailHome({ collapsed, action }: { collapsed: boolean; action?: R
   const team = useOptionalTeam();
   const nav = useTeamNav();
   // With Home's three tabs, this is the one its chat is on (docs/home-tabs.md).
-  const home = team ? () => nav.show('chat') : homeTabs ? () => openHomeTab('today') : goHome;
-  const isHome = homeTabs ? homeTab === 'today' : activeView.kind === 'home';
+  const home = team ? () => nav.show('chat') : homeTabs ? () => openHomeTab('coordinator') : goHome;
+  const isHome = homeTabs ? homeTab === 'coordinator' : activeView.kind === 'home';
   const { data: rail } = useRailSessions();
   const homeChat = team ? null : rail?.homeChat;
   const unread = !isHome && !!homeChat && isSessionUnread(homeChat);

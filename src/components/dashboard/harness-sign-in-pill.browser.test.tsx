@@ -50,7 +50,6 @@ beforeAll(async () => {
         export const trpc={harness:{authGet:{queryKey:key}},homeExecutionChoices:{queryKey:()=>['fixture-choices']}};
         export const trpcClient={harness:{authGet:{query:read},authPost:{mutate:read}},claudeAuth:{loginPost:{mutate:async()=>{f.states.claude.hasSubscription=true;return {ok:true,status:{loggedIn:true,authentication:await read({body:{harness:'claude',fresh:true}})}};}}}};
       `,
-      '@/hooks/use-activity-buckets': `export const useActivityBuckets=()=>({});`,
       '@/hooks/use-latest-execution': `export const useLatestExecutionId=()=>null;`,
       './rail-status-pills': `import React from 'react';import{StatusPill}from'@/components/dashboard/status-pill';import{Boxes,MessageCircle,CheckCircle}from'lucide-react';export const RailStatusPills=()=> <div className="flex items-center gap-1">{[['Needs you',3,MessageCircle],['Working',4,CheckCircle],['Unread',2,MessageCircle],['Background tasks',6,Boxes]].map(([label,count,Icon])=><StatusPill key={label} label={label} count={count} icon={<Icon/>} accentClass="">{()=>null}</StatusPill>)}</div>;`,
       './create-menu': `import React from 'react';import{Button}from'@/components/system/button';import{Plus}from'lucide-react';export const CreateMenu=()=> <Button aria-label="Create" variant="primary" size="sm" className="flex shrink-0 items-center gap-1" onClick={()=>window.created=true}><Plus/><span className="hud-create-label">Create</span></Button>;`,

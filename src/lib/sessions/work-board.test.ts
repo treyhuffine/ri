@@ -4,7 +4,7 @@ import type { RailSession } from '@/lib/api/sessions';
 import { combineActivityBuckets } from './activity-buckets';
 import { bucketChats } from './chat-rollup';
 import type { ChatTurnStatus } from './turn-status';
-import { answeredCard, askSize, finishInRun, hasMovedOn, holdAnswered, holdOpenCard, runPlace, startRun, visitRun, workColumns, type WorkColumnId, type WorkColumns } from './work-board';
+import { agentsOnBoard, answeredCard, askSize, finishInRun, hasMovedOn, holdAnswered, holdOpenCard, ofAgent, runPlace, startRun, visitRun, workColumns, type WorkColumnId, type WorkColumns } from './work-board';
 
 const READ = '2026-12-01T10:00:00Z';
 const LATER = '2026-12-01T11:00:00Z';
@@ -75,6 +75,22 @@ describe('Needs you, by how much of you it takes', () => {
     ], { pending: ['stopped'] });
     expect(ids(columns).needsYou).toEqual(['stopped', 'quick-new', 'quick-old', 'some', 'long', 'unsized']);
     expect(columns.needsYou.map(askSize)).toEqual(['blocked', 'quick', 'quick', 'minutes', 'block', 'unsized']);
+  });
+});
+
+describe('one agent', () => {
+  const columns = board([
+    session('a', { workspaceId: 'shop', turnStatus: ask('Merge #41') }), session('b', { workspaceId: 'garden', turnStatus: ask('Cedar or pine?') }),
+    session('c', { workspaceId: 'garden', turnStatus: ask('Send it?') }), session('d', { workspaceId: 'lab', ...unread }), session('e', { workspaceId: 'shop' }), session('f', { workspaceId: 'quiet' }),
+  ], { running: ['e'] });
+
+  it('leaves its chats in the columns they were in, and everyone\'s without one', () => {
+    expect(ids(ofAgent(columns, 'shop'))).toEqual({ needsYou: ['a'], finished: [], working: ['e'], quiet: [] });
+    expect(ofAgent(columns, null)).toBe(columns);
+  });
+
+  it('lists the agents with a card, the ones waiting on you most first', () => {
+    expect(agentsOnBoard(columns)).toEqual([{ id: 'garden', needsYou: 2 }, { id: 'shop', needsYou: 1 }, { id: 'lab', needsYou: 0 }]);
   });
 });
 

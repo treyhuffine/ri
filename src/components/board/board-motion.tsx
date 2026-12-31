@@ -14,7 +14,7 @@ interface Props {
   board: RefObject<HTMLElement | null>;
   /** Which card is in which column, in order. The board moves when it changes. */
   layout: string;
-  /** What's being looked at: a phone's column, older chats. A change of that redraws in place. */
+  /** What's being looked at: one agent, older chats. A change of that redraws in place. */
   view: string;
   /** Still loading, so nothing has moved yet: it's only arriving. */
   still: boolean;

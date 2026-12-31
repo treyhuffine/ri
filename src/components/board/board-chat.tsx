@@ -10,7 +10,6 @@ import { WorkContext, useWorkActivity, useWorkNavigation, type WorkNavigation } 
 import { useDragResize } from '@/hooks/use-drag-resize';
 import { useSession } from '@/hooks/use-execution';
 import { useTouchFirst } from '@/hooks/use-touch-first';
-import { useViewportTier } from '@/hooks/use-viewport-tier';
 import type { RunPlace } from '@/lib/sessions/work-board';
 import { cn } from '@/lib/utils';
 
@@ -26,7 +25,7 @@ const DEFAULT_WIDTH = 660;
  * one pass instead of a trip to each chat and back.
  *
  * It's part of the page, not a window over it, so a card can be clicked while
- * a chat is open. On a phone it covers the board.
+ * a chat is open.
  */
 export function BoardChat({ chatId, columnLabel, place, answerPlace, onGo, onShow, onFull, onClose, onSettle, onArchive, onLeft }: {
   chatId: string;
@@ -45,7 +44,6 @@ export function BoardChat({ chatId, columnLabel, place, answerPlace, onGo, onSho
   /** Something in the chat archived it. */
   onLeft: (workspaceId: string | null) => void;
 }) {
-  const phone = useViewportTier() === 'phone';
   const touchFirst = useTouchFirst();
   const { size, isResizing, handleResizeStart } = useDragResize({
     edge: 'left', min: MIN_WIDTH, max: MAX_WIDTH, defaultSize: DEFAULT_WIDTH, storageKey: WIDTH_KEY,
@@ -78,15 +76,13 @@ export function BoardChat({ chatId, columnLabel, place, answerPlace, onGo, onSho
   }, [previous, next, onGo]);
 
   return (
-    <div data-board-chat style={phone ? undefined : { width: size }}
+    <div data-board-chat style={{ width: size }}
       className={cn(
-        'absolute inset-0 z-20 flex min-w-0 flex-col bg-background md:left-auto md:max-w-full md:border-l md:border-border md:shadow-2xl',
+        'absolute inset-y-0 right-0 z-20 flex min-w-0 max-w-full flex-col border-l border-border bg-background shadow-2xl',
         'motion-safe:animate-in motion-safe:duration-150 motion-safe:slide-in-from-right-8 motion-safe:fade-in-0',
       )}>
-      {!phone && (
-        <div role="separator" aria-orientation="vertical" aria-label="Resize the chat" onPointerDown={handleResizeStart}
-          className={cn('absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize hover:bg-primary/20', isResizing && 'bg-primary/30')} />
-      )}
+      <div role="separator" aria-orientation="vertical" aria-label="Resize the chat" onPointerDown={handleResizeStart}
+        className={cn('absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize hover:bg-primary/20', isResizing && 'bg-primary/30')} />
       <div className="flex shrink-0 items-center gap-1 border-b border-border bg-muted/40 px-2 py-1">
         <IconButton type="button" size="sm" label="Previous chat" shortcut={touchFirst ? undefined : HOTKEYS.boardPreviousChat.label} disabled={!previous} onClick={() => previous && onGo(previous)}><ChevronLeft /></IconButton>
         <IconButton type="button" size="sm" label="Next chat" shortcut={touchFirst ? undefined : HOTKEYS.boardNextChat.label} disabled={!next} onClick={() => next && onGo(next)}><ChevronRight /></IconButton>

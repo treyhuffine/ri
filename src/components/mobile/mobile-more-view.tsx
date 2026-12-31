@@ -4,7 +4,7 @@ import { MenuAction } from '@/components/system/menu-action';
 import { IconButton } from '@/components/system/icon-button';
 import { useCallback, useState } from 'react';
 import {
-  Bot, CheckSquare, FileText, Activity, Layers, LayoutGrid, Calendar, Moon, Settings, Sun, SunMoon, ChevronLeft, FileCheck2, MessageSquarePlus, Globe,
+  CheckSquare, FileText, Activity, Layers, LayoutGrid, Calendar, Moon, Settings, Sun, SunMoon, ChevronLeft, FileCheck2, MessageSquarePlus, Globe,
 } from 'lucide-react';
 import { useOptionalHomeContext } from '@/components/home/home-context';
 import { GitPullRequest } from 'lucide-react';
@@ -33,7 +33,7 @@ export function MobileMoreView() {
   const router = useRouter();
   const team = useOptionalHomeContext()?.home.kind === 'team';
   const capabilities = useResultCapabilities();
-  const { theme, themePreference, setThemePreference, setMobileTab, openAreasList, setActiveView, openTask, openNote, homeTabs } = useDashboard();
+  const { theme, themePreference, setThemePreference, setMobileTab, openAreasList, setActiveView, openTask, openNote } = useDashboard();
   const isDark = theme === 'dark';
   const ThemeIcon = themePreference === 'system' ? SunMoon : themePreference === 'dark' ? Moon : Sun;
   const [subView, setSubView] = useState<MoreSubView>('menu');
@@ -68,12 +68,9 @@ export function MobileMoreView() {
   }
 
   const items = [
-    // With Home's three tabs these are My work, and Board has the tab Agents had (docs/home-tabs.md).
-    ...(homeTabs ? [{ id: 'agents', label: 'Agents', icon: Bot, action: () => setMobileTab('agents') }] : [
-      { id: 'tasks', label: 'Tasks', icon: CheckSquare, action: () => setSubView('tasks') },
-      { id: 'notes', label: 'Notes', icon: FileText, action: () => setSubView('notes') },
-      { id: 'stream', label: 'Stream', icon: Activity, action: () => setSubView('stream') },
-    ]),
+    { id: 'tasks' as const, label: 'Tasks', icon: CheckSquare, action: () => setSubView('tasks') },
+    { id: 'notes' as const, label: 'Notes', icon: FileText, action: () => setSubView('notes') },
+    { id: 'stream' as const, label: 'Stream', icon: Activity, action: () => setSubView('stream') },
     { id: 'calendar' as const, label: 'Calendar', icon: Calendar, action: () => setSubView('calendar') },
     { id: 'browser' as const, label: 'Browser', icon: Globe, action: () => setSubView('browser') },
     ...(!team ? [{ id: 'code-review', label: 'Code review', icon: GitPullRequest, action: () => setMobileTab('review') }] : []),
