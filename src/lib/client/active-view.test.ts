@@ -8,6 +8,8 @@ import {
   applyViewToSearchParams,
   documentsView,
   executionView,
+  homeTabOf,
+  homeView,
   isAgentTab,
   sameView,
   viewFromSearchParams,
@@ -41,6 +43,22 @@ describe('viewFromSearchParams', () => {
     expect(viewFromSearchParams(params('agent=ws-1&message=e-1'))).toEqual({ kind: 'agent', id: 'ws-1' });
   });
 
+  it('reads Home’s tabs, and a chat open over Board', () => {
+    expect(viewFromSearchParams(params('home=board'))).toEqual({ kind: 'home', tab: 'board' });
+    expect(viewFromSearchParams(params('home=board&chat=c-1'))).toEqual({ kind: 'home', tab: 'board', chat: 'c-1' });
+    // Only Board has a chat over it, and Coordinator is Home without a tab.
+    expect(viewFromSearchParams(params('home=mine&chat=c-1'))).toEqual({ kind: 'home', tab: 'mine' });
+    expect(viewFromSearchParams(params('home=coordinator'))).toEqual(HOME_VIEW);
+    expect(viewFromSearchParams(params('home=nope&chat=c-1'))).toEqual(HOME_VIEW);
+    expect(viewFromSearchParams(params('home=board&session=s-1'))).toEqual({ kind: 'execution', id: 's-1' });
+  });
+
+  it('names the tab on screen, and none outside Home', () => {
+    expect([HOME_VIEW, homeView('board', 'c-1'), homeView('mine'), executionView('s-1')].map(homeTabOf)).toEqual(['coordinator', 'board', 'mine', null]);
+    // The Notes & tasks page is the other view of the third.
+    expect(homeTabOf(documentsView({ type: 'note', id: 'n-1' }))).toBe('mine');
+  });
+
   it('lets session win when a URL carries both', () => {
     expect(viewFromSearchParams(params('agent=ws-1&session=s-1'))).toEqual({ kind: 'execution', id: 's-1' });
   });
@@ -48,8 +66,8 @@ describe('viewFromSearchParams', () => {
 
 describe('applyViewToSearchParams', () => {
   it('round-trips every view and keeps unrelated params', () => {
-    for (const view of [HOME_VIEW, agentView('ws-1'), agentView('ws-1', 'setup'), agentView('ws-1', undefined, 'c-1'), agentView('ws-1', 'files', 'c-1', 'e-1'), executionView('s-1')]) {
-      const out = applyViewToSearchParams(params('session=old&agent=old&tab=files&task=t-1'), view);
+    for (const view of [HOME_VIEW, homeView('board'), homeView('board', 'c-1'), homeView('mine'), agentView('ws-1'), agentView('ws-1', 'setup'), agentView('ws-1', undefined, 'c-1'), agentView('ws-1', 'files', 'c-1', 'e-1'), executionView('s-1')]) {
+      const out = applyViewToSearchParams(params('session=old&agent=old&tab=files&home=mine&task=t-1'), view);
       expect(viewFromSearchParams(out)).toEqual(view);
       expect(out.get('task')).toBe('t-1');
     }

@@ -7,14 +7,14 @@ import { eq } from 'drizzle-orm';
 import { getDb, getRawDb, resetDb } from '@/lib/db';
 import { chatEvents, chatSessions, executionTasks, workResultAiReviews, workResultDecisions, workResultTasks, workResults } from '@/lib/db/schema';
 import { createChatSession, createExecution, createRun, createTask, createWorkspace, attachExecutionToTask,
-  createPreviewTarget, listChatEventsToResume, getExecutionReviewContext, getTaskAttentionSignals } from '@/lib/db/queries';
+  createPreviewTarget, insertChatEvent, listChatEventsToResume, getExecutionReviewContext, getTaskAttentionSignals } from '@/lib/db/queries';
 import { saveAttachment } from '@/lib/attachments/save';
 import { dehydrateAttachments } from '@/lib/db/hydrate';
 import { collectReferencedFileNames, sweepAttachments } from '@/lib/export/mirror/attachments-gc';
 import { setWorkResultCapabilities } from './capabilities';
 import {
   createWorkResult, createWorkResultDecision, createWorkResultAiReview, getWorkResult, getWorkResultAiReview,
-  linkWorkResultAiReviewRuntime, listWorkResults, reportWorkResultAiReview, workResultRequestScopedId,
+  linkWorkResultAiReviewRuntime, listWorkResults, openHandoffOf, reportWorkResultAiReview, workResultRequestScopedId,
   transitionWorkResultAiReview, validateWorkResultAttachments,
 } from './queries';
 import type { WorkResultActor, WorkResultReviewScope, WorkResultReviewSelection } from '@/db/types';
@@ -631,5 +631,43 @@ describe('ordinary transcript and task isolation', () => {
     getDb().insert(chatEvents).values({ id: 'ordinary-output', sessionId: session.id, role: 'assistant', source: 'agent', content: 'Implementation output', createdAt: new Date(Date.now() + 2000).toISOString() }).run();
     expect(getExecutionReviewContext(execution.id).latestOutputEventId).toBe('ordinary-output');
     expect(getTaskAttentionSignals(task.id, new Set([session.id])).working).toBe(true); // Main shows live authoring alongside output awaiting review.
+  });
+});
+
+describe('the handoff still open on a chat', () => {
+  const at = (id: string, createdAt: string) => getDb().update(workResults).set({ createdAt }).where(eq(workResults.id, id)).run();
+  const next = { nextStep: { label: 'Merge', message: 'Merge it.' } };
+
+  it('is its newest, until the person writes back or a newer one replaces it', () => {
+    const { session, actor } = agent();
+    expect(openHandoffOf(session.id)).toBeNull();
+    const first = createWorkResult(actor, { requestId: 'one', body: 'Built it', walkthrough: next }).result;
+    at(first.id, '2026-12-01T10:00:00.000Z');
+    expect(openHandoffOf(session.id)?.walkthrough?.nextStep).toEqual(next.nextStep);
+
+    const second = createWorkResult(actor, { requestId: 'two', body: 'Fixed the review', supersedesId: first.id }).result;
+    at(second.id, '2026-12-01T11:00:00.000Z');
+    expect(openHandoffOf(session.id)?.id).toBe(second.id);
+
+    // What the agent says after it doesn't answer it.
+    insertChatEvent({ sessionId: session.id, role: 'assistant', source: 'agent', content: 'All set.', createdAt: '2026-12-01T11:01:00.000Z' });
+    expect(openHandoffOf(session.id)?.id).toBe(second.id);
+    insertChatEvent({ sessionId: session.id, role: 'user', source: 'user', content: 'Merge it.', createdAt: '2026-12-01T12:00:00.000Z' });
+    expect(openHandoffOf(session.id)).toBeNull();
+  });
+
+  it('seeks an index for every read, since each card on Board asks', () => {
+    const { session, actor } = agent();
+    createWorkResult(actor, { requestId: 'one', body: 'Built it' });
+    const db = getRawDb();
+    const prepare = vi.spyOn(db, 'prepare');
+    openHandoffOf(session.id);
+    const statements = prepare.mock.calls.map(([sql]) => sql);
+    prepare.mockRestore();
+    const plans = statements.flatMap((sql) => (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...Array(sql.match(/\?/g)?.length ?? 0).fill(null)) as { detail: string }[]).map((row) => row.detail));
+    expect(plans.length).toBeGreaterThanOrEqual(3);
+    expect(plans.filter((detail) => /^SCAN/.test(detail))).toEqual([]);
+    // Only what the person wrote is looked at, not every event since the handoff.
+    expect(plans.filter((detail) => /chat_events/.test(detail))).toEqual([expect.stringContaining('idx_chat_events_recall')]);
   });
 });

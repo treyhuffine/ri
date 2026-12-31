@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 
 /**
  * Where Ri shows work (docs/work-view.md), two switches that don't touch each
@@ -20,15 +20,17 @@ export function parseCalendarWork(raw: unknown): boolean {
   return raw !== '0';
 }
 
-function workSwitch(key: string) {
+/** A switch remembered per browser, under `key`. On to start unless `initially` says otherwise. */
+export function workSwitch(key: string, initially = true) {
   const changeEvent = `ri:${key}-changed`;
 
   function read(): boolean {
-    if (typeof window === 'undefined') return true;
+    if (typeof window === 'undefined') return initially;
     try {
-      return parseCalendarWork(window.localStorage.getItem(key));
+      const raw = window.localStorage.getItem(key);
+      return raw === null ? initially : parseCalendarWork(raw);
     } catch {
-      return true;
+      return initially;
     }
   }
 
@@ -53,7 +55,11 @@ function workSwitch(key: string) {
     window.dispatchEvent(new Event(changeEvent));
   }
 
-  return { read, subscribe, set };
+  function use(): { on: boolean; setOn: (on: boolean) => void } {
+    return { on: useSyncExternalStore(subscribe, read, () => initially), setOn: set };
+  }
+
+  return { set, use };
 }
 
 const calendarWork = workSwitch(CALENDAR_WORK_KEY);
@@ -62,14 +68,5 @@ const hudWork = workSwitch(HUD_WORK_KEY);
 export const setCalendarWork = calendarWork.set;
 export const setHudWork = hudWork.set;
 
-export function useCalendarWork(): { on: boolean; setOn: (on: boolean) => void } {
-  const on = useSyncExternalStore(calendarWork.subscribe, calendarWork.read, () => true);
-  const setOn = useCallback((next: boolean) => setCalendarWork(next), []);
-  return { on, setOn };
-}
-
-export function useHudWork(): { on: boolean; setOn: (on: boolean) => void } {
-  const on = useSyncExternalStore(hudWork.subscribe, hudWork.read, () => true);
-  const setOn = useCallback((next: boolean) => setHudWork(next), []);
-  return { on, setOn };
-}
+export const useCalendarWork = calendarWork.use;
+export const useHudWork = hudWork.use;

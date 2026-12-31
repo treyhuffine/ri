@@ -2,6 +2,8 @@
 
 One Board destination surveys two different kinds of work: immediate conversation activity and durable task outcomes. Their statuses remain separate.
 
+Its agents view is also being tried as a tab of Home you can answer from, off by default: [home-tabs.md](home-tabs.md).
+
 Implementation checklist:
 
 - [x] One Board entry across wide rail, collapsed rail and command palette, with visible Agent Activity / Tasks switcher

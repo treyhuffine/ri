@@ -32,6 +32,7 @@ import { useForkChat } from '@/hooks/use-fork-chat';
 import { hot } from '@/lib/_debug/hot-path';
 import { cn } from '@/lib/utils';
 import { ExecutionTranscript } from './execution-transcript';
+import { useAnswerPlace } from '@/contexts/answered-context';
 import { ExecutionReviewBar } from './execution-review-bar';
 import { ExecutionComposer, type ExecutionComposerHandle } from './execution-composer';
 import { ImportedTakeoverBar } from './imported-takeover-bar';
@@ -205,6 +206,7 @@ export function ExecutionChatColumn({
 }) {
   const { workspace, runtime, isRunning, reconciling, folder, isSettingUp } = chat;
   const isPhone = useViewportTier() === 'phone';
+  const overBoard = !!useAnswerPlace();
   // Rendered once the chat's row has loaded.
   const session = chat.session!;
   const sendMessage = useSendMessage(session.id);
@@ -288,7 +290,9 @@ export function ExecutionChatColumn({
             />
           </ForkContext.Provider>
         </LimitSwitchContext.Provider>
-        {session.executionId && !isRunning && (
+        {/* Over Board, answering or Done is the way through, and a second set of
+            verdicts beside those reads as the same thing. The full view has it. */}
+        {session.executionId && !isRunning && !overBoard && (
           <div className={clearBox}>
             <ExecutionReviewBar executionId={session.executionId} />
           </div>

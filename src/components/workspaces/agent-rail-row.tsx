@@ -46,6 +46,8 @@ interface AgentRailRowProps {
   onCreateExecution: (id: string) => void;
   /** Open the launcher seeded with this agent. */
   onOpenLauncher: (id: string) => void;
+  /** How many of its chats need you, where Board says so (docs/home-tabs.md). Without it, the row counts for itself. */
+  asks?: number;
 }
 
 const VOICE_TONE: Record<VoiceTone, string> = {
@@ -99,7 +101,10 @@ const PRESENCE: Record<Exclude<AgentActivity, null>, { dot: string; label: strin
  * give way to the actions on hover, and open no tooltip. Inactive chats don't
  * count. Resting on the agent opens nothing: the chats button among its
  * hover actions opens its chats beside the rail on a click, each with its
- * status line, and resting on a chat there shows its latest messages.
+ * status line, and resting on a chat there shows its latest messages. With
+ * Home's three tabs the amber count is Board's (`asks`), so the agents add up
+ * to the number on Board. A reply that asks nothing isn't in it: that's in
+ * Board's Finished.
  *
  * The agent you're in is marked: selected, as when its own page is open,
  * while one of its chats is on screen and that chat's row isn't showing (it
@@ -115,7 +120,7 @@ const PRESENCE: Record<Exclude<AgentActivity, null>, { dot: string; label: strin
  * crosses was distracting. The icon's label still says its presence to a
  * screen reader. The hover actions keep theirs.
  */
-export function AgentRailRow({ workspace, onOpenSettings, onCreateExecution, onOpenLauncher }: AgentRailRowProps) {
+export function AgentRailRow({ workspace, onOpenSettings, onCreateExecution, onOpenLauncher, asks }: AgentRailRowProps) {
   const { streamingSessionIds, pendingInputSessionIds, activeView, activeSessionId, activeExecutionId, openAgent } =
     useDashboard();
   const { opensView } = useAgentViewMode();
@@ -154,7 +159,7 @@ export function AgentRailRow({ workspace, onOpenSettings, onCreateExecution, onO
     const folded: typeof all = [];
     for (const s of all) (isInactive(s) && !isOpen(s) ? folded : kept).push(s);
     const { needs: blocked, unread, working } = chatCounts(kept, pendingInputSessionIds, streamingSessionIds, isInactive);
-    const needsYou = blocked + unread;
+    const needsYou = asks ?? blocked + unread;
     return {
       sessions: kept,
       inactive: folded,
@@ -171,6 +176,7 @@ export function AgentRailRow({ workspace, onOpenSettings, onCreateExecution, onO
     activeSessionId,
     activeExecutionId,
     isInactive,
+    asks,
   ]);
 
   const hasThreads = total > 0;

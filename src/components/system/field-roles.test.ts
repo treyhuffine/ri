@@ -10,6 +10,7 @@ const compactRows = [
   { file: 'src/components/chat-ui/artifacts/file-preview-view.tsx', name: 'Sheet', row: 'table sheet picker beside compact actions' },
   { file: 'src/components/tasks/task-priority.tsx', name: 'Rank,', row: 'inline rank editor beside compact actions' },
   { file: 'src/components/executions/execution-header.tsx', name: 'PR number or URL', row: 'PR entry beside compact Link' },
+  { file: 'src/components/board/work-card.tsx', name: 'Reply to', row: 'one-line reply beside compact Send and Cancel' },
 ];
 
 it('reserves explicit sm fields for the reviewed rows with sm controls', () => {

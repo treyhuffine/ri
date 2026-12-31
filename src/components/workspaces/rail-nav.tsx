@@ -52,11 +52,12 @@ export function useRailPlaces({
   const activeRuns = runs?.activeRuns ?? 0;
   const running = activeRuns > 0 ? `${activeRuns} run${activeRuns === 1 ? '' : 's'} active` : null;
   const apps = useAppPlaces();
-  const { activeView, openDocuments } = useDashboard();
+  const { activeView, openDocuments, homeTabs } = useDashboard();
 
   return [
     ...apps,
-    {
+    // Where Home has tabs, Board is one of them, and Notes & tasks is in My stuff (docs/home-tabs.md).
+    ...(homeTabs ? [] : [{
       id: 'board',
       label: 'Board',
       title: 'Board',
@@ -65,7 +66,7 @@ export function useRailPlaces({
       active: boardOpen,
       // Agent Activity, then Tasks, the order of the Board's views.
       shortcuts: [HOTKEYS.agentBoard.label, HOTKEYS.taskBoard.label],
-    },
+    }]),
     {
       id: 'calendar',
       label: 'Calendar',
@@ -77,7 +78,7 @@ export function useRailPlaces({
       active: calendarOpen,
       shortcuts: [HOTKEYS.calendar.label],
     },
-    {
+    ...(homeTabs ? [] : [{
       id: 'documents',
       label: 'Notes & tasks',
       title: 'Notes & tasks',
@@ -85,7 +86,7 @@ export function useRailPlaces({
       onClick: openDocuments,
       active: activeView.kind === 'documents',
       shortcuts: [HOTKEYS.documents.label],
-    },
+    }]),
     {
       id: 'schedules',
       label: 'Schedules and Triggers',

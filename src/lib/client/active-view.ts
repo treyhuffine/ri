@@ -1,16 +1,29 @@
-import { AGENT_TABS, type ActiveView, type AgentTab, type DocumentRef } from '@/types/dashboard';
+import { AGENT_TABS, type ActiveView, type AgentTab, type DocumentRef, type HomeTab } from '@/types/dashboard';
 
 /**
  * Building, comparing and URL-encoding the dashboard's active view
  * (`ActiveView` in `src/types/dashboard.ts`). The URL is the canonical
  * owner: `?session=` for an execution, `?agent=` (plus `&tab=`, and
  * `&chat=` for a chat open beside its main chat) for an agent's view,
- * `?skill=` for a skill's builder, none of them for Home. `session` wins
- * if a URL somehow carries more than one, then `agent`. Apps and the Notes &
- * tasks page are paths of their own.
+ * `?skill=` for a skill's builder, none of them for Home. Home's other tabs
+ * are `?home=` (docs/home-tabs.md), with `&chat=` for a chat open over Board.
+ * `session` wins if a URL somehow carries more than one, then `agent`. Apps
+ * and the Notes & tasks page are paths of their own.
  */
 
 export const HOME_VIEW: ActiveView = { kind: 'home' };
+
+/** One of Home's tabs, with `chat` open over Board. */
+export function homeView(tab: HomeTab, chat?: string | null): ActiveView {
+  if (tab === 'coordinator') return HOME_VIEW;
+  return { kind: 'home', tab, ...(tab === 'board' && chat ? { chat } : {}) };
+}
+
+/** The Home tab on screen, or null outside Home. The Notes & tasks page is one of My stuff's two views. */
+export function homeTabOf(view: ActiveView): HomeTab | null {
+  return view.kind === 'home' ? view.tab ?? 'coordinator' : view.kind === 'documents' ? 'mine' : null;
+}
+
 /**
  * Query names Ri keeps for itself on every page, an app's included, so an
  * app's query never holds them: the view's own, the slideouts, and the
@@ -21,7 +34,7 @@ export const HOME_VIEW: ActiveView = { kind: 'home' };
  * the view as they opened, which closed them at once and reloaded the app.
  */
 const NATIVE_QUERY_KEYS = new Set([
-  'session', 'message', 'history', 'agent', 'tab', 'chat', 'skill',
+  'session', 'message', 'history', 'agent', 'tab', 'chat', 'skill', 'home',
   'task', 'note', 'area',
   'board', 'boardFocus', 'boardOlder', 'calendar', 'codeReview', 'settings', 'plugin',
 ]);
@@ -78,7 +91,8 @@ export function viewFromSearchParams(params: Pick<URLSearchParams, 'get' | 'toSt
   }
   const skill = params.get('skill');
   if (skill) return skillView(skill);
-  return HOME_VIEW;
+  const home = params.get('home');
+  return home === 'board' || home === 'mine' ? homeView(home, params.get('chat')) : HOME_VIEW;
 }
 
 /** The path a view lives at. Most share the root and say which they are in the query. */
@@ -108,12 +122,17 @@ export function applyViewToSearchParams(params: URLSearchParams, view: ActiveVie
   params.delete('tab');
   params.delete('chat');
   params.delete('skill');
+  params.delete('home');
   if (view.kind === 'apps') {
     for(const [key,value] of Object.entries(view.query??{}))if(!NATIVE_QUERY_KEYS.has(key))params.set(key,value);
     return params;
   }
   if (view.kind === 'execution') { params.set('session', view.id); if (view.eventId) params.set('message', view.eventId); if (view.history) params.set('history', '1'); }
   if (view.kind === 'skill') params.set('skill', view.ref);
+  if (view.kind === 'home' && view.tab) {
+    params.set('home', view.tab);
+    if (view.chat) params.set('chat', view.chat);
+  }
   if (view.kind === 'agent') {
     params.set('agent', view.id);
     if (view.tab) params.set('tab', view.tab);
@@ -131,7 +150,7 @@ export function viewKey(view: ActiveView): string {
     case 'apps':
       return `apps:${view.route}:${JSON.stringify(view.query ?? {})}`;
     case 'home':
-      return 'home';
+      return `home${view.tab ? `:${view.tab}` : ''}${view.chat ? `:chat:${view.chat}` : ''}`;
     case 'execution':
       return `execution:${view.id}${view.eventId ? `:${view.eventId}` : ''}${view.history ? ':history' : ''}`;
     case 'agent':

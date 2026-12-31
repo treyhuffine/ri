@@ -12,6 +12,7 @@ import { activeAgentIdOf } from '@/lib/client/active-view';
 import { useRailTab } from '@/lib/client/rail-tab';
 import { RailHome } from './rail-home';
 import { RailFooter } from './rail-footer';
+import { RailIconCount } from './rail-count';
 import { StripFlyout } from './rail-flyout';
 import { RailIconButton } from './rail-icon-button';
 import { RailStripActions, StripDivider, type RailPlace } from './rail-nav';
@@ -57,10 +58,11 @@ export function RailStrip({ places, onToggle }: { places: readonly RailPlace[]; 
  * The Agents button and its flyout. Rows list executions by name with their
  * status, no chat preview on hover. The badge counts what needs you
  * (approvals and unread, agents included), the same rows the header's pills
- * count.
+ * count. With Home's tabs on, the way Home above has the
+ * count that matters there.
  */
 export function AgentsFlyout() {
-  const { activeView } = useDashboard();
+  const { activeView, homeTabs } = useDashboard();
   const buckets = useSessionBuckets();
   const agents = useAgentAttention();
   const needsYou = agents.length + buckets.needsApproval.length + buckets.unread.length;
@@ -73,17 +75,7 @@ export function AgentsFlyout() {
       label={label}
       contentLabel="Agents"
       active={inWork}
-      badge={
-        needsYou > 0 ? (
-          <span
-            aria-hidden
-            // eslint-disable-next-line ui-system/hand-drawn-pills -- a count on an icon's corner, round in every button shape like the phone tab bar's
-            className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-[3px] rounded-full bg-amber-500 text-white text-[9px] font-semibold leading-[14px] text-center tabular-nums ring-2 ring-background"
-          >
-            {needsYou > 9 ? '9+' : needsYou}
-          </span>
-        ) : undefined
-      }
+      badge={needsYou > 0 && !homeTabs ? <RailIconCount count={needsYou} max={9} /> : undefined}
     >
       <SessionHoverProvider disabled>
         <FlyoutList />

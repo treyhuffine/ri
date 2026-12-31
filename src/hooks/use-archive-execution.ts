@@ -7,6 +7,7 @@ import { useConfirm } from '@/components/system/confirm-dialog';
 import { archiveAnywayDialog } from '@/components/executions/uncommitted-files';
 import { requestWorkbenchView } from '@/components/executions/workbench/view-request';
 import { useWorkActivity, useWorkNavigation } from '@/contexts/work-context';
+import { useUndoArchive } from '@/hooks/use-execution';
 import { cachedRailSession, dirtyWorktreeOf, useArchiveSession, useBulkArchiveSessions } from '@/hooks/use-workspaces';
 import { chatTitle } from '@/lib/sessions/chat-title';
 import { bulkArchiveToast, startedArchiveToast, type StartedOutcomeLike } from '@/lib/sessions/started-archive-copy';
@@ -14,6 +15,9 @@ import { bulkArchiveToast, startedArchiveToast, type StartedOutcomeLike } from '
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
+
+/** How long a notice with a way back stays: long enough to see what it was, and take it back. */
+export const TAKE_BACK_MS = 8_000;
 
 /** A chat being archived, as known on the click, before the server answers. */
 export interface ArchivingChat {
@@ -135,6 +139,33 @@ export function useArchiveExecution() {
   );
 
   return { archive, isPending };
+}
+
+/**
+ * {@link useArchiveExecution} where one chat gives way to the next: on Board,
+ * and in a chat open over it. It also says what went, at once, since clearing
+ * a folder away can take a while, and has Undo when it's done. With `says`
+ * false it's the plain one.
+ */
+export function useArchiveWithUndo(says = true) {
+  const qc = useQueryClient();
+  const { archive: plain, isPending } = useArchiveExecution();
+  const { mutate: bringBack } = useUndoArchive();
+  const withUndo = useCallback(
+    async (chat: ArchiveExecutionArgs): Promise<boolean> => {
+      const { id, executionId, label } = chat;
+      // Pinned as a whole, and the rail's row for it can be another of its tabs.
+      const pinned = !!cachedRailSession(qc, id, executionId)?.execution?.pinnedAt;
+      const description = label?.trim() || undefined;
+      const said = toast.loading('Archiving…', { description });
+      const archived = await plain(chat);
+      if (archived) toast('Archived', { id: said, description, duration: TAKE_BACK_MS, action: { label: 'Undo', onClick: () => bringBack({ id, pinned }) } });
+      else toast.dismiss(said);
+      return archived;
+    },
+    [plain, qc, bringBack],
+  );
+  return { archive: says ? withUndo : plain, isPending };
 }
 
 /**

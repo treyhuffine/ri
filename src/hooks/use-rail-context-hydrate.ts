@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 import { useDashboard } from '@/contexts/dashboard-context';
 import { useRailSessions } from '@/hooks/use-workspaces';
 import { hot } from '@/lib/_debug/hot-path';
@@ -17,6 +17,10 @@ import { hot } from '@/lib/_debug/hot-path';
  * the open session as a fast-path; on the next rail refresh the
  * context set is replaced with the server's snapshot, which by then
  * agrees with what the local view already wrote.
+ *
+ * A layout effect, so the chats and which of them are running reach the screen
+ * together. A frame between them drew a chat that had just been answered as
+ * neither asking nor working, and Home's Board moved its card twice.
  */
 export function useRailContextHydrate(): void {
   const { data } = useRailSessions();
@@ -26,7 +30,7 @@ export function useRailContextHydrate(): void {
     setStreamingSessions,
   } = useDashboard();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     hot('effect useRailContextHydrate');
     if (!data) return;
     setPendingInputSessions(data.pendingSessionIds);

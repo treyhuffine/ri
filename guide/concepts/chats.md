@@ -88,6 +88,30 @@ When a chat ends a turn, it writes one line under its title: what it did and wha
 
 The top bar sorts your chats so you can see at a glance what needs you: **Needs approval**, **Unread**, **Waiting response**, and **Working**. **Board**, under **Agent Activity**, shows the same lists larger. In both, a chat shows the line its agent left when it stopped and how much of your time it needs. A chat counts as read once you engage with it or leave it.
 
+### Answer your agents from Home
+
+When several agents have come back to you, going to each chat and back takes longer than the answers do. Home can show them all on one board instead. This is a trial for computers and tablets, and it starts off. To try it, open **Settings**, then **General**, and turn on **Three tabs**. The choice belongs to the browser or app you set it in, and turning it off puts Home back as it was.
+
+Home then has three tabs at the top of the page, and Ri opens on the one you used last:
+
+- **Coordinator:** your main chat, with the [deck](/docs/concepts/deck) beside it.
+- **Board:** what your agents need from you. It's here instead of in the rail. The number on the tab is how many are waiting. In a chat, the number is beside your main agent at the top of the rail, and a click there takes you to Board. Each agent in the rail shows its own part of that number.
+- **My stuff:** two panels side by side, each with tabs for your tasks, notes, stream, and [areas](/docs/concepts/tasks-and-notes#areas). To write, choose **Editor** at the right, which opens [Notes & tasks](/docs/concepts/tasks-and-notes) right there, with a tab for each one you open. It's here instead of in the rail. **Lists** brings the panels back.
+
+**Board** has three columns. **Needs you** holds questions an agent is stopped on and anything a chat asked for when it finished, with the quick ones first. **Finished** holds new replies that ask nothing. **Working** shows who's in the middle of something. Each card says what the chat needs, how much of your time it takes, and what your answer unblocks. **Paused** means the agent can't go on until you answer. Anything under **Needs you** stays until you answer it or mark it done, and after a day its card says how long it has waited.
+
+To clear one project at a time, choose its agent from **All agents** at the right of the tabs. The list says how many of each agent's chats need you. The number on the tab still counts everyone's, so you can see when others are waiting.
+
+Click a card and its chat slides over the board. Once you answer, the next one comes up, and after the last you're back at the board. The arrows at the top move through the column without answering. **Full view** opens the chat by itself, and Back returns you to the board where you were. Back again closes the chat.
+
+Cards move as your chats do. Answer one and it goes over to **Working** once its agent starts. When an agent finishes, its card comes back to **Finished** or **Needs you**.
+
+With a mouse, point at a card for a shorter way:
+
+- **Reply** answers right there. If the agent gave you choices, they're buttons.
+- **Done** takes it off **Needs you** without sending a message, for something you already did. When the pull requests a chat asked about are merged, its card says so and shows the button.
+- **Archive** puts the chat away, with **Undo** for a few seconds.
+
 In the rail, the top bar, and Board, each chat counts once, however many tabs it has. Its dot shows what it most needs from you: a question in any tab first, then a new reply, then work going on. A new reply while another tab works is an amber dot with a green ring. Open the chat from any list and you land on the tab that needs you. The line on its row is what that tab's agent said. When several tabs have new replies, one that asks for something comes before one that only reports. Reading one tab leaves the others unread, and the tabs show which ones are left. **Mark as read** on a chat's row clears all its tabs.
 
 Older chats step aside after **1 week without activity** by default, including unread chats and chats waiting for your response. They stay saved. A chat stays put while any of its tabs is working or has recent activity. In a top bar popover or **Board**, under **Agent Activity**, **Show older** brings them back into the list. The button shows how many are hidden, and the line beside it says why. **Hide older** returns to recent chats. Even a top bar list with no recent chats opens when it has older ones. Expanding a popover into Board keeps older chats visible if you showed them there, and reloading that Board keeps the choice.

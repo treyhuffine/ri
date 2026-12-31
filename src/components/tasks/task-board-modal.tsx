@@ -27,7 +27,7 @@ export function TaskBoardModal() {
   const team = useOptionalHomeContext()?.home.kind === 'team';
   const { open, view, focusBucket } = useBoardState();
   const params = useSearchParams();
-  const { activeView, closeAllSlideouts, openExecution } = useDashboard();
+  const { activeView, closeAllSlideouts, homeTabs, openExecution } = useDashboard();
   // Whatever had focus when the board opened (the rail's Board button). Radix
   // hands focus back to a `Dialog.Trigger`, and this board has none.
   const openerRef = useRef<HTMLElement | null>(null);
@@ -95,13 +95,14 @@ export function TaskBoardModal() {
           </DialogDescription>
           <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border px-3 py-2">
             <DialogTitle className="mr-1 flex items-center gap-1.5">
-              <SquareKanban className="size-4 text-muted-foreground" />Board
+              <SquareKanban className="size-4 text-muted-foreground" />{homeTabs && view === 'tasks' ? 'Task board' : 'Board'}
             </DialogTitle>
-            <SegmentedControl mode="choice" ariaLabel="Board view" value={view} onChange={(next) => openBoard({ view: next })}
+            {/* What agents are doing is a tab of Home's there, so this is the tasks alone. */}
+            {!(homeTabs && view === 'tasks') && <SegmentedControl mode="choice" ariaLabel="Board view" value={view} onChange={(next) => openBoard({ view: next })}
               options={[
                 { value: 'activity', label: 'Agent Activity', hint: 'What your agents are doing', shortcut: team ? undefined : HOTKEYS.agentBoard.label },
                 { value: 'tasks', label: 'Tasks', hint: 'Your tasks in columns by state', shortcut: team ? undefined : HOTKEYS.taskBoard.label },
-              ]} grow={false} />
+              ]} grow={false} />}
             <Tip label="Close Board" shortcut="Esc">
               <DialogPrimitive.Close className="ml-auto flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Close Board">
                 <X className="size-4" />

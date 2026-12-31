@@ -7,6 +7,7 @@ import { HOTKEYS, matchesHotkey } from '@/constants/commands';
 import { TopHud } from './top-hud';
 import { PowerRail } from './power-rail';
 import { PanelLayout } from './panel-layout';
+import { HomeTabScreen } from './home-tabs';
 import { ExecutionView } from '@/components/executions/execution-view';
 import { DashboardAgentView } from '@/components/agents/dashboard-agent-view';
 import { AppsShell } from '@/components/apps/apps-shell';
@@ -44,7 +45,6 @@ import { AuthRecoveryCard } from '@/components/auth/auth-recovery-card';
 import { useRailContextHydrate } from '@/hooks/use-rail-context-hydrate';
 import { useGlobalSessionStream } from '@/hooks/use-global-session-stream';
 import { useHarnessCatalogRefresh } from '@/hooks/use-harness-catalog-refresh';
-import { cn } from '@/lib/utils';
 import { useViewportTier } from '@/hooks/use-viewport-tier';
 import { useTeamRefresh } from '@/components/spaces/use-team-refresh';
 import { TaskLaunchIntent } from '@/components/tasks/task-launch-intent';
@@ -56,8 +56,8 @@ import { MobileAgentsView } from '@/components/mobile/mobile-agents-view';
 import { TeamSearch } from '@/components/team/team-search';
 import { ScratchpadColumn, ScratchpadSheet, ScratchpadShortcut } from '@/components/scratchpad/scratchpad-host';
 import { DeckContainer } from '@/components/deck/deck-container';
-import { toggleBoard } from '@/lib/client/task-board';
-import { toggleCalendarModal } from '@/lib/client/calendar-modal';
+import { closeTaskBoard, toggleBoard } from '@/lib/client/task-board';
+import { closeCalendarModal, toggleCalendarModal } from '@/lib/client/calendar-modal';
 import { installShortcutHints, placeKeyBlocked } from '@/lib/client/place-keys';
 import { ShortcutBadges } from '@/components/shared/shortcut-badges';
 import { openLauncher } from '@/components/workspaces/launcher/launcher-store';
@@ -69,7 +69,7 @@ export function DashboardShell() {
   const allAgents = team && params.get('view') === 'agents';
   const {
     activeView, showPanelTab, setMobileTab, setPanelTab,
-    goHome,
+    goHome, homeTabs, homeTab, openHomeTab,
     openExecution,
     openDocuments,
     openNoteId, openTaskId, openAreaId, areasListOpen,
@@ -86,7 +86,8 @@ export function DashboardShell() {
   // Execution and Apps have their own compact rail state. Home and agent
   // views retain the person's global preference.
   const isExecutionView = activeView.kind === 'execution';
-  const isHome = activeView.kind === 'home';
+  // The Notes & tasks page is part of Home there (docs/home-tabs.md).
+  const isHome = activeView.kind === 'home' || homeTab !== null;
 
   // Sync the rail GET's pending/running snapshots into the dashboard
   // context so the header's status pills and the agent rows' status pips
@@ -97,8 +98,10 @@ export function DashboardShell() {
   useHarnessCatalogRefresh();
   // Keep a ref so the keyboard handler can read the current rail context
   // without re-binding on every navigation.
-  const railViewRef = useRef(activeView.kind);
-  useEffect(() => { railViewRef.current = activeView.kind; }, [activeView.kind]);
+  // Home's tabs are full screens, so the rail starts folded there as it does in a chat.
+  const railView = homeTab ? 'execution' : activeView.kind;
+  const railViewRef = useRef(railView);
+  useEffect(() => { railViewRef.current = railView; }, [railView]);
 
   // Latest validated execution id — drives ⌘E "reopen" from the
   // dashboard. Kept in a ref so the global keydown handler can read
@@ -114,11 +117,13 @@ export function DashboardShell() {
   // the global preference on Home and agent views.
   useEffect(() => installShortcutHints(), []);
   useEffect(() => {
+    // Over a window, a note or the calendar, Board's tab is still behind it.
+    const goToBoard = () => { closeTaskBoard(); closeCalendarModal(); closeAllSlideouts(); openHomeTab('board'); };
     const handleKeyDown = (e: KeyboardEvent) => {
       const place = matchesHotkey(e, HOTKEYS.newChat) ? () => openLauncher({ workspaceId: null })
         : matchesHotkey(e, HOTKEYS.searchChats) ? openChatSearch
         : team ? null
-        : matchesHotkey(e, HOTKEYS.agentBoard) ? () => toggleBoard('activity')
+        : matchesHotkey(e, HOTKEYS.agentBoard) ? () => { if (homeTabs) goToBoard(); else toggleBoard('activity'); }
         : matchesHotkey(e, HOTKEYS.taskBoard) ? () => toggleBoard('tasks')
         : matchesHotkey(e, HOTKEYS.calendar) ? toggleCalendarModal
         : matchesHotkey(e, HOTKEYS.documents) ? openDocuments
@@ -166,7 +171,7 @@ export function DashboardShell() {
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [triggerVoiceChat, toggleQuickCapture, toggleRailCollapsed, toggleExecutionRailOpen, toggleAppsRailOpen, goHome, openExecution, openDocuments, isHome, team]);
+  }, [triggerVoiceChat, toggleQuickCapture, toggleRailCollapsed, toggleExecutionRailOpen, toggleAppsRailOpen, goHome, openExecution, openDocuments, isHome, team, homeTabs, openHomeTab, closeAllSlideouts]);
 
   const hasHistory = slideoutStack.length > 1;
   const tier = useViewportTier();
@@ -187,7 +192,7 @@ export function DashboardShell() {
         requestWorkbenchView(target, view);
         if (!settled || !takeWorkbenchView(target)) return target;
       }
-      if (activeView.kind !== 'home') goHome();
+      if (activeView.kind !== 'home' && !homeTab) goHome();
       if (tier === 'phone') {
         setMobileTab(view === 'review' ? 'review' : 'more');
         // The phone's Browser is a page of More, which takes this as it opens.
@@ -216,7 +221,7 @@ export function DashboardShell() {
       document.removeEventListener('click', follow, true);
       window.removeEventListener(OPEN_CODE_REVIEW, openFromEvent);
     };
-  }, [activeView, team, tier, goHome, setMobileTab, setPanelTab, showPanelTab]);
+  }, [activeView, homeTab, team, tier, goHome, setMobileTab, setPanelTab, showPanelTab]);
   // A link clicked in another app opens in the person's own browser, wherever they are in Ri.
   useOutsideLinks(team || !tier ? null : (settled, profile) => {
     closeSettings();
@@ -263,13 +268,15 @@ export function DashboardShell() {
         {/* Desktop layout: ≥lg */}
         {(tier === null || tier === 'desktop') && (
           <div className="hidden lg:flex flex-1 min-h-0 overflow-hidden">
-            <PowerRail compact={isExecutionView} />
+            <PowerRail compact={isExecutionView || homeTab !== null} />
             {activeView.kind === 'apps' ? (<AppsShell route={activeView.route}/>) : activeView.kind === 'execution' ? (
               <ExecutionView sessionId={activeView.id} />
             ) : activeView.kind === 'agent' ? (
               <DashboardAgentView view={activeView} />
             ) : activeView.kind === 'skill' ? (
               <SkillView skillRef={activeView.ref} />
+            ) : homeTab ? (
+              <HomeTabScreen />
             ) : activeView.kind === 'documents' ? (
               <DocumentsPage doc={activeView.doc ?? null} />
             ) : (

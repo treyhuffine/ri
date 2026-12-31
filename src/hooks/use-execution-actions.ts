@@ -18,6 +18,7 @@ import { sessionsApi, type AutoMergeRequestBody, type DiffStats, type MergeReque
 import type { BranchSync } from '@/lib/workspaces/branch-sync';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
+import { trpc } from '@/lib/trpc/client';
 
 import { preparedFolder } from '@/lib/executions/location';
 import type { TransferView } from '@/lib/transfer/view';
@@ -186,6 +187,8 @@ export function useMergePr(id: string) {
       qc.invalidateQueries({ queryKey: worktreeScopeFromCache(qc, id) });
       refreshCodeReview(qc);
       qc.invalidateQueries({ queryKey: ['session', id] });
+      // Board's cards say which pull requests an ask is about, and whether they're in.
+      void qc.invalidateQueries({ queryKey: trpc.sessions.askPullsGet.pathKey() });
     },
   });
 }

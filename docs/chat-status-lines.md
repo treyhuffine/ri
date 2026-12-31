@@ -31,7 +31,7 @@ Only execution chats get the rule. Agents' main chats already show their last me
 
 A chat with several tabs shows the line of the tab its row opens (`rollUpChat` in `src/lib/sessions/chat-rollup.ts`), never the newest tab's over another one's question. Among unread tabs, one that needs you opens before a newer one that only reports.
 
-Recency stays the order. The size of your part and what it unblocks are on the row, so you weigh value yourself: agents can't know what matters most to you, and a score would guess.
+Recency stays the order in every list. Only Home's Board tab puts the quickest asks first ([home-tabs.md](home-tabs.md)), newest first within each size. The size of your part and what it unblocks are on the row, so you weigh value yourself: agents can't know what matters most to you, and a score would guess.
 
 ## How long it lasts
 
@@ -40,6 +40,16 @@ Stored on the chat as `chat_sessions.turn_status` (JSON, null until set, migrati
 - **A new message to the chat clears it** (`insertChatEvent`, a `user` or `cron` event): a new turn starts, so the last line no longer says where things stand. A live turn the harness starts on its own also clears the previous line at the start of the turn.
 - **Reading a chat leaves its line.** A chat goes read the same way with or without a status ([chat-sessions.md](chat-sessions.md#ux-rules)), and the line stays on the row until a new message clears it.
 - **Turning status lines off** clears every status and drops the rule, so the app is as it was. Agents that call the tool anyway are refused.
+
+## Asks that are already done
+
+A reply was the only thing that ended an ask, so one you had dealt with somewhere else (merged the pull request on GitHub, restarted the server) kept saying it needed you. **Done**, on Home's Board tab, takes one off without a reply. Nothing is sent to the agent, and Undo takes it back. When every pull request the ask names is merged or closed, from Ri or anywhere else, its card says so and shows the button without pointing at it (`sessions.askPullsGet`).
+
+Ri never settles one by itself. It did at first, for a line that asked for a merge and nothing else, but telling that from the words can't be done safely: "Merge #41, notify QA" and "Merge #41 in acme/site" both got past it. Made strict enough to be safe, it matched next to nothing agents really write, since they add why, what was checked, and what comes next. A missed ask costs more than one press.
+
+Most asks name pull requests by number, often several, and often in other repositories than the chat's own branch. `askedPulls` matches those numbers (`#41`, `site#12`) to the ones the chat made or handed off (`pull_request_chats`), and one it can't place leaves the ask as it is. A line that names a repository only ever means that one, so `site#12` and `site PR #12` are never `app#12`. A board's cards share one request to GitHub (`pullStates`), an answer stands for 20 seconds (merging one from Ri asks again at once, `forgetPull`), and a merge for good. Without GitHub the card shows the ask alone.
+
+A settled ask keeps its line, with `needsYou` off and `settledAt` set, so every list reads it as no longer waiting on you. It isn't read or unread because of it. `at` names the ask that was on screen, so one the agent wrote since is never settled by mistake.
 
 ## Tried and removed
 

@@ -7,7 +7,7 @@ import { ChoiceRow } from '@/components/system/choice-row';
 import { Field } from '@/components/system/field';
 
 import { Button } from '@/components/system/button';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { HelpCircle, Check, ChevronRight, Loader2 } from 'lucide-react';
 import { useResolvePendingInput } from '@/hooks/use-execution';
 import { cn } from '@/lib/utils';
@@ -16,20 +16,41 @@ import type { PendingQuestion, AskUserQuestionItem } from '@/lib/api/sessions';
 // Sentinel label for the auto-appended free-form answer.
 const OTHER_VALUE = '__other__';
 
+interface Draft {
+  /** For each question index: which options are selected. */
+  selections: Record<number, string[]>;
+  /** What was typed into Other. It counts as an answer when it isn't empty. */
+  otherText: Record<number, string>;
+  /** The question on screen. */
+  at: number;
+}
+const EMPTY: Draft = { selections: {}, otherText: {}, at: 0 };
+/**
+ * Answers in progress, by request. A card off screen (another chat, another
+ * card on Board) keeps its answer until it's sent. Only for as long as the page
+ * is open, so nothing typed is left behind in the browser.
+ */
+const drafts = new Map<string, Draft>();
+
+function useDraft(requestId: string) {
+  const [draft, setDraft] = useState(() => drafts.get(requestId) ?? EMPTY);
+  useEffect(() => { if (draft !== EMPTY) drafts.set(requestId, draft); }, [requestId, draft]);
+  return [draft, setDraft] as const;
+}
+
 export function QuestionCard({
   pending,
   sessionId,
+  plain = false,
 }: {
   pending: PendingQuestion;
   sessionId: string;
+  /** Its surroundings already say the agent is waiting on an answer. */
+  plain?: boolean;
 }) {
   const resolve = useResolvePendingInput(sessionId);
-  // For each question index: which structured-option labels are selected
-  // and (separately) what the user typed into the Other input. Other
-  // counts as an answer when the typed text is non-empty.
-  const [selections, setSelections] = useState<Record<number, string[]>>({});
-  const [otherText, setOtherText] = useState<Record<number, string>>({});
-  const [currentIdx, setCurrentIdx] = useState(0);
+  const [{ selections, otherText, at: currentIdx }, setDraft] = useDraft(pending.requestId);
+  const setCurrentIdx = (at: number) => setDraft((prev) => ({ ...prev, at }));
   const otherInputRef = useRef<HTMLInputElement | null>(null);
 
   const q = pending.questions[currentIdx] as AskUserQuestionItem | undefined;
@@ -53,15 +74,12 @@ export function QuestionCard({
   const currentAnswered = isQuestionAnswered(currentIdx);
 
   const toggleOption = (label: string) => {
-    setSelections((prev) => {
-      const current = prev[currentIdx] ?? [];
-      if (isMulti) {
-        const next = current.includes(label)
-          ? current.filter((l) => l !== label)
-          : [...current, label];
-        return { ...prev, [currentIdx]: next };
-      }
-      return { ...prev, [currentIdx]: [label] };
+    setDraft((prev) => {
+      const current = prev.selections[currentIdx] ?? [];
+      const next = !isMulti ? [label]
+        : current.includes(label) ? current.filter((l) => l !== label)
+        : [...current, label];
+      return { ...prev, selections: { ...prev.selections, [currentIdx]: next } };
     });
     if (label === OTHER_VALUE) {
       // Auto-focus the Other input the moment the user picks it. Stays
@@ -87,16 +105,17 @@ export function QuestionCard({
       requestId: pending.requestId,
       body: { allow: true, answers },
     });
+    drafts.delete(pending.requestId);
   };
 
   const handleNext = () => {
     if (isLast) submit();
-    else setCurrentIdx((i) => i + 1);
+    else setCurrentIdx(currentIdx + 1);
   };
 
   return (
     <Card padding="none" className="overflow-hidden animate-in fade-in slide-in-from-bottom-1 duration-200">
-      <div className="flex items-center gap-2.5 px-3.5 py-2 bg-foreground/5 border-b border-foreground/15">
+      {(!plain || isMulti || pending.questions.length > 1) && <div className="flex items-center gap-2.5 px-3.5 py-2 bg-foreground/5 border-b border-foreground/15">
         <HelpCircle size={12} className="text-foreground/80 shrink-0" />
         <div className="flex-1 min-w-0">
           <div className="text-[11.5px] font-semibold text-foreground truncate">
@@ -113,7 +132,7 @@ export function QuestionCard({
             multi
           </StatusBadge>
         )}
-      </div>
+      </div>}
 
       <div className="px-4 pt-3 pb-2">
         <div className="text-[13px] font-medium text-foreground leading-snug">
@@ -172,7 +191,7 @@ export function QuestionCard({
             ref={otherInputRef}
             type="text"
             value={otherTyped}
-            onChange={(e) => setOtherText((prev) => ({ ...prev, [currentIdx]: e.target.value }))}
+            onChange={(e) => { const typed = e.target.value; setDraft((prev) => ({ ...prev, otherText: { ...prev.otherText, [currentIdx]: typed } })); }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && currentAnswered && !resolve.isPending) {
                 e.preventDefault();

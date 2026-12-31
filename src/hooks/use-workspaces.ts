@@ -22,6 +22,7 @@ import type { WorkResultDetailResponse } from '@/lib/api/results';
 import { useExecutionRuntimeScope } from '@/components/home/execution-runtime-context';
 import { isSessionUnread, latestActivityAt } from '@/lib/utils/session-sort';
 import { trpc } from '@/lib/trpc/client';
+import type { ChatTurnStatus } from '@/lib/sessions/turn-status';
 import type { StartedOutcomeLike } from '@/lib/sessions/started-archive-copy';
 
 export const WORKSPACES_KEY = ['workspaces'] as const;
@@ -506,6 +507,34 @@ export function useMarkSessionRead() {
 }
 
 /**
+ * Take a chat's ask off your plate without a reply, or put it back (`settled:
+ * false`): it's done already, or it no longer matters. The chat isn't told.
+ * `at` is the ask on screen, so one written since stays (docs/chat-status-lines.md).
+ */
+export function useSettleAsk() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, at, settled }: { id: string; at: string; settled: boolean }) => sessionsApi.settleAsk(id, at, settled),
+    onMutate: async ({ id, at, settled }) => {
+      // A rail read already on its way would put the ask back for a moment.
+      await qc.cancelQueries({ queryKey: RAIL_KEY });
+      const patch = <T extends { id: string; turnStatus: ChatTurnStatus | null }>(tab: T): T =>
+        tab.id === id && tab.turnStatus?.at === at ? { ...tab, turnStatus: { ...tab.turnStatus, needsYou: !settled } } : tab;
+      qc.setQueryData<RailResponse>(RAIL_KEY, (prev) => prev && {
+        ...prev,
+        sessions: prev.sessions.map((row) => ({ ...patch(row), ...(row.otherTabs && { otherTabs: row.otherTabs.map(patch) }) })),
+      });
+    },
+    onError: (error) => { toast.error("Couldn't update the chat", { description: apiErrorText(error) }); },
+    onSettled: (_result, _error, { id }) => {
+      void qc.invalidateQueries({ queryKey: RAIL_KEY });
+      void qc.invalidateQueries({ queryKey: sessionKey(id), exact: true });
+      invalidateWorkspaceViews(qc);
+    },
+  });
+}
+
+/**
  * Use the same read receipt as the rail for each tab and main chat.
  */
 function cachedReadState(qc: QueryClient, chatId: string) {
@@ -705,8 +734,8 @@ export function useRailSessions() {
 }
 
 /** A rail row as the cache has it now, for a handler that needs it once without re-rendering on every rail update. */
-export function cachedRailSession(qc: QueryClient, id: string) {
-  return qc.getQueryData<RailResponse>(RAIL_KEY)?.sessions.find((s) => s.id === id);
+export function cachedRailSession(qc: QueryClient, id: string, executionId?: string | null) {
+  return qc.getQueryData<RailResponse>(RAIL_KEY)?.sessions.find((s) => s.id === id || (!!executionId && s.executionId === executionId));
 }
 
 /**

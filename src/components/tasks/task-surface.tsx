@@ -14,7 +14,7 @@ import { Button } from '@/components/system/button';
  * rendered inside each view's own toolbar. A host that opens a separate Board
  * presents a primary action instead of an inline view switcher.
  */
-export function TaskSurface({ onOpenTask, privatePlanning = true, viewKey = TASK_VIEW_KEY, initialView = 'list', boardControls, filterControls, rowMeta, assigneeNames, legacyViewKey, onOpenBoard, ...board }: {
+export function TaskSurface({ onOpenTask, privatePlanning = true, viewKey = TASK_VIEW_KEY, initialView = 'list', boardControls, filterControls, rowMeta, assigneeNames, legacyViewKey, onOpenBoard, openBoardLabel = 'Open board', ...board }: {
   onOpenTask: (id: string) => void;
   privatePlanning?: boolean;
   viewKey?: string;
@@ -22,6 +22,8 @@ export function TaskSurface({ onOpenTask, privatePlanning = true, viewKey = TASK
   legacyViewKey?: string;
   /** The host can open its Board overlay. Otherwise the same Board renders inline. */
   onOpenBoard?: () => void;
+  /** Where Home has a Board of its own, this one says which it is. */
+  openBoardLabel?: string;
   boardControls?: ReactNode;
   filterControls?: ReactNode;
   rowMeta?: ComponentProps<typeof TaskKanban>['cardMeta'];
@@ -69,7 +71,7 @@ export function TaskSurface({ onOpenTask, privatePlanning = true, viewKey = TASK
             className="gap-1.5"
           >
             <Columns3 className="size-3.5" aria-hidden />
-            Open board
+            {openBoardLabel}
           </Button>}
         </>}
         filterControls={filterControls}

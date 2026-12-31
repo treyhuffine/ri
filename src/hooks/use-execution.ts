@@ -1,3 +1,4 @@
+import { useAnswerPlace } from '@/contexts/answered-context';
 import { invalidateWorkspaceViews } from '@/lib/query/work-view-invalidation';
 import { usePersonalServices } from '@/components/home/use-personal-services';
 import { compareTranscriptEvents } from '@/lib/api/dto/chat-event';
@@ -11,6 +12,7 @@ import { isNewerRevision, type ChatEventDTO } from '@/lib/api/dto/chat-event';
 import {
 	sessionsApi,
 	type ExecutionChatHistoryEntry,
+	type PendingInput,
 	type ResolvePendingBody,
 	type WipApplyResult,
 } from '@/lib/api/sessions';
@@ -24,7 +26,7 @@ import {
 import { deliveryClock, mergeDeliverySnapshot, noteDeliveryUpdate, streamedSince } from '@/lib/query/delivery-fence';
 import type { MessageDelivery } from '@/lib/workers/delivery';
 import type { MentionEntitySearch } from '@/components/chat/editor/mention-menu/types';
-import { keepPreviousData, queryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, queryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
 import { uuidv7 } from 'uuidv7';
@@ -524,29 +526,49 @@ export function useContinueSession(id: string) {
     mutationKey: continueSessionMutationKey(id),
     mutationFn: (opts?: { baseBranch?: string | null }) =>
       sessionsApi.continueWork(id, opts),
-    onSuccess: (row) => {
-      // Active again, as the server said, everywhere it shows (a returned
-      // result's card), while the refetch brings the rest of the row. Its
-      // folder too: one being rebuilt isn't there yet, and the old path would
-      // read as ready (a terminal or the app would start in it).
-      qc.setQueryData<ChatSessionWithExecution>(SESSION_KEY(id), (current) => current && { ...current, status: 'active', worktreePath: row?.worktreePath ?? null });
-      qc.invalidateQueries({ queryKey: SESSION_KEY(id) });
-      void qc.invalidateQueries({ queryKey: trpc.sessions.runtimeStatusGet.queryKey({ params: { id: id } }) });
-      // Only a genuine re-provision — the worktree was torn down and is
-      // being rebuilt — should blow away the execution's cached tree/diff/
-      // files/terminal. `continueExecutionSession` signals that by
-      // returning `worktreePath: null`. A sibling-chat resume of a live
-      // execution (opening an archived chat from the tab strip or the
-      // history menu) keeps the same worktree on disk, so those caches
-      // must stay put — reloading them is exactly the "whole session
-      // reloaded" flash the user sees when jumping between chats.
-      if (!row?.worktreePath) {
-        qc.invalidateQueries({ queryKey: worktreeScopeFromCache(qc, id) });
-      }
-      invalidateWorkspaceViews(qc);
-      qc.invalidateQueries({ queryKey: ['sessions', 'rail'] });
-    },
+    onSuccess: (row) => continued(qc, id, row),
   });
+}
+
+/**
+ * Undo on an Archive, for any chat by its ID: {@link useContinueSession}, from
+ * a list. Archiving took its pin away, so `pinned` puts that back. The tabs it
+ * had closed come back open with it, as they do from History.
+ */
+export function useUndoArchive() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, pinned }: { id: string; pinned: boolean }) => {
+      const row = await sessionsApi.continueWork(id);
+      if (pinned) await sessionsApi.pin(id);
+      return row;
+    },
+    onSuccess: (row, { id }) => continued(qc, id, row),
+    onError: (error) => { toast.error("Couldn't bring the chat back", { description: apiErrorText(error) }); },
+  });
+}
+
+function continued(qc: QueryClient, id: string, row: { worktreePath?: string | null } | null | undefined) {
+  // Active again, as the server said, everywhere it shows (a returned
+  // result's card), while the refetch brings the rest of the row. Its
+  // folder too: one being rebuilt isn't there yet, and the old path would
+  // read as ready (a terminal or the app would start in it).
+  qc.setQueryData<ChatSessionWithExecution>(SESSION_KEY(id), (current) => current && { ...current, status: 'active', worktreePath: row?.worktreePath ?? null });
+  qc.invalidateQueries({ queryKey: SESSION_KEY(id) });
+  void qc.invalidateQueries({ queryKey: trpc.sessions.runtimeStatusGet.queryKey({ params: { id: id } }) });
+  // Only a genuine re-provision — the worktree was torn down and is
+  // being rebuilt — should blow away the execution's cached tree/diff/
+  // files/terminal. `continueExecutionSession` signals that by
+  // returning `worktreePath: null`. A sibling-chat resume of a live
+  // execution (opening an archived chat from the tab strip or the
+  // history menu) keeps the same worktree on disk, so those caches
+  // must stay put — reloading them is exactly the "whole session
+  // reloaded" flash the user sees when jumping between chats.
+  if (!row?.worktreePath) {
+    qc.invalidateQueries({ queryKey: worktreeScopeFromCache(qc, id) });
+  }
+  invalidateWorkspaceViews(qc);
+  qc.invalidateQueries({ queryKey: ['sessions', 'rail'] });
 }
 
 /**
@@ -801,6 +823,7 @@ export function useOpenCodeHere(sessionId: string) {
 
 export function useSendMessage(id: string) {
   const qc = useQueryClient();
+  const place = useAnswerPlace();
   const copyPad = useScratchpadCopy(id);
   const clientStatus = useClientEventStatus(id);
   const eventsKey = ['session', id, 'events'] as const;
@@ -817,6 +840,7 @@ export function useSendMessage(id: string) {
         eventId: input.eventId,
         scratchpad: input.scratchpad,
         scratchpadVersion: input.scratchpadVersion,
+        sentFrom: place?.sentFrom,
       }),
     onMutate: (input) => {
       // Optimistic insert. The user's message lands in the transcript
@@ -901,6 +925,7 @@ export function useSendMessage(id: string) {
       qc.invalidateQueries({ queryKey: ['session', id] });
       qc.invalidateQueries({ queryKey: trpc.sessions.runtimeStatusGet.queryKey({ params: { id: id! } }) });
       invalidateWorkspaceViews(qc);
+      place?.onAnswered(id, 'message');
     },
     onError: (err, input) => {
       // Keep the optimistic bubble around but mark it failed so the
@@ -1118,6 +1143,13 @@ export function useUpdateSession() {
   });
 }
 
+const PENDING_INPUT_KEY = (id: string | null) => ['session', id, 'pending-input'] as const;
+
+/** Whether a chat has another request waiting, once one has been answered. */
+export function stillWaiting(qc: QueryClient, id: string): boolean {
+  return !!qc.getQueryData<PendingInput[]>(PENDING_INPUT_KEY(id))?.length;
+}
+
 /**
  * Permission/question requests waiting on the user. The list is pushed
  * via `useSessionStream` whenever the executor's pending-input store
@@ -1128,7 +1160,7 @@ export function useUpdateSession() {
  */
 export function usePendingInput(id: string | null) {
   return useQuery({
-    queryKey: ['session', id, 'pending-input'],
+    queryKey: PENDING_INPUT_KEY(id),
     queryFn: () => sessionsApi.pendingInput(id!),
     enabled: !!id,
   });
@@ -1136,16 +1168,22 @@ export function usePendingInput(id: string | null) {
 
 export function useResolvePendingInput(sessionId: string) {
   const qc = useQueryClient();
+  const place = useAnswerPlace();
   return useMutation({
     mutationFn: ({ requestId, body }: { requestId: string; body: ResolvePendingBody }) =>
       sessionsApi.resolvePendingInput(sessionId, requestId, body),
-    onSuccess: (_data, { body }) => {
+    onSuccess: async (_data, { requestId, body }) => {
       if (body.enableAutoMode) void qc.invalidateQueries({ queryKey: SESSION_KEY(sessionId), exact: true });
+      if (!place) return;
+      // Whether it was the last one waiting. A Board card has no stream to say so, and one may have come in since.
+      await qc.invalidateQueries({ queryKey: PENDING_INPUT_KEY(sessionId) });
+      qc.setQueryData<PendingInput[]>(PENDING_INPUT_KEY(sessionId), (prev) => prev?.filter((one) => one.requestId !== requestId));
+      place.onAnswered(sessionId, 'request');
     },
     // Both the overlay disappearance (pending_input publish from
     // resolveRequest) and the resulting transcript event (publishChatEvent
-    // from the response-write path) come through the SSE stream — no
-    // invalidation needed.
+    // from the response-write path) come through the SSE stream where the
+    // chat itself is open.
   });
 }
 

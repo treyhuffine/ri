@@ -7,9 +7,7 @@ import { ChipButton } from "@/components/system/chip-button";
 import { SegmentedRoot, SegmentedList, SegmentedPanel } from "@/components/system/segmented-control";
 
 import { Button } from '@/components/system/button';
-import {
-  GitPullRequest, Layers, ChevronDown, Users, SquareTerminal, Maximize2, Minimize2, Globe,
-} from 'lucide-react';
+import { ChevronDown, Maximize2, Minimize2 } from 'lucide-react';
 import { ReviewTool } from '@/components/code-review/review-tool';
 import { addPartsToChat } from '@/lib/client/add-to-chat';
 import type { AppDraftPart } from '@/lib/client/app-chat-intent';
@@ -17,7 +15,7 @@ import { referencePull } from '@/lib/client/code-review';
 import { useState } from 'react';
 import { useDashboard } from '@/contexts/dashboard-context';
 import { cn } from '@/lib/utils';
-import type { PanelId, PanelTab, MorePanelTab } from '@/types/dashboard';
+import type { AnyPanelTab, PanelId, MorePanelTab } from '@/types/dashboard';
 import { TaskSurface } from '@/components/tasks/task-surface';
 import { NoteList } from '@/components/notes/note-list';
 import { StreamList } from '@/components/stream/stream-list';
@@ -29,6 +27,7 @@ import { Tip } from '@/components/ui/tip';
 import { TeamCoordinatorChat } from '@/components/team/team-coordinator-chat';
 import { TeamBoard } from '@/components/team/team-board';
 import { TeamNotes } from '@/components/team/team-notes';
+import { AreasList } from '@/components/dashboard/areas-list';
 import { HomeTerminal } from '@/components/dashboard/home-terminal';
 import { BrowserView } from '@/components/browser/browser-view';
 import { useHomeContext } from '@/components/home/home-context';
@@ -38,28 +37,7 @@ import { useElementWidth } from '@/hooks/use-element-width';
 import { useBesidePreview, useBesideRegion } from '@/components/chat-ui/artifacts/artifact-preview-provider';
 import { PREVIEW_HOST_ATTRIBUTE } from '@/components/chat-ui/artifacts/artifact-preview-store';
 import { BesideFileTab, BesideFileView } from '@/components/chat-ui/artifacts/artifact-beside';
-
-// ─── Tab definitions ───────────────────────────────────────────
-
-// Chat leads: it's the coordinator, the front door to everything else. The
-// home opens with it on the left and the deck on the right (dashboard-context
-// DEFAULT_PANEL_*_TAB).
-const CORE_TABS: { id: PanelTab; label: string }[] = [
-  { id: 'chat', label: 'Chat' },
-  { id: 'deck', label: 'Deck' },
-  { id: 'stream', label: 'Stream' },
-  { id: 'tasks', label: 'Tasks' },
-  { id: 'notes', label: 'Notes' },
-];
-
-const MORE_TABS: { id: MorePanelTab; label: string; icon: typeof Users }[] = [
-  { id: 'review', label: 'Code review', icon: GitPullRequest },
-  { id: 'areas', label: 'Areas', icon: Layers },
-  { id: 'people', label: 'Contacts', icon: Users },
-  // Shells on the box the home runs on, opening in its home folder.
-  { id: 'terminal', label: 'Terminal', icon: SquareTerminal },
-  { id: 'browser', label: 'Browser', icon: Globe },
-];
+import { CORE_TABS, MORE_TABS } from './panel-tabs';
 
 const MORE_TAB_IDS = new Set<string>(MORE_TABS.map(t => t.id));
 
@@ -69,6 +47,7 @@ const MORE_TAB_IDS = new Set<string>(MORE_TABS.map(t => t.id));
 // MCP only: the Skills / MCP switch that sat here was retired on 2026-10-05.
 
 function MoreTabContent({ tab, active, onAddToChat }: { tab: MorePanelTab; active: boolean; onAddToChat: (parts: AppDraftPart[]) => void }) {
+  if (tab === 'areas') return <AreasList />;
   if (tab === 'terminal') return <HomeTerminal />;
   if (tab === 'browser') return active ? <BrowserView onAddToChat={onAddToChat} /> : null;
   const tabInfo = MORE_TABS.find(t => t.id === tab);
@@ -89,10 +68,17 @@ function MoreTabContent({ tab, active, onAddToChat }: { tab: MorePanelTab; activ
 interface ContentPanelProps {
   panelId: PanelId;
   /** When set, skip the tab bar and render only this content (used by mobile layout) */
-  mobileTab?: 'chat' | 'deck' | 'tasks' | 'notes' | 'stream' | 'review';
+  mobileTab?: 'chat' | 'deck' | 'tasks' | 'notes' | 'stream' | 'areas' | 'review';
   /** The other panel beside this one (Home's two-panel layout). Files opened
    *  from its chat show here as a tab, and this one's files show there. */
   besideOf?: PanelId;
+  /** The tabs this panel is for, where Home has tabs of its own (docs/home-tabs.md).
+   *  With one, the strip shows only while something else is in the panel: a
+   *  file from the chat, or a tool. */
+  only?: readonly AnyPanelTab[];
+  /** The tab showing, where these panels keep it somewhere else than the chat and the deck's do. */
+  tab?: AnyPanelTab;
+  onPick?: (panel: PanelId, tab: AnyPanelTab) => void;
 }
 
 /** The surface a Home panel's files open beside (`artifact-preview-store.ts`). */
@@ -102,7 +88,7 @@ const homeHost = (panel: PanelId) => `home:${panel}`;
 export const shownHomePanel = (panel: PanelId) => () =>
   [...document.querySelectorAll(`[data-home-panel="${panel}"]`)].find(({ clientWidth }) => clientWidth) ?? null;
 
-export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps) {
+export function ContentPanel({ panelId, mobileTab, besideOf, only, tab, onPick }: ContentPanelProps) {
   const home = useHomeContext();
   const {
     panelATab, panelBTab,
@@ -110,12 +96,16 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
     openAreasList, openTask, openNote,
     filesInFront, setFileInFront,
     expandedPanel, setExpandedPanel,
+    homeTabs,
   } = useDashboard();
   const team = home.home.kind === 'team';
-  const coreTabs = team ? CORE_TABS.filter(tab => ['chat', 'tasks', 'notes'].includes(tab.id)) : CORE_TABS;
   const moreTabs = team ? MORE_TABS.filter(tab => tab.id === 'areas') : MORE_TABS;
 
-  const activeTab = mobileTab ?? (panelId === 'a' ? panelATab : panelBTab);
+  const activeTab = mobileTab ?? tab ?? (panelId === 'a' ? panelATab : panelBTab);
+  const pickTab = onPick ?? setPanelTab;
+  const coreTabs: readonly { id: AnyPanelTab; label: string }[] = team ? CORE_TABS.filter(tab => ['chat', 'tasks', 'notes'].includes(tab.id))
+    : only ? [...new Set([...only, activeTab])].flatMap(id => [...CORE_TABS, ...MORE_TABS].filter(tab => tab.id === id))
+    : CORE_TABS;
 
   // A file opened from the chat in the other panel shows here, over this
   // panel's tab, as one more tab. Only while that chat is on screen: move
@@ -136,11 +126,14 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
   });
   const expanded = expandedPanel === panelId;
   // Measure the panel, since a wide window can still have a narrow split.
-  // File tabs need additional room. Restore always remains reachable.
-  const showExpand = expanded || (width ?? 0) >= (team ? 360 : fileHere ? 760 : 640);
+  // File tabs need additional room. Restore always remains reachable. A strip
+  // without More is shorter, and has nowhere else to put this.
+  const showExpand = expanded || (width ?? 0) >= (team ? 360 : fileHere ? 760 : only ? 320 : 640);
   const [moreOpen, setMoreOpen] = useState(false);
 
   const isMoreTab = MORE_TAB_IDS.has(activeTab);
+  // A tool opened from More has no tab in the strip to be named by.
+  const unlisted = isMoreTab && !only?.includes(activeTab);
   const needsYourCall = useNeedsYourCall(!team);
   // The same count as the top bar's Deck button: snoozed tasks and a hide on
   // this device leave it out (lib/deck/deadline-badge.ts).
@@ -153,6 +146,7 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
     else setPanelTab(to, 'chat');
     return shownHomePanel(to);
   };
+  const stripShown = !mobileTab && (coreTabs.length > 1 || fileHere);
   const deadlineHint = `${deadlineCount} task${deadlineCount === 1 ? '' : 's'} due today or overdue`;
 
   return (
@@ -160,7 +154,7 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
       asChild
       mode="tabs"
       value={fileShown ? null : activeTab}
-      onChange={(tab) => setPanelTab(panelId, tab)}
+      onChange={(next) => pickTab(panelId, next)}
     >
       <div
         ref={measureRef}
@@ -169,8 +163,8 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
         className="flex flex-col h-full min-w-0 bg-background"
         onMouseDown={() => setFocusedPanel(panelId)}
       >
-        {/* Tab bar — hidden on mobile when mobileTab is set */}
-        {!mobileTab && (
+        {/* Tab bar — hidden when mobileTab is set, and when this panel has one thing to show */}
+        {stripShown && (
           <div
             data-slot="pane-tabs"
             className="flex items-center border-b border-border shrink-0 bg-muted/30 dark:bg-card/30"
@@ -231,7 +225,7 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
             )}
 
             {/* More button */}
-            <Popover open={moreOpen} onOpenChange={setMoreOpen}><div className="relative">
+            {!only && <Popover open={moreOpen} onOpenChange={setMoreOpen}><div className="relative">
               <PopoverTrigger asChild><ChipButton
                 variant="ghost"
                 pressed={isMoreTab && !fileShown}
@@ -275,7 +269,7 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
                   )}
                 </PopoverContent>
               )}
-            </div></Popover>
+            </div></Popover>}
           </div>
         )}
 
@@ -288,7 +282,7 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
             keepMounted
             preserveLayout
             asChild
-            {...(isMoreTab
+            {...(unlisted
               ? {
                   role: "region",
                   "aria-labelledby": undefined,
@@ -305,6 +299,7 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
                 ) : (
                   <TaskSurface
                     onOpenBoard={openTaskBoard}
+                    openBoardLabel={homeTabs ? 'Open task board' : undefined}
                     onOpenTask={openTask}
                     privatePlanning={home.capabilities.privatePlanning}
                     viewKey={`${TASK_VIEW_KEY}:${home.home.id}:${home.viewer.id}`}

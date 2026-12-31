@@ -117,6 +117,10 @@ export const HOTKEYS = {
   browserAddress: { key: 'l', meta: true, label: '\u2318L' },
   browserReload: { key: 'r', meta: true, label: '\u2318R' },
   browserFind: { key: 'f', meta: true, label: '\u2318F' },
+  // Going through a Board column in the chat open over it. Option, so they
+  // work while the caret is in the message box, where a plain letter types.
+  boardNextChat: { key: 'j', alt: true, label: '\u2325J' },
+  boardPreviousChat: { key: 'k', alt: true, label: '\u2325K' },
   // The Archive chats window, while focus isn't in its search box.
   archiveSelected: { key: 'Enter', meta: true, label: '\u2318\u21A9' },
   archiveSelectAll: { key: 'a', meta: true, label: '\u2318A' },

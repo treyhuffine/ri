@@ -34,7 +34,7 @@ These work from any screen, even while you write.
 | ⌘⇧C | Open the calendar. |
 | ⌘⇧D | Open Notes & tasks. |
 
-Press a Board or calendar key again to close it. With the Board open, the other Board key switches to the other view. Apps and Schedules and Triggers are in search: press ⌘K and type their name.
+Press a Board or calendar key again to close it. With the Board open, the other Board key switches to the other view. If you're trying [Home as three tabs](/docs/concepts/chats#answer-your-agents-from-home), ⌘⇧A goes to the **Board** tab and ⌘⇧D to **Editor** in **My stuff**. With a chat open over it, ⌥J and ⌥K (Alt+J and Alt+K on Windows and Linux) go to the next and previous one in its column, and Esc puts the chat away. Apps and Schedules and Triggers are in search: press ⌘K and type their name.
 
 In a team, ⌘⇧O and ⌘⇧F work, and the Board and calendar keys are off.
 

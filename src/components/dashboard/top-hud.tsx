@@ -28,11 +28,15 @@ import { useOptionalHomeContext } from '@/components/home/home-context';
 // capture) and ⌘K search stay here for now, beside the rail's own Create and
 // Search. The deck and scratchpad buttons share the column beside every
 // screen (docs/scratchpad.md).
+//
+// With Home's three tabs on (docs/home-tabs.md) the work-by-status pills go,
+// since Board shows the same chats.
 
 export function TopHud() {
   const team = useOptionalHomeContext()?.home.kind === 'team';
-  const { activeView, goHome, openExecution } = useDashboard();
-  // The agent, execution, skill and app views all close back to Home.
+  const { activeView, goHome, homeTab, homeTabs, openExecution } = useDashboard();
+  // The agent, execution, skill and app views all close back to Home. So does
+  // the Notes & tasks page, unless it's one of Home's tabs.
   const closeLabel =
     activeView.kind === 'execution'
       ? 'Close chat'
@@ -46,7 +50,7 @@ export function TopHud() {
               : activeView.route.startsWith('drafts/')
                 ? 'Close builder'
                 : 'Close app'
-            : activeView.kind === 'documents'
+            : activeView.kind === 'documents' && !homeTab
               ? 'Close notes'
               : null;
   const latestExecutionId = useLatestExecutionId();
@@ -61,7 +65,7 @@ export function TopHud() {
       <div className="top-hud-content min-w-0 flex-1">
         <div className="top-hud-row flex h-full items-center gap-4 whitespace-nowrap [&_svg]:shrink-0">
           <div className="flex grow basis-[34rem] items-center gap-1">
-            <RailStatusPills />
+            {!homeTabs && <RailStatusPills />}
             <div className="hud-recovery flex min-w-24 flex-1 items-center gap-1">
               {!team && <><HarnessSignInPill /><RateLimitsPill /></>}
               {closeLabel ? (

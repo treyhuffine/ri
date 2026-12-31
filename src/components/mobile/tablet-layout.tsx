@@ -2,6 +2,7 @@
 
 import { useDashboard } from '@/contexts/dashboard-context';
 import { ContentPanel } from '@/components/dashboard/content-panel';
+import { HomeTabScreen } from '@/components/dashboard/home-tabs';
 import { PowerRail } from '@/components/dashboard/power-rail';
 import { ExecutionView } from '@/components/executions/execution-view';
 import { DashboardAgentView } from '@/components/agents/dashboard-agent-view';
@@ -20,7 +21,7 @@ import { MobileAgentsView } from './mobile-agents-view';
  * at a time, picked by tabs in its header (docs/agents-view-spec.md §11).
  */
 export function TabletLayout() {
-  const { activeView, mobileTab } = useDashboard();
+  const { activeView, homeTab, mobileTab } = useDashboard();
   const team = useOptionalHomeContext()?.home.kind === 'team';
 
   return (
@@ -34,6 +35,8 @@ export function TabletLayout() {
           <DashboardAgentView view={activeView} />
         ) : activeView.kind === 'skill' ? (
           <SkillView skillRef={activeView.ref} />
+        ) : homeTab ? (
+          <HomeTabScreen tablet />
         ) : activeView.kind === 'documents' ? (
           <DocumentsPage doc={activeView.doc ?? null} />
         ) : team && mobileTab === 'agents' ? <MobileAgentsView /> : (

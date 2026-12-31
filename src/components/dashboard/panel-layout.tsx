@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils';
 import { useHomeStorageScope } from '@/components/home/home-context';
 import { homeStorageIdentity } from '@/lib/home/document-scope';
 import { readWindowChoice, writeWindowChoice } from '@/lib/client/window-state';
+import type { AnyPanelTab, PanelId } from '@/types/dashboard';
 
 // Split-panel sizing lives entirely inside react-resizable-panels — it owns
 // percentages and the keyboard-accessible handle. `useDefaultLayout` remembers
@@ -46,7 +47,16 @@ const NOOP_STORAGE: LayoutStorage = {
 };
 const WINDOW_STORAGE: LayoutStorage = { getItem: readWindowChoice, setItem: writeWindowChoice };
 
-export function PanelLayout() {
+/**
+ * Home's two panels. `only` names what each is for, where Home has tabs of its
+ * own (docs/home-tabs.md). `tabs` has the panels keep their choice there
+ * instead of in the chat and deck's, with a split of their own under `layoutId`.
+ */
+export function PanelLayout({ only, tabs, layoutId = STORAGE_ID }: {
+  only?: Readonly<Record<PanelId, readonly AnyPanelTab[]>>;
+  tabs?: { showing: Readonly<Record<PanelId, AnyPanelTab>>; onPick: (panel: PanelId, tab: AnyPanelTab) => void };
+  layoutId?: string;
+} = {}) {
   const { registerPanelLayoutReset, resetLayout, expandedPanel } = useDashboard();
   const groupRef = useGroupRef();
   // Lazy init so SSR sees the noop shim; client picks up what it remembers
@@ -56,7 +66,7 @@ export function PanelLayout() {
     typeof window === 'undefined' ? NOOP_STORAGE : WINDOW_STORAGE,
   );
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
-    id: homeStorageIdentity(STORAGE_ID, useHomeStorageScope()),
+    id: homeStorageIdentity(layoutId, useHomeStorageScope()),
     storage,
   });
 
@@ -85,7 +95,7 @@ export function PanelLayout() {
           maxSize={MAX_SIZE}
           className="flex flex-col min-w-0 min-h-0"
         >
-          <ContentPanel panelId="a" besideOf="b" />
+          <ContentPanel panelId="a" only={only?.a} {...(tabs ? { tab: tabs.showing.a, onPick: tabs.onPick } : { besideOf: 'b' as const })} />
         </ResizablePanel>
 
         <ResizableHandle
@@ -103,7 +113,7 @@ export function PanelLayout() {
           maxSize={MAX_SIZE}
           className="flex flex-col min-w-0 min-h-0"
         >
-          <ContentPanel panelId="b" besideOf="a" />
+          <ContentPanel panelId="b" only={only?.b} {...(tabs ? { tab: tabs.showing.b, onPick: tabs.onPick } : { besideOf: 'a' as const })} />
         </ResizablePanel>
       </ResizablePanelGroup>
 

@@ -72,7 +72,7 @@ const STUBS: Record<string, string> = {
   '@/components/executions/chat-status': `
     import { jsx } from 'react/jsx-runtime';
     export const CHAT_STATUS_DOT = { amber: '', green: '' };
-    export const useChatStatus = () => ({ label: 'Idle' });
+    export const useChatStatus = () => ({ label: 'Idle', quiet: !new URLSearchParams(location.search).has('busy') });
     export const ChatStatusText = ({ status, className }) => jsx('p', { className, children: status.label });`,
   '@/components/executions/action-bar/execution-action-bar': `export const ExecutionActionBar = () => null;`,
   '@/components/executions/execution-chat-tabs': `export const ExecutionChatsMenu = () => null;`,
@@ -102,7 +102,7 @@ beforeAll(async () => {
     import {AgentBesideChat} from './src/components/agents/agent-beside-chat';
     const width=new URLSearchParams(location.search).get('width')??'520';
     document.documentElement.classList.toggle('dark',new URLSearchParams(location.search).get('theme')==='dark');
-    const agent={id:'agent-1',name:'Field Notes'};
+    const agent=new URLSearchParams(location.search).has('board')?null:{id:'agent-1',name:'Field Notes'};
     createRoot(document.getElementById('root')).render(
       <TipProvider><div className="flex h-screen flex-col bg-background text-foreground" style={{width:width+"px"}}>
         <AgentBesideChat chatId="chat-1" agent={agent} active onOpenChat={()=>{}} onOpenFull={()=>{}} onClose={()=>{}}/>
@@ -129,6 +129,15 @@ const textLeft = (page: Page) => page.evaluate(() => {
   const el = document.querySelector<HTMLElement>('header h2 button, header h2 input')!;
   const style = getComputedStyle(el);
   return el.getBoundingClientRect().left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+});
+
+it("leaves out a finished chat's status over Board, where its card already says so", async () => {
+  for (const [query, shown] of [['', 1], ['board', 0], ['board&busy', 1]] as const) {
+    const page = await open(query);
+    await title(page).waitFor();
+    expect(await header(page).getByText('Idle').count(), query).toBe(shown);
+    await page.close();
+  }
 });
 
 for (const theme of ['light','dark']) it(`turns the title into a selected field in place (${theme})`, async () => {

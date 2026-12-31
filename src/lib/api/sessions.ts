@@ -1,3 +1,4 @@
+import type { SentFrom } from '@/lib/sessions/sent-from';
 import type {
 	Attachment,
 	EffortLevel,
@@ -176,6 +177,10 @@ export type ReferencesPage = RouterOutputs['sessions']['referencesGet'];
 
 export type ReferenceRow = ReferencesPage['rows'][number];
 
+/** A Board card's extras (sessions.boardCardGet). */
+export type BoardCard = RouterOutputs['sessions']['boardCardGet'];
+/** The pull requests an ask is about (sessions.askPullsGet). */
+export type AskPulls = RouterOutputs['sessions']['askPullsGet'];
 export type ExecutionChatHistoryEntry = RouterOutputs['sessions']['historyGet']['sessions'][number];
 
 export const sessionsApi = {
@@ -371,6 +376,21 @@ export const sessionsApi = {
     return trpcClient.sessions.readPost.mutate({params: {id: id}});
   },
 
+  /** What a Board card shows beyond its row: the agent's last words and its open handoff. */
+  boardCard(id: string, opts: { signal?: AbortSignal } = {}) {
+    return trpcClient.sessions.boardCardGet.query({ params: { id } }, rpcOptions({ signal: opts.signal }));
+  },
+
+  /** The pull requests a chat's ask is about, and whether they're all merged or closed. */
+  askPulls(id: string, opts: { signal?: AbortSignal } = {}) {
+    return trpcClient.sessions.askPullsGet.query({ params: { id } }, rpcOptions({ signal: opts.signal }));
+  },
+
+  /** Settle a chat's ask without a reply, or take that back. */
+  settleAsk(id: string, at: string, settled: boolean) {
+    return trpcClient.sessions.settleAskPost.mutate({ params: { id }, body: { at, settled } });
+  },
+
   markUnread(id: string) {
     return trpcClient.sessions.unreadPost.mutate({params: {id: id}});
   },
@@ -519,7 +539,7 @@ export const sessionsApi = {
   sendMessage(
     id: string,
     content: string,
-    opts?: { attachments?: Attachment[]; eventId?: string; connectedAppContext?: {viewId: string; revision: number}[]; scratchpad?: string; scratchpadVersion?: string; resendOf?: string },
+    opts?: { attachments?: Attachment[]; eventId?: string; connectedAppContext?: {viewId: string; revision: number}[]; scratchpad?: string; scratchpadVersion?: string; resendOf?: string; sentFrom?: SentFrom },
   ) {
     return trpcClient.sessions.messagesPost.mutate({params: {id: id}, body: {
       content,
@@ -529,6 +549,7 @@ export const sessionsApi = {
       scratchpad: opts?.scratchpad,
       scratchpadVersion: opts?.scratchpadVersion,
       resendOf: opts?.resendOf,
+      sentFrom: opts?.sentFrom,
     }});
   },
 

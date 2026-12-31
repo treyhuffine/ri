@@ -6,6 +6,8 @@ import { PermissionCard } from './permissions/permission-card';
 
 interface PendingInputAreaProps {
   sessionId: string;
+  /** In something with its own padding and heading (a Board card), so it adds none. */
+  flush?: boolean;
 }
 
 /**
@@ -24,7 +26,7 @@ interface PendingInputAreaProps {
  * top one. Claude rarely emits more than one approval at a time, and
  * a stack of cards would compete with the transcript for attention.
  */
-export function PendingInputArea({ sessionId }: PendingInputAreaProps) {
+export function PendingInputArea({ sessionId, flush }: PendingInputAreaProps) {
   const { data: pending } = usePendingInput(sessionId);
   const { data: runtime } = useRuntimeStatus(sessionId);
   if (!pending || pending.length === 0) return null;
@@ -34,11 +36,11 @@ export function PendingInputArea({ sessionId }: PendingInputAreaProps) {
 
   return (
     <div className="flex-shrink-0">
-      <div className="px-3 pt-2 pb-2 sm:px-5 sm:pt-3 sm:pb-3 max-w-3xl mx-auto">
+      <div className={flush ? undefined : 'px-3 pt-2 pb-2 sm:px-5 sm:pt-3 sm:pb-3 max-w-3xl mx-auto'}>
         {!canAnswer && <p role="status" className="mb-2 text-[11px] text-muted-foreground">A signed-in member with permission can answer this request.</p>}
         <fieldset disabled={!canAnswer} inert={!canAnswer} className="min-w-0 border-0 p-0">
         {top.kind === 'question' ? (
-          <QuestionCard key={top.requestId} pending={top} sessionId={sessionId} />
+          <QuestionCard key={top.requestId} pending={top} sessionId={sessionId} plain={flush} />
         ) : (
           <PermissionCard key={top.requestId} pending={top} sessionId={sessionId} />
         )}

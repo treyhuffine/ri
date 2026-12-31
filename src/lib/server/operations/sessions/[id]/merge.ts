@@ -5,6 +5,7 @@ import { getChatSessionWithExecution, touchSessionActivity } from '@/lib/db/quer
 import { githubAnswerOnOwner } from '@/lib/executor/owner-git';
 import { answerResult, reply, type OperationContext } from '@/lib/server/operation';
 import { mergeResponseSchema } from '@/lib/server/remote-contracts';
+import { forgetPull } from './ask-pulls';
 import { whileOperationAdmitted as whileAdmitted } from '@/lib/transfer/moving';
 import { z as rpcZ } from 'zod/v4';
 
@@ -45,7 +46,11 @@ async function handlePOST(rpcInput: rpcZ.infer<typeof POSTInput>, _request: Oper
       method: body.method ?? 'squash',
       deleteBranch: body.deleteBranch ?? true,
     }), mergeResponseSchema);
-    if (res.ok) { touchSessionActivity(id, 'git'); recordHomeActivity(authority, 'merge', id, 'git_change'); }
+    if (res.ok) {
+      touchSessionActivity(id, 'git');
+      recordHomeActivity(authority, 'merge', id, 'git_change');
+      forgetPull(res.data.prNumber);
+    }
     return res;
   } catch (err) {
     const denied = executionOperationFailure(err);
