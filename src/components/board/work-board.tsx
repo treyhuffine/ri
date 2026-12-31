@@ -300,8 +300,11 @@ function useWorkActions(finish: (key: string, answered?: string) => void) {
       const { title } = workItemIdentity(item);
       return () => {
         finish(item.key);
+        // Clearing its folder away can take a while, and its card is already gone.
+        const said = toast.loading('Archiving…', { description: title });
         void archive({ id: session.id, executionId: session.executionId, workspaceId: session.workspaceId, label: title }).then((archived) => {
-          if (archived) toast('Archived', { description: title, duration: TAKE_BACK_MS, action: { label: 'Undo', onClick: () => undoArchive.mutate(session.id) } });
+          if (archived) toast('Archived', { id: said, description: title, duration: TAKE_BACK_MS, action: { label: 'Undo', onClick: () => undoArchive.mutate(session.id) } });
+          else toast.dismiss(said);
         });
       };
     },

@@ -109,7 +109,7 @@ let mainChats: object[];
 let archived: Map<string, Row>;
 /** More questions the chat that's stopped is waiting on, newest last. */
 let alsoPending: string[];
-/** Set to hold a message at the door: the Home has it, and hasn't said so. */
+/** Set to hold a message at the door (the Home has it, and hasn't said so), or an archive before it. */
 let slow: Promise<void> | null;
 let unknown: string[];
 const errors: string[] = [];
@@ -188,7 +188,7 @@ async function home(route: Route) {
       if (chat.turnStatus?.at === input.body.at) chat.turnStatus = { ...chat.turnStatus!, needsYou: !input.body.settled };
       return reply({ turnStatus: chat.turnStatus });
     }
-    case 'sessions.archivePost': archived.set(id, find(id)); rows = rows.filter((r) => r.id !== id); return reply({ id });
+    case 'sessions.archivePost': await slow; archived.set(id, find(id)); rows = rows.filter((r) => r.id !== id); return reply({ id });
     case 'sessions.continuePost': rows.push(archived.get(id)!); archived.delete(id); return reply({ id, worktreePath: null });
     case 'areas.list': case 'tasks.deadlines': case 'sessions.needsReviewGet': return reply([]);
     case 'userState.list': return reply({});
@@ -510,6 +510,8 @@ it('comes back with Back after the full view, and picks up at the same chat afte
 });
 
 it('archives with a way back, and only one chat for a double-click', async () => {
+  let land = () => {};
+  slow = new Promise((resolve) => { land = resolve; });
   const page = await open();
   await card(page, 'Fix the sync').hover();
   // The next card slides under the pointer between the two clicks.
@@ -521,7 +523,12 @@ it('archives with a way back, and only one chat for a double-click', async () =>
   await page.mouse.move(x, y);
   await page.mouse.down({ clickCount: 2 });
   await page.mouse.up({ clickCount: 2 });
+  // It says so at once, and offers the way back once there's something to bring back.
+  await page.getByText('Archiving…').waitFor();
+  expect(await page.getByRole('button', { name: 'Undo' }).count()).toBe(0);
+  land();
   await page.getByText('Archived').waitFor();
+  expect(await page.getByText('Archiving…').count()).toBe(0);
   expect(archived.size).toBe(1);
   expect(await address(page, 'chat')).toBeNull();
   await page.getByRole('button', { name: 'Undo' }).click();
