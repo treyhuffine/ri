@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import type { WorkspaceRecord } from '@/db/types';
 import { PlanBox } from '@/components/chat-ui/activity/plan-box';
 import type { ChatSessionWithExecution } from '@/lib/api/dto/records';
-import { useClientEventStatus, useLoadOlderEvents, useSessionEvents } from '@/hooks/use-execution';
+import { useClientEventStatus, useLoadOlderEvents, useRuntimeStatus, useSessionEvents } from '@/hooks/use-execution';
 import { useForkHistory } from '@/hooks/use-fork-history';
 import { useSubagentLaunches } from '@/hooks/use-subagent-launches';
 import { useTurnChanges } from '@/hooks/use-turn-changes';
@@ -32,6 +32,7 @@ interface ExecutionTranscriptProps {
 /** The owning Home supplies authors and audience around the common transcript. */
 export function ExecutionTranscript({ session, workspace, isRunning, voiceSentIds, scrollClassName }: ExecutionTranscriptProps) {
   const { data: events, isLoading } = useSessionEvents(session.id);
+  const { data: runtime } = useRuntimeStatus(session.id);
   const clientStatus = useClientEventStatus(session.id);
   const older = useLoadOlderEvents(session.id, events);
   // A fork starts with other chats' messages, which show above its own.
@@ -60,6 +61,7 @@ export function ExecutionTranscript({ session, workspace, isRunning, voiceSentId
         isLoadingOlder={older.isLoadingOlder || history.isLoadingOlder}
         hasOlder={older.hasOlder || history.hasOlder}
         isRunning={isRunning}
+        runningSince={runtime?.runningSince}
         voiceSentIds={voiceSentIds}
         scrollClassName={scrollClassName}
         eventHeader={eventHeader}

@@ -155,14 +155,34 @@ export function summarizeCounts(c: GroupCounts): string {
   return parts.join(' · ') || 'activity';
 }
 
-/** The contiguous runs of non-user events, each with the index of its first event. */
-function turnsOf(events: ChatEventRecord[]): { start: number; events: ChatEventRecord[] }[] {
+/**
+ * The shown events a turn ended on: for each turn end (`result`, which renders
+ * nothing), the last shown event before it. A person's message isn't the only
+ * thing that starts a turn: an agent carries on by itself when a subagent or a
+ * timer comes back, so what follows one of these belongs to a new turn.
+ */
+export function turnEndIds(all: readonly { id: string; source: string }[], shown: readonly { id: string }[]): Set<string> {
+  const visible = new Set(shown.map((event) => event.id));
+  const ends = new Set<string>();
+  let last: string | null = null;
+  for (const event of all) {
+    if (event.source === 'result') { if (last) ends.add(last); }
+    else if (visible.has(event.id)) last = event.id;
+  }
+  return ends;
+}
+
+const NO_ENDS: ReadonlySet<string> = new Set();
+
+/** Each turn's events, with the index of its first: runs of non-user events, split where a turn ended. */
+function turnsOf(events: ChatEventRecord[], turnEnds: ReadonlySet<string>): { start: number; events: ChatEventRecord[] }[] {
   const turns: { start: number; events: ChatEventRecord[] }[] = [];
   let i = 0;
   while (i < events.length) {
     if (events[i].source === 'user') { i++; continue; }
     let j = i;
-    while (j < events.length && events[j].source !== 'user') j++;
+    while (j < events.length && events[j].source !== 'user' && !turnEnds.has(events[j].id)) j++;
+    if (j < events.length && events[j].source !== 'user') j++;
     turns.push({ start: i, events: events.slice(i, j) });
     i = j;
   }
@@ -184,9 +204,11 @@ function isAnswer(event: ChatEventRecord): boolean {
  * A handoff is the answer to its turn, so it renders at the end of the turn,
  * after the final message, whether the turn is live or done. An agent saves it
  * before writing that message, and keeping it in place put the card above
- * text that then streamed in below it.
+ * text that then streamed in below it. Its own turn, so work the agent takes
+ * up by itself afterwards goes below the card, never between it and its
+ * message.
  */
-export function placeHandoffsLast(events: ChatEventRecord[]): ChatEventRecord[] {
+export function placeHandoffsLast(events: ChatEventRecord[], turnEnds: ReadonlySet<string> = NO_ENDS): ChatEventRecord[] {
   if (!events.some((event) => event.source === 'work_result')) return events;
   const out: ChatEventRecord[] = [];
   let handoffs: ChatEventRecord[] = [];
@@ -194,6 +216,7 @@ export function placeHandoffsLast(events: ChatEventRecord[]): ChatEventRecord[] 
     if (event.source === 'user') { out.push(...handoffs, event); handoffs = []; continue; }
     if (event.source === 'work_result') handoffs.push(event);
     else out.push(event);
+    if (turnEnds.has(event.id)) { out.push(...handoffs); handoffs = []; }
   }
   out.push(...handoffs);
   return out;
@@ -221,7 +244,7 @@ export function handoffSummaryInMessage(placement: Pick<HandoffPlacement, 'summa
 }
 
 /** Placement for each handoff event, keyed by event id. `events` in render order. */
-export function handoffPlacements(events: ChatEventRecord[], isRunning: boolean): Map<string, HandoffPlacement> {
+export function handoffPlacements(events: ChatEventRecord[], isRunning: boolean, turnEnds: ReadonlySet<string> = NO_ENDS): Map<string, HandoffPlacement> {
   const placements = new Map<string, HandoffPlacement>();
   if (!events.some((event) => event.source === 'work_result')) return placements;
   const replacedIds = new Set<string>();
@@ -229,10 +252,12 @@ export function handoffPlacements(events: ChatEventRecord[], isRunning: boolean)
     const supersedesId = handoffRaw(event)?.supersedesId;
     if (typeof supersedesId === 'string') replacedIds.add(supersedesId);
   }
-  const turns = turnsOf(events);
-  turns.forEach((turn, index) => {
-    const live = isRunning && index === turns.length - 1 && turn.start + turn.events.length === events.length;
-    const followedByPerson = turn.start + turn.events.length < events.length;
+  const turns = turnsOf(events, turnEnds);
+  const lastPerson = events.findLastIndex((event) => event.source === 'user');
+  turns.forEach((turn) => {
+    const end = turn.start + turn.events.length;
+    const live = isRunning && end === events.length && !turnEnds.has(turn.events.at(-1)!.id);
+    const followedByPerson = lastPerson >= end;
     const answers = turn.events.filter(isAnswer);
     const summarized = answers.length > 0;
     const answerLength = (answers.at(-1)?.content ?? '').trim().length;
@@ -268,9 +293,11 @@ export function buildTranscriptNodes(
     nestedByParentCallId?: ReadonlyMap<string, ChatEventRecord[]>;
     /** Turns with changes to show, by the event they show after (`placeTurnChanges`). */
     changesAfter?: ReadonlyMap<string, TurnChangesView[]>;
+    /** Where turns ended (`turnEndIds`), so a handoff stays with its own. */
+    turnEnds?: ReadonlySet<string>;
   },
 ): TranscriptNode[] {
-  events = placeHandoffsLast(events);
+  events = placeHandoffsLast(events, opts.turnEnds);
 
   const nodes: TranscriptNode[] = [];
   const addChanges = (turns: TurnChangesView[], reported: TurnFileEdit[]) => {
@@ -320,8 +347,8 @@ function splitAtChanges(turn: ChatEventRecord[], changesAfter?: ReadonlyMap<stri
   let held: TurnChangesView[] = [];
   turn.forEach((event, index) => {
     held.push(...(changesAfter?.get(event.id) ?? []));
-    // Handoffs were moved to the end, and the changes go after them there.
-    if (held.length === 0 || (index < turn.length - 1 && turn.slice(index + 1).every((next) => next.source === 'work_result'))) return;
+    // Handoffs were moved to the end of their turn, and its changes go after them there.
+    if (held.length === 0 || turn[index + 1]?.source === 'work_result') return;
     parts.push({ events: turn.slice(from, index + 1), changes: held });
     from = index + 1;
     held = [];

@@ -125,6 +125,8 @@ function setRunning(chatSessionId: string, running: boolean): void {
   const wasRunning = state.runningSessions.has(chatSessionId);
   if (running) state.runningSessions.add(chatSessionId);
   else state.runningSessions.delete(chatSessionId);
+  if (!running) state.runningSince.delete(chatSessionId);
+  else if (!wasRunning) state.runningSince.set(chatSessionId, Date.now());
   if (state.harnessSessions.has(chatSessionId)) state.lastActivityAt.set(chatSessionId, Date.now());
   if (wasRunning !== running) report(chatSessionId, { type: 'running', running });
   if (!running) drainPendingRecycle(chatSessionId);
@@ -557,6 +559,7 @@ export function _resetExecutorState(): void {
   harnessCloses.promises = new WeakMap();
   state.sessionInfo.clear();
   state.runningSessions.clear();
+  state.runningSince.clear();
   state.inflightCount.clear();
   state.activeDispatchCount.clear();
   state.dispatchGenerations.clear();
