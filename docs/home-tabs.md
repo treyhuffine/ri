@@ -12,17 +12,27 @@ So Home answers three questions, one per tab, and nothing else is on screen whil
 | --- | --- | --- |
 | **Coordinator** | What should I do, and who should do it? | The main chat, with the deck beside it |
 | **Board** | What do my agents need from me? | Chats that need you, have finished, or are working |
-| **My work** | What am I doing myself? | Tasks, with notes or the stream beside them |
+| **My stuff** | What have I got to do, and what have I written down? | Two panels side by side, each with tabs for Tasks, Notes, Stream, and Areas, or the Notes & tasks page |
 
-The tabs are in a bar across the top of the page (`home-bar.tsx`), with the tab's own choices at its right: **More** on Coordinator (Code review, Areas, Terminal, and Browser, which the panels' own strips have without the trial), one agent or all of them on Board, and Notes or Stream on My work. So the panels under it have no strips of their own. The tabs were in the middle of the top bar at first. That bar is on every screen and has no room to spare, and the tabs only mean something on Home.
+The tabs are in a bar across the top of the page (`home-bar.tsx`), with the tab's own choices at its right: **More** on Coordinator (Code review, Terminal, and Browser, which the panels' own strips have without the trial), one agent or all of them on Board, and Lists or Editor on My stuff. So Coordinator's panels have no strips of their own. The tabs were in the middle of the top bar at first. That bar is on every screen and has no room to spare, and the tabs only mean something on Home.
 
-The count of chats that need you is in one place at a time: on Board's tab while you're on Home, and on the rail's Board everywhere else, which is also the one click to it from a chat. The top bar's status pills and the folded rail's Agents badge step aside. The rail starts folded on all three tabs, as it does in a chat.
+The rail has no Board while the trial is on, since that would be a second way to a tab. The count of chats that need you is in one place at a time: on Board's tab while you're on Home, and everywhere else on the rail's first row, your main agent, which is the way Home. From a chat that row goes back to the tab you left. On Home, or when the main agent has said something new, it goes to its chat. The top bar's status pills and the folded rail's Agents badge step aside. The rail starts folded on all three tabs, as it does in a chat.
 
 The first tab is the main agent's: **Coordinator** is what it's for, and its chat's header right under that has the name and look you gave it. It was **Today** at first, which is only the deck's half.
 
-A tablet shows the whole Board, and one thing at a time on the other two, picked in the bar.
+A tablet shows the whole Board and the whole Editor, and one thing at a time on the rest, picked in the bar.
 
 A phone is as it was, with the trial on or off (`homeTabs` in `useDashboard()` is false at that width). It had these tabs for a while, in place of its own, which put Agents under **More**, a tap further from every chat. Its Agents tab already has Unread and Working lists ([chat-lenses.md](chat-lenses.md)), which is most of what Board does.
+
+## My stuff
+
+Home's two panels as they've been, without the chat and the deck, which have a tab of their own. Both sides have every list (`MY_LISTS`), so any two can be side by side. Each side keeps its choice for this window (`useMyLists`), apart from what Coordinator's panels show. The split between them is kept apart too.
+
+The third tab was **My work** at first: Tasks, with a switch for what was beside them. That was a new layout to learn for the same lists, and it said "work" over a stream and areas that often aren't. The name is one constant (`MY_TAB_LABEL`), and the code says `mine`.
+
+**Lists | Editor**, at the right of the bar, turns the tab into the Notes & tasks page ([multi-window.md](multi-window.md)): a list at the left, and what you open in tabs. It's the same page at the same address, drawn under Home's bar, so its keys, its tabs, and links to a note work as they do anywhere. The rail's **Notes & tasks** and ⌘⇧D open it too. The tab opens on the view, and the note, you left (`asLeft`), while anything that asks for a list by name goes to the lists.
+
+Areas were only a sheet before. The list in it is its own component now (`areas-list.tsx`), which the sheet and this tab share.
 
 ## The Board
 
@@ -78,9 +88,9 @@ A card that changes column travels there, and the cards around it close the gap 
 
 ## Addresses and state
 
-`?home=board` and `?home=work` name the tabs, and Coordinator is Home with neither. `&chat=<id>` is the chat open over Board. They're part of `ActiveView` (`src/lib/client/active-view.ts`), so Back, Forward and reload work as they do for any screen. Moving between chats on the board replaces the history entry, and moving between tabs adds one. Closing a chat's page returns to the tab you were last on.
+`?home=board` and `?home=mine` name the tabs, and Coordinator is Home with neither. The Editor is `/notes`, or the address of the note or task open in it, which is why `homeTabOf` counts that page as My stuff. `&chat=<id>` is the chat open over Board. They're part of `ActiveView` (`src/lib/client/active-view.ts`), so Back, Forward and reload work as they do for any screen. Moving between chats on the board replaces the history entry, and moving between tabs adds one. Closing a chat's page returns to the tab you were last on.
 
-`useDashboard()` has `homeTab` (null outside Home, and always null with the trial off or on a phone), `openHomeTab` and `showBoardChat`. Code that asks for a panel by name keeps working: `showPanelTab('tasks')` goes to My work, and `showPanelTab('deck')` to Coordinator.
+`useDashboard()` has `homeTab` (null outside Home, and always null with the trial off or on a phone), `openHomeTab` and `showBoardChat`. Code that asks for a panel by name keeps working: `showPanelTab('tasks')` goes to My stuff, and `showPanelTab('deck')` to Coordinator.
 
 ⌘⇧A goes to the Board tab. ⌘⇧B still opens the task board, which has only tasks in it while the trial is on.
 
@@ -90,16 +100,18 @@ Messages sent from the Board carry where they were written (`raw.sentFrom`, `boa
 
 - Is Board where you go to answer, or do you still go through the rail?
 - Do chats that waited longest get answered, or still only the newest few?
+- Does My stuff get opened, and on Lists or on Editor? If it's always one, drop the switch. If it's neither, drop the tab.
 - Is Coordinator open for the deck, or does the day start on Board? Then Board is the tab Home should open on.
 
 If cards are answered in place, keep Reply. If they're mostly opened, drop it and let a click be the only way in.
 
 ## Removing it
 
-Turn it off in Settings. To take it out: `src/components/dashboard/home-tabs.tsx` and `home-bar.tsx`, `src/components/board/work-*.tsx`, `board-agent-filter.tsx`, `board-chat.tsx`, `board-motion.tsx`, `src/lib/sessions/work-board.ts`, `src/lib/client/home-tabs.ts` and what reads `homeTabs`. No migration came with it.
+Turn it off in Settings. To take it out: `src/components/dashboard/home-tabs.tsx` and `home-bar.tsx`, `src/components/board/work-*.tsx`, `board-agent-filter.tsx`, `board-chat.tsx`, `board-motion.tsx`, `src/lib/sessions/work-board.ts`, `src/lib/client/home-tabs.ts` and what reads `homeTabs`. `areas-list.tsx` stays, since the Areas sheet uses it. No migration came with it.
 
 ## Tests
 
 - `src/components/board/work-board.browser.test.tsx`: the tabs and the Board in a real browser: what a card shows, answering on a card and over the board, the next chat, Undo, Esc, Back, reload, archiving, older chats, cards that travel, wait and stay put, one agent at a time, long names at tablet and desktop width, and Home as it was on a phone and with the trial off
+- `src/components/dashboard/home-tabs.browser.test.tsx`: My stuff and the rail in a real browser: every list on both sides, what's remembered, asking for a list by name, Lists and Editor, no Board in the rail, the count on the way Home, More without Areas, one list at a time on a tablet, and all of it as it was with the trial off
 - `src/lib/sessions/work-board.test.ts`: which column a chat lands in, the order of asks, one agent's chats, going through a column, and a card just answered
 - `src/lib/client/active-view.test.ts`: the tabs' addresses

@@ -45,7 +45,6 @@ import { AuthRecoveryCard } from '@/components/auth/auth-recovery-card';
 import { useRailContextHydrate } from '@/hooks/use-rail-context-hydrate';
 import { useGlobalSessionStream } from '@/hooks/use-global-session-stream';
 import { useHarnessCatalogRefresh } from '@/hooks/use-harness-catalog-refresh';
-import { cn } from '@/lib/utils';
 import { useViewportTier } from '@/hooks/use-viewport-tier';
 import { useTeamRefresh } from '@/components/spaces/use-team-refresh';
 import { TaskLaunchIntent } from '@/components/tasks/task-launch-intent';
@@ -87,7 +86,8 @@ export function DashboardShell() {
   // Execution and Apps have their own compact rail state. Home and agent
   // views retain the person's global preference.
   const isExecutionView = activeView.kind === 'execution';
-  const isHome = activeView.kind === 'home';
+  // The Notes & tasks page is part of Home there (docs/home-tabs.md).
+  const isHome = activeView.kind === 'home' || homeTab !== null;
 
   // Sync the rail GET's pending/running snapshots into the dashboard
   // context so the header's status pills and the agent rows' status pips
@@ -192,7 +192,7 @@ export function DashboardShell() {
         requestWorkbenchView(target, view);
         if (!settled || !takeWorkbenchView(target)) return target;
       }
-      if (activeView.kind !== 'home') goHome();
+      if (activeView.kind !== 'home' && !homeTab) goHome();
       if (tier === 'phone') {
         setMobileTab(view === 'review' ? 'review' : 'more');
         // The phone's Browser is a page of More, which takes this as it opens.
@@ -221,7 +221,7 @@ export function DashboardShell() {
       document.removeEventListener('click', follow, true);
       window.removeEventListener(OPEN_CODE_REVIEW, openFromEvent);
     };
-  }, [activeView, team, tier, goHome, setMobileTab, setPanelTab, showPanelTab]);
+  }, [activeView, homeTab, team, tier, goHome, setMobileTab, setPanelTab, showPanelTab]);
   // A link clicked in another app opens in the person's own browser, wherever they are in Ri.
   useOutsideLinks(team || !tier ? null : (settled, profile) => {
     closeSettings();
@@ -275,10 +275,12 @@ export function DashboardShell() {
               <DashboardAgentView view={activeView} />
             ) : activeView.kind === 'skill' ? (
               <SkillView skillRef={activeView.ref} />
+            ) : homeTab ? (
+              <HomeTabScreen />
             ) : activeView.kind === 'documents' ? (
               <DocumentsPage doc={activeView.doc ?? null} />
             ) : (
-              allAgents ? <MobileAgentsView /> : homeTab ? <HomeTabScreen /> : <PanelLayout />
+              allAgents ? <MobileAgentsView /> : <PanelLayout />
             )}
             {/* Working memory, or the deck, beside every screen (docs/scratchpad.md). */}
             {!team && <ScratchpadColumn deck={<DeckContainer />} />}

@@ -95,8 +95,8 @@ When several agents have come back to you, going to each chat and back takes lon
 Home then has three tabs at the top of the page:
 
 - **Coordinator:** your main chat, with the [deck](/docs/concepts/deck) beside it.
-- **Board:** what your agents need from you. The number on the tab is how many are waiting. In a chat, the number is on **Board** in the rail, which takes you back here.
-- **My work:** your own tasks, with your notes or stream beside them.
+- **Board:** what your agents need from you. It's here instead of in the rail. The number on the tab is how many are waiting. In a chat, the number is beside your main agent at the top of the rail, and a click there takes you back to the tab you left.
+- **My stuff:** two panels side by side, each with tabs for your tasks, notes, stream, and [areas](/docs/concepts/tasks-and-notes#areas). To write, choose **Editor** at the right, which opens [Notes & tasks](/docs/concepts/tasks-and-notes) right there, with a tab for each one you open. **Lists** brings the panels back.
 
 **Board** has three columns. **Needs you** holds questions an agent is stopped on and anything a chat asked for when it finished, with the quick ones first. **Finished** holds new replies that ask nothing. **Working** shows who's in the middle of something. Each card says what the chat needs, how much of your time it takes, and why it matters.
 

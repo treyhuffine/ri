@@ -35,9 +35,11 @@ export function TabletLayout() {
           <DashboardAgentView view={activeView} />
         ) : activeView.kind === 'skill' ? (
           <SkillView skillRef={activeView.ref} />
+        ) : homeTab ? (
+          <HomeTabScreen tablet />
         ) : activeView.kind === 'documents' ? (
           <DocumentsPage doc={activeView.doc ?? null} />
-        ) : team && mobileTab === 'agents' ? <MobileAgentsView /> : homeTab ? <HomeTabScreen tablet /> : (
+        ) : team && mobileTab === 'agents' ? <MobileAgentsView /> : (
           <ContentPanel panelId="a" mobileTab={team ? mobileTab === 'chat' ? 'chat' : mobileTab === 'notes' ? 'notes' : 'tasks' : undefined} />
         )}
       </div>

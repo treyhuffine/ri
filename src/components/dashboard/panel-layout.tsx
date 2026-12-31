@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils';
 import { useHomeStorageScope } from '@/components/home/home-context';
 import { homeStorageIdentity } from '@/lib/home/document-scope';
 import { readWindowChoice, writeWindowChoice } from '@/lib/client/window-state';
-import type { PanelId, PanelTab } from '@/types/dashboard';
+import type { AnyPanelTab, PanelId } from '@/types/dashboard';
 
 // Split-panel sizing lives entirely inside react-resizable-panels — it owns
 // percentages and the keyboard-accessible handle. `useDefaultLayout` remembers
@@ -47,25 +47,26 @@ const NOOP_STORAGE: LayoutStorage = {
 };
 const WINDOW_STORAGE: LayoutStorage = { getItem: readWindowChoice, setItem: writeWindowChoice };
 
-/** Where a split keeps its sizes: this window, and nowhere while the server renders. */
-export function useSplitStorage(): LayoutStorage {
-  const [storage] = useState<LayoutStorage>(() => (typeof window === 'undefined' ? NOOP_STORAGE : WINDOW_STORAGE));
-  return storage;
-}
-
-/** A thin line between two panes, with a wider hit target on the ::after pseudo. */
-export const SPLIT_HANDLE = 'w-[3px] bg-border transition-colors hover:bg-primary/50 after:absolute after:inset-y-0 after:-left-1.5 after:-right-1.5 after:w-auto after:translate-x-0';
-
-/** Home's two panels. `only` names what each is for, where Home has tabs of its own (docs/home-tabs.md). */
-export function PanelLayout({ only }: { only?: Readonly<Record<PanelId, readonly PanelTab[]>> } = {}) {
+/**
+ * Home's two panels. `only` names what each is for, where Home has tabs of its
+ * own (docs/home-tabs.md). `tabs` has the panels keep their choice there
+ * instead of in the chat and deck's, with a split of their own under `layoutId`.
+ */
+export function PanelLayout({ only, tabs, layoutId = STORAGE_ID }: {
+  only?: Readonly<Record<PanelId, readonly AnyPanelTab[]>>;
+  tabs?: { showing: Readonly<Record<PanelId, AnyPanelTab>>; onPick: (panel: PanelId, tab: AnyPanelTab) => void };
+  layoutId?: string;
+} = {}) {
   const { registerPanelLayoutReset, resetLayout, expandedPanel } = useDashboard();
   const groupRef = useGroupRef();
   // Lazy init so SSR sees the noop shim; client picks up what it remembers
   // on mount. Accepts the documented slight layout shift for server-rendered
   // percentages.
-  const storage = useSplitStorage();
+  const [storage] = useState<LayoutStorage>(() =>
+    typeof window === 'undefined' ? NOOP_STORAGE : WINDOW_STORAGE,
+  );
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
-    id: homeStorageIdentity(STORAGE_ID, useHomeStorageScope()),
+    id: homeStorageIdentity(layoutId, useHomeStorageScope()),
     storage,
   });
 
@@ -94,11 +95,15 @@ export function PanelLayout({ only }: { only?: Readonly<Record<PanelId, readonly
           maxSize={MAX_SIZE}
           className="flex flex-col min-w-0 min-h-0"
         >
-          <ContentPanel panelId="a" besideOf="b" only={only?.a} />
+          <ContentPanel panelId="a" only={only?.a} {...(tabs ? { tab: tabs.showing.a, onPick: tabs.onPick } : { besideOf: 'b' as const })} />
         </ResizablePanel>
 
         <ResizableHandle
-          className={cn(SPLIT_HANDLE, expandedPanel && 'hidden')}
+          className={cn(
+            'w-[3px] bg-border hover:bg-primary/50 transition-colors', expandedPanel && 'hidden',
+            // Wider hit target via the ::after pseudo, without making the visible bar wider.
+            'after:absolute after:inset-y-0 after:-left-1.5 after:-right-1.5 after:w-auto after:translate-x-0',
+          )}
         />
 
         <ResizablePanel
@@ -108,7 +113,7 @@ export function PanelLayout({ only }: { only?: Readonly<Record<PanelId, readonly
           maxSize={MAX_SIZE}
           className="flex flex-col min-w-0 min-h-0"
         >
-          <ContentPanel panelId="b" besideOf="a" only={only?.b} />
+          <ContentPanel panelId="b" only={only?.b} {...(tabs ? { tab: tabs.showing.b, onPick: tabs.onPick } : { besideOf: 'a' as const })} />
         </ResizablePanel>
       </ResizablePanelGroup>
 

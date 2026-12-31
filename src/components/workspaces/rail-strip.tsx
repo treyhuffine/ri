@@ -58,7 +58,8 @@ export function RailStrip({ places, onToggle }: { places: readonly RailPlace[]; 
  * The Agents button and its flyout. Rows list executions by name with their
  * status, no chat preview on hover. The badge counts what needs you
  * (approvals and unread, agents included), the same rows the header's pills
- * count. With Home's tabs on, Board above has that count.
+ * count. With Home's tabs on, the way Home above has the
+ * count that matters there.
  */
 export function AgentsFlyout() {
   const { activeView, homeTabs } = useDashboard();

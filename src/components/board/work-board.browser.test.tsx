@@ -3,7 +3,7 @@
  * dashboard state, tabs, columns, cards, hooks and toasts over a small
  * synthetic Home. Only the chat itself is a stand-in, a message box that tells
  * the board it answered the way the real one does, and what's in the other
- * two tabs.
+ * two tabs (`home-tabs.browser.test.tsx` has the third).
  */
 import type { Plugin } from 'esbuild';
 import type { Page, Route } from 'playwright-core';
@@ -25,11 +25,9 @@ const STUBS = `
   export const useSearchParams = () => { const search = useSearch(); return useMemo(() => new URLSearchParams(search), [search]); };
   export const usePathname = () => '/';
   export const useRouter = () => ({ push() {}, replace() {} });
-  export const SPLIT_HANDLE = '';
-  const nowhere = { getItem: () => null, setItem() {} };
-  export const useSplitStorage = () => nowhere;
-  export const PanelLayout = ({ only }) => <p>{only ? 'Chat and deck' : 'Home as it was'}</p>;
-  export const ContentPanel = ({ mobileTab, only }) => <p>Panel: {mobileTab ?? 'shown'}</p>;
+  export const PanelLayout = ({ only, tabs }) => <p>{tabs ? 'Panels: ' + tabs.showing.a + ' and ' + tabs.showing.b : only ? 'Chat and deck' : 'Home as it was'}</p>;
+  export const ContentPanel = ({ mobileTab }) => <p>Panel: {mobileTab ?? 'shown'}</p>;
+  export const DocumentsPage = () => <p>Editor</p>;
   export function AgentBesideChat({ chatId, onOpenFull }) {
     const place = useAnswerPlace();
     const qc = useQueryClient();
@@ -45,7 +43,7 @@ const STUBS = `
   }
 `;
 const stubs: Plugin = { name: 'stubs', setup(api) {
-  api.onResolve({ filter: /^(next\/navigation|@\/components\/dashboard\/(content-panel|panel-layout)|@\/components\/agents\/agent-beside-chat)$/ }, () => ({ path: 'stubs', namespace: 'stubs' }));
+  api.onResolve({ filter: /^(next\/navigation|@\/components\/dashboard\/(content-panel|panel-layout)|@\/components\/(agents\/agent-beside-chat|documents\/documents-page))$/ }, () => ({ path: 'stubs', namespace: 'stubs' }));
   api.onLoad({ filter: /.*/, namespace: 'stubs' }, () => ({ contents: STUBS, loader: 'tsx', resolveDir: process.cwd() }));
 } };
 
@@ -244,15 +242,15 @@ it('keeps each card to what it asks, how big it is, and one line of why', async 
 it('goes between its three tabs, and Back, reload and closing a chat come back to the one you were on', async () => {
   const page = await open('');
   await page.getByText('Chat and deck').waitFor();
-  expect(await page.getByRole('group', { name: 'Home' }).getByRole('button').allInnerTexts()).toEqual(['Coordinator', 'Board\n4', 'My work']);
+  expect(await page.getByRole('group', { name: 'Home' }).getByRole('button').allInnerTexts()).toEqual(['Coordinator', 'Board\n4', 'My stuff']);
   await tab(page, 'Board, 4 need you').click();
   await column(page, 'Needs you').waitFor();
   expect(await address(page, 'home')).toBe('board');
-  await tab(page, 'My work').click();
-  await page.getByText('Panel: tasks').waitFor();
-  await page.getByText('Panel: notes').waitFor();
+  await tab(page, 'My stuff').click();
+  await page.getByText('Panels: tasks and notes').waitFor();
+  expect(await address(page, 'home')).toBe('mine');
   await page.reload();
-  await page.getByText('Panel: tasks').waitFor();
+  await page.getByText('Panels: tasks and notes').waitFor();
   await page.goBack();
   await column(page, 'Needs you').waitFor();
   await page.goBack();
@@ -270,7 +268,7 @@ it('goes between its three tabs, and Back, reload and closing a chat come back t
   // Ri's own ways to something in Home go to its tab, as one step.
   const length = await page.evaluate(() => history.length);
   await page.evaluate(() => { const { home } = window as unknown as { home: { showPanelTab: (tab: string) => void } }; home.showPanelTab('stream'); });
-  await page.getByText('Panel: stream').waitFor();
+  await page.getByText('Panels: tasks and stream').waitFor();
   await page.evaluate(() => { const { home } = window as unknown as { home: { openExecution: (id: string) => void; goHome: () => void; showPanelTab: (tab: string) => void } }; home.openExecution('page'); });
   await page.getByText('Page: page').waitFor();
   await page.evaluate(() => { const { home } = window as unknown as { home: { goHome: () => void; showPanelTab: (tab: string) => void } }; home.goHome(); home.showPanelTab('deck'); });

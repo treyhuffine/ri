@@ -34,8 +34,9 @@ import { useOptionalHomeContext } from '@/components/home/home-context';
 
 export function TopHud() {
   const team = useOptionalHomeContext()?.home.kind === 'team';
-  const { activeView, goHome, homeTabs, openExecution } = useDashboard();
-  // The agent, execution, skill and app views all close back to Home.
+  const { activeView, goHome, homeTab, homeTabs, openExecution } = useDashboard();
+  // The agent, execution, skill and app views all close back to Home. So does
+  // the Notes & tasks page, unless it's one of Home's tabs.
   const closeLabel =
     activeView.kind === 'execution'
       ? 'Close chat'
@@ -49,7 +50,7 @@ export function TopHud() {
               : activeView.route.startsWith('drafts/')
                 ? 'Close builder'
                 : 'Close app'
-            : activeView.kind === 'documents'
+            : activeView.kind === 'documents' && !homeTab
               ? 'Close notes'
               : null;
   const latestExecutionId = useLatestExecutionId();

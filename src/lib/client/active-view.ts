@@ -19,9 +19,9 @@ export function homeView(tab: HomeTab, chat?: string | null): ActiveView {
   return { kind: 'home', tab, ...(tab === 'board' && chat ? { chat } : {}) };
 }
 
-/** The Home tab on screen, or null outside Home. */
+/** The Home tab on screen, or null outside Home. The Notes & tasks page is one of My stuff's two views. */
 export function homeTabOf(view: ActiveView): HomeTab | null {
-  return view.kind === 'home' ? view.tab ?? 'coordinator' : null;
+  return view.kind === 'home' ? view.tab ?? 'coordinator' : view.kind === 'documents' ? 'mine' : null;
 }
 
 /**
@@ -92,7 +92,7 @@ export function viewFromSearchParams(params: Pick<URLSearchParams, 'get' | 'toSt
   const skill = params.get('skill');
   if (skill) return skillView(skill);
   const home = params.get('home');
-  return home === 'board' || home === 'work' ? homeView(home, params.get('chat')) : HOME_VIEW;
+  return home === 'board' || home === 'mine' ? homeView(home, params.get('chat')) : HOME_VIEW;
 }
 
 /** The path a view lives at. Most share the root and say which they are in the query. */

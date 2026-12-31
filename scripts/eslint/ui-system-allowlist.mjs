@@ -393,8 +393,8 @@ export const uiSystemAllowlist = [
     "reason": "Native task completion circle keeps its compact list geometry."
   },
   {
-    "id": "areas-sheet-SortableAreaRow-button-31",
-    "file": "src/components/dashboard/areas-sheet.tsx",
+    "id": "areas-list-SortableAreaRow-button-31",
+    "file": "src/components/dashboard/areas-list.tsx",
     "owner": "SortableAreaRow",
     "elements": [
       "button"

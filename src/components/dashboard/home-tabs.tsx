@@ -1,25 +1,25 @@
 'use client';
 
-import { useDefaultLayout } from 'react-resizable-panels';
 import { BoardAgentFilter, useBoardAgent } from '@/components/board/board-agent-filter';
 import { WorkBoard } from '@/components/board/work-board';
 import { ContentPanel } from '@/components/dashboard/content-panel';
 import { HomePageBar, HomeToolsMenu } from '@/components/dashboard/home-bar';
-import { PanelLayout, SPLIT_HANDLE, useSplitStorage } from '@/components/dashboard/panel-layout';
+import { PanelLayout } from '@/components/dashboard/panel-layout';
 import { CORE_TABS, MORE_TABS } from '@/components/dashboard/panel-tabs';
-import { useHomeStorageScope } from '@/components/home/home-context';
+import { DocumentsPage } from '@/components/documents/documents-page';
 import { SegmentedControl } from '@/components/system/segmented-control';
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
+import { HOTKEYS } from '@/constants/commands';
 import { useDashboard } from '@/contexts/dashboard-context';
-import { WORK_LISTS, type WorkList } from '@/lib/client/home-tabs';
-import { homeStorageIdentity } from '@/lib/home/document-scope';
+import { isMyList, MY_LISTS, MY_TAB_LABEL } from '@/lib/client/home-tabs';
+import type { AnyPanelTab } from '@/types/dashboard';
 
 /**
  * Home as three tabs (docs/home-tabs.md), a trial:
  *
  *   Coordinator   the main chat, and the deck beside it
  *   Board         what your agents need from you, have finished, and are doing
- *   My work       your own tasks and notes
+ *   My stuff      your tasks, notes, stream and areas, two at a time, or the
+ *                 Notes & tasks page
  *
  * The tabs are in a bar across the top of the page, with the tab's own choices
  * at its right. A tablet shows one thing at a time. A phone isn't part of it.
@@ -27,19 +27,23 @@ import { homeStorageIdentity } from '@/lib/home/document-scope';
 export function HomeTabScreen({ tablet = false }: { tablet?: boolean }) {
   const { homeTab, activeView, showBoardChat } = useDashboard();
   const agent = useBoardAgent();
+  const editor = activeView.kind === 'documents';
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <HomePageBar>
-        {homeTab === 'work' ? <WorkListSwitch all={tablet} /> : homeTab === 'board' ? <BoardAgentFilter />
+        {homeTab === 'mine' ? <>{tablet && !editor && <MyListSwitch />}<MyViewSwitch /></> : homeTab === 'board' ? <BoardAgentFilter />
           : <>{tablet && <CoordinatorTabletSwitch />}<HomeToolsMenu /></>}
       </HomePageBar>
-      {homeTab === 'board' ? <WorkBoard chatId={activeView.kind === 'home' ? activeView.chat ?? null : null} agent={agent} onShowChat={showBoardChat} />
-        : homeTab === 'work' ? tablet ? <WorkNarrow /> : <WorkWide />
+      {editor ? <DocumentsPage doc={activeView.doc ?? null} />
+        : homeTab === 'board' ? <WorkBoard chatId={activeView.kind === 'home' ? activeView.chat ?? null : null} agent={agent} onShowChat={showBoardChat} />
+        : homeTab === 'mine' ? tablet ? <MyOneList /> : <MyLists />
         // The bar has the switch, so the panel needs no strip of its own.
-        : tablet ? <div className="min-h-0 flex-1"><ContentPanel panelId="a" only={[]} /></div> : <PanelLayout only={{ a: ['chat'], b: ['deck'] }} />}
+        : tablet ? <div className="min-h-0 flex-1"><ContentPanel panelId="a" only={[]} /></div> : <PanelLayout key="coordinator" only={{ a: ['chat'], b: ['deck'] }} />}
     </div>
   );
 }
+
+const labelOf = (id: AnyPanelTab) => [...CORE_TABS, ...MORE_TABS].find((tab) => tab.id === id)?.label ?? id;
 
 /** A tablet's Coordinator shows the chat or the deck, or a tool opened from More. */
 function CoordinatorTabletSwitch() {
@@ -49,37 +53,33 @@ function CoordinatorTabletSwitch() {
     options={shown.map(({ id, label }) => ({ value: id, label }))} />;
 }
 
-const WORK_LIST_LABELS: Record<WorkList, string> = { tasks: 'Tasks', notes: 'Notes', stream: 'Stream' };
-
-/** What My work shows: one list where there's room for one, else what's beside your tasks. */
-function WorkListSwitch({ all }: { all: boolean }) {
-  const { workList, setWorkList } = useDashboard();
-  const lists = all ? WORK_LISTS : WORK_LISTS.filter((list) => list !== 'tasks');
-  return <SegmentedControl mode="choice" grow={false} ariaLabel={all ? 'My work' : 'Beside your tasks'}
-    value={!all && workList === 'tasks' ? 'notes' : workList} onChange={setWorkList}
-    options={lists.map((list) => ({ value: list, label: WORK_LIST_LABELS[list] }))} />;
+/** Lists side by side, or one list with what you open from it in tabs. */
+function MyViewSwitch() {
+  const { activeView, openMyView } = useDashboard();
+  return <SegmentedControl mode="choice" grow={false} ariaLabel="View" value={activeView.kind === 'documents' ? 'editor' : 'lists'} onChange={openMyView}
+    options={[
+      { value: 'lists', label: 'Lists', hint: 'Your lists, side by side' },
+      { value: 'editor', label: 'Editor', hint: 'Notes and tasks open in tabs', shortcut: HOTKEYS.documents.label },
+    ]} />;
 }
 
-/** One list at a time. */
-function WorkNarrow() {
-  const { workList } = useDashboard();
-  return <div className="min-h-0 flex-1"><ContentPanel panelId="a" mobileTab={workList} /></div>;
+const BOTH = { a: MY_LISTS, b: MY_LISTS };
+
+/** Two panels, each with all of your lists as tabs. */
+function MyLists() {
+  const { myLists } = useDashboard();
+  return <PanelLayout key="mine" layoutId="ri.home.mine-layout" only={BOTH}
+    tabs={{ showing: myLists.sides, onPick: (panel, tab) => { if (isMyList(tab)) myLists.pick(panel, tab); } }} />;
 }
 
-/** Tasks, with notes beside them, or the stream when you go to it. */
-function WorkWide() {
-  const { workList } = useDashboard();
-  const { defaultLayout, onLayoutChanged } = useDefaultLayout({ id: homeStorageIdentity('ri.home.work-layout', useHomeStorageScope()), storage: useSplitStorage() });
-  const beside = workList === 'stream' ? 'stream' : 'notes';
-  return (
-    <ResizablePanelGroup orientation="horizontal" defaultLayout={defaultLayout} onLayoutChanged={onLayoutChanged} className="flex-1">
-      <ResizablePanel id="tasks" defaultSize="50%" minSize="25%" className="flex min-h-0 min-w-0 flex-col">
-        <section aria-label="Tasks" className="min-h-0 flex-1"><ContentPanel panelId="a" mobileTab="tasks" /></section>
-      </ResizablePanel>
-      <ResizableHandle className={SPLIT_HANDLE} />
-      <ResizablePanel id="beside" defaultSize="50%" minSize="25%" className="flex min-h-0 min-w-0 flex-col">
-        <section aria-label={WORK_LIST_LABELS[beside]} className="min-h-0 flex-1"><ContentPanel panelId="b" mobileTab={beside} /></section>
-      </ResizablePanel>
-    </ResizablePanelGroup>
-  );
+/** The one list a tablet has room for, picked in the bar. */
+function MyOneList() {
+  const { myLists } = useDashboard();
+  return <div className="min-h-0 flex-1"><ContentPanel panelId="a" mobileTab={myLists.one} /></div>;
+}
+
+function MyListSwitch() {
+  const { myLists } = useDashboard();
+  return <SegmentedControl mode="choice" grow={false} ariaLabel={MY_TAB_LABEL} value={myLists.one} onChange={myLists.show}
+    options={MY_LISTS.map((list) => ({ value: list, label: labelOf(list) }))} />;
 }

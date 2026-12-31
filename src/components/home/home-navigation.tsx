@@ -6,7 +6,7 @@ import { ChevronRight, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { RailIconButton } from '@/components/workspaces/rail-icon-button';
 import { StripFlyout } from '@/components/workspaces/rail-flyout';
-import { RailDot, RailCount, RailIconCount, type RailTone } from '@/components/workspaces/rail-count';
+import { RailDot, RailCount, type RailTone } from '@/components/workspaces/rail-count';
 import { Kbd } from '@/components/ui/kbd';
 import { useShortcutHintsShown } from '@/lib/client/place-keys';
 import { RailFlyout } from '@/components/workspaces/rail-flyout';
@@ -29,8 +29,6 @@ export interface RailPlace {
   active: boolean;
   /** Live count beside the label in the wide rail, a dot on the icon in the strip. */
   count?: number;
-  /** The number itself on the icon in the strip, where how many matters as much as whether. */
-  countOnIcon?: boolean;
   /** What the count means: work in flight (blue) or something waiting on you (amber). */
   tone?: RailTone;
   /** Resting on the row peeks this beside the rail (Apps), in both rails. A click still goes where `onClick` goes. */
@@ -86,8 +84,8 @@ function RailRowKeys({ shortcuts }: { shortcuts: readonly string[] }) {
 /** Rows for the wide rail: the places, or the verbs. */
 export function RailRows({ places, label, expanded = true }: { places: readonly RailPlace[]; label: string; expanded?: boolean }) {
   if (!expanded) return <nav aria-label={label} className="flex flex-col items-center gap-0.5">
-    {places.map(({ id, title, icon, mark, onClick, onIntent, active, count, tone = 'live', countOnIcon, flyout, shortcuts }) => {
-      const badge = count === undefined ? undefined : countOnIcon ? <RailIconCount count={count} /> : <RailDot tone={tone} />;
+    {places.map(({ id, title, icon, mark, onClick, onIntent, active, count, tone = 'live', flyout, shortcuts }) => {
+      const badge = count !== undefined ? <RailDot tone={tone} /> : undefined;
       return flyout ? <StripFlyout key={id} icon={icon} mark={mark} label={title} contentLabel={flyout.label} onClick={onClick} onIntent={onIntent} active={active} badge={badge}>{flyout.content}</StripFlyout>
         : <RailIconButton key={id} icon={icon} mark={mark} label={title} shortcut={shortcuts?.join(' ')} onClick={onClick} onPointerEnter={onIntent} onFocus={onIntent} active={active} badge={badge}/>;
     })}

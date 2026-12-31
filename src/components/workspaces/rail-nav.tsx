@@ -14,7 +14,6 @@ import { openBoard, useTaskBoardOpen } from '@/lib/client/task-board';
 import { openLauncher } from './launcher/launcher-store';
 import { openChatSearch } from './chat-search-store';
 import { HOTKEYS } from '@/constants/commands';
-import { useNeedsYouCount } from '@/components/dashboard/home-bar';
 import { useDashboard } from '@/contexts/dashboard-context';
 
 
@@ -56,24 +55,21 @@ export function useRailPlaces({
   const activeRuns = runs?.activeRuns ?? 0;
   const running = activeRuns > 0 ? `${activeRuns} run${activeRuns === 1 ? '' : 's'} active` : null;
   const apps = useAppPlaces();
-  const { activeView, openDocuments, homeTabs, homeTab, openHomeTab } = useDashboard();
-  // Home's own tabs carry the count while you're there, so it's in one place at a time (docs/home-tabs.md).
-  const needsYou = useNeedsYouCount();
-  const waiting = homeTabs && homeTab === null ? needsYou : 0;
+  const { activeView, openDocuments, homeTabs } = useDashboard();
 
   return [
     ...apps,
-    {
+    // Where Home has tabs, Board is one of them (docs/home-tabs.md).
+    ...(homeTabs ? [] : [{
       id: 'board',
       label: 'Board',
-      title: waiting > 0 ? `Board: ${waiting} ${waiting === 1 ? 'needs' : 'need'} you` : 'Board',
+      title: 'Board',
       icon: SquareKanban,
-      onClick: homeTabs ? () => openHomeTab('board') : () => openBoard(),
-      active: homeTabs ? homeTab === 'board' : boardOpen,
-      ...(waiting > 0 ? { count: waiting, tone: 'attention' as const, countOnIcon: true } : {}),
+      onClick: () => openBoard(),
+      active: boardOpen,
       // Agent Activity, then Tasks, the order of the Board's views.
       shortcuts: [HOTKEYS.agentBoard.label, HOTKEYS.taskBoard.label],
-    },
+    }]),
     {
       id: 'calendar',
       label: 'Calendar',

@@ -9,7 +9,7 @@ import { useQuickCaptureOpen, setQuickCaptureOpen, toggleQuickCapture } from '@/
 import type { Theme, ThemePreference, WorkMode, ActiveView, AnyPanelTab, DocumentRef, HomeTab, PanelId, MobileTab, Task, StreamEvent } from '@/types/dashboard';
 import { hot } from '@/lib/_debug/hot-path';
 import { DEFAULT_HOME_PANELS, panelForTab } from '@/lib/client/home-panels';
-import { homeTabFor, isWorkList, useHomeTabs, type WorkList } from '@/lib/client/home-tabs';
+import { homeTabFor, isMyList, lastMyView, rememberMyView, useHomeTabs, useMyLists, type MyLists, type MyView } from '@/lib/client/home-tabs';
 import {
   HOME_VIEW,
   activeSessionIdOf,
@@ -71,8 +71,8 @@ interface DashboardState {
   homeTabs: boolean;
   /** The Home tab on screen. Null outside Home, and with the trial off. */
   homeTab: HomeTab | null;
-  /** What My work shows of its lists: the only one on a tablet, the one beside Tasks where there's room. */
-  workList: WorkList;
+  /** What My stuff's panels show. */
+  myLists: MyLists;
   /** The one agent Board shows, or null for all of them. Never saved, so Board starts with everything. */
   boardAgentId: string | null;
   /** The execution chat on screen (`activeView.id` in the execution view), else null. */
@@ -157,7 +157,8 @@ interface DashboardActions {
   openHomeTab: (tab: HomeTab) => void;
   /** Show a chat over Home's Board, or put it away. */
   showBoardChat: (chatId: string | null) => void;
-  setWorkList: (list: WorkList) => void;
+  /** Show My stuff as lists side by side, or as the editor. */
+  openMyView: (view: MyView) => void;
   setBoardAgentId: (id: string | null) => void;
   setActiveExecutionId: (id: string | null) => void;
   setPanelTab: (panel: PanelId, tab: AnyPanelTab) => void;
@@ -248,6 +249,8 @@ const MOCK_STREAM_EVENTS: StreamEvent[] = [
 
 // Chat (the coordinator) on the left, the deck on the right.
 const DEFAULT_PANEL_A_TAB: AnyPanelTab = DEFAULT_HOME_PANELS.a;
+/** Where a Home tab opens: My stuff on the view, and the note, you left. */
+const asLeft = (tab: HomeTab): ActiveView => (tab === 'mine' && lastMyView() === 'editor' ? documentsView(documentTabs().last ?? undefined) : homeView(tab));
 const NO_FILES_IN_FRONT: Readonly<Record<PanelId, boolean>> = { a: false, b: false };
 const DEFAULT_PANEL_B_TAB: AnyPanelTab = DEFAULT_HOME_PANELS.b;
 
@@ -295,17 +298,21 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   }, [urlViewKey, team]);
   const activeSessionId = activeSessionIdOf(activeView);
   const homeTab = homeTabs ? homeTabOf(activeView) : null;
-  const [workList, setWorkList] = useState<WorkList>('tasks');
+  const myLists = useMyLists();
+  const { show: showMyList, reset: resetMyLists } = myLists;
   const [boardAgentId, setBoardAgentId] = useState<string | null>(null);
   const [activeExecutionId, setActiveExecutionId] = useState<string | null>(null);
   const [panelATab, setPanelATab] = useState<AnyPanelTab>(() => team ? teamHomePanels(searchParams).a : DEFAULT_PANEL_A_TAB);
   const [panelBTab, setPanelBTab] = useState<AnyPanelTab>(() => team ? teamHomePanels(searchParams).b : DEFAULT_PANEL_B_TAB);
-  const [expandedPanel, setExpandedPanel] = useState<PanelId | null>(null);
+  // Which panel fills the page, for the Home tab it was asked on. The others keep both of theirs.
+  const [expanded, setExpanded] = useState<{ tab: HomeTab | null; panel: PanelId | null }>({ tab: null, panel: null });
+  const expandedPanel = expanded.tab === homeTab ? expanded.panel : null;
+  const setExpandedPanel = useCallback((panel: PanelId | null) => setExpanded({ tab: homeTab, panel }), [homeTab]);
   const [filesInFront, setFilesInFront] = useState<Readonly<Record<PanelId, boolean>>>(NO_FILES_IN_FRONT);
   const setFileInFront = useCallback((panel: PanelId, inFront: boolean) => {
     setFilesInFront(current => (current[panel] === inFront ? current : { ...current, [panel]: inFront }));
     if (inFront) setExpandedPanel(null);
-  }, []);
+  }, [setExpandedPanel]);
   const [focusedPanel, setFocusedPanel] = useState<PanelId>('a');
   const panelLayoutResetRef = useRef<(() => void) | null>(null);
   const registerPanelLayoutReset = useCallback((fn: (() => void) | null) => {
@@ -341,7 +348,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     setPanelBTab('chat');
     setMobileTab(tab);
     setExpandedPanel(null);
-  }, [teamDestination]);
+  }, [teamDestination, setExpandedPanel]);
   const [mobileCreateOpen, setMobileCreateOpen] = useState(false);
   // ─── Quick capture ────────────────────────────────────────
   const quickCaptureOpen = useQuickCaptureOpen();
@@ -569,20 +576,27 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   // ─── Home's tabs (docs/home-tabs.md) ─────────────────────
   // Closing a chat goes back to the tab you were last on.
   const lastHomeTab = useRef<HomeTab>('coordinator');
-  useEffect(() => { if (homeTab) lastHomeTab.current = homeTab; }, [homeTab]);
+  const onEditor = activeView.kind === 'documents';
+  useEffect(() => {
+    if (!homeTab) return;
+    lastHomeTab.current = homeTab;
+    if (homeTab === 'mine') rememberMyView(onEditor ? 'editor' : 'lists');
+  }, [homeTab, onEditor]);
   // Set until the click that went Home is over: what it shows there takes that history entry, not one more.
   const arriving = useRef(false);
   const goHome = useCallback(() => {
     if (!homeTabs) { setActiveView(HOME_VIEW); return; }
-    setActiveView(homeView(lastHomeTab.current));
+    setActiveView(asLeft(lastHomeTab.current));
     arriving.current = true;
     queueMicrotask(() => { arriving.current = false; });
   }, [homeTabs, setActiveView]);
+  /** The tab's own panels or board, where something asked for is about to show. For My stuff, its lists. */
   const showHomeTab = useCallback((tab: HomeTab) => {
-    if (homeTabOf(viewFromSearchParams(new URLSearchParams(window.location.search), window.location.pathname)) === tab) return;
+    const here = viewFromSearchParams(new URLSearchParams(window.location.search), window.location.pathname);
+    if (here.kind === 'home' && homeTabOf(here) === tab) return;
     setActiveView(homeView(tab), { replace: arriving.current });
   }, [setActiveView]);
-  const openHomeTab = useCallback((tab: HomeTab) => setActiveView(homeView(tab)), [setActiveView]);
+  const openHomeTab = useCallback((tab: HomeTab) => setActiveView(asLeft(tab)), [setActiveView]);
   const showBoardChat = useCallback((chatId: string | null) => setActiveView(homeView('board', chatId)), [setActiveView]);
 
   // Picking a tab in a panel brings that tab forward, over a file it showed.
@@ -598,7 +612,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     setExpandedPanel(null);
     if (homeTabs) {
       showHomeTab(homeTabFor(tab));
-      if (isWorkList(tab)) { setWorkList(tab); return; }
+      if (isMyList(tab)) { showMyList(tab); return; }
     }
     const panel = panelForTab({ a: panelATab, b: panelBTab }, tab) ?? (panelATab === tab ? 'a' : 'b');
     if (panel === 'a') setPanelATab(tab);
@@ -612,16 +626,20 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       params.set('view', tab === 'tasks' ? 'board' : tab);
       window.history.pushState(null, '', `${window.location.pathname}?${params}`);
     }
-  }, [panelATab, panelBTab, setFileInFront, team, homeTabs, showHomeTab]);
+  }, [panelATab, panelBTab, setExpandedPanel, setFileInFront, team, homeTabs, showHomeTab, showMyList]);
 
+  // The two panels on screen: My stuff's, or the chat and the deck.
   const resetLayout = useCallback(() => {
-    setPanelATab(team ? 'tasks' : DEFAULT_PANEL_A_TAB);
-    setPanelBTab(team ? 'chat' : DEFAULT_PANEL_B_TAB);
+    if (homeTab === 'mine') resetMyLists();
+    else {
+      setPanelATab(team ? 'tasks' : DEFAULT_PANEL_A_TAB);
+      setPanelBTab(team ? 'chat' : DEFAULT_PANEL_B_TAB);
+      setFilesInFront(NO_FILES_IN_FRONT);
+    }
     setExpandedPanel(null);
-    setFilesInFront(NO_FILES_IN_FRONT);
     panelLayoutResetRef.current?.();
     setFocusedPanel('a');
-  }, [team]);
+  }, [team, homeTab, resetMyLists, setExpandedPanel]);
 
   const triggerVoiceChat = useCallback(() => {
     if (homeTab) showHomeTab('coordinator');
@@ -683,6 +701,10 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   }, [closeAllSlideouts, setActiveView]);
   const openDocument = useCallback((doc: DocumentRef) => showDocuments(doc), [showDocuments]);
   const openDocuments = useCallback(() => showDocuments(documentTabs().last ?? undefined), [showDocuments]);
+  const openMyView = useCallback((view: MyView) => {
+    if (view === 'editor') openDocuments();
+    else setActiveView(homeView('mine'));
+  }, [openDocuments, setActiveView]);
   // On the page a link, a search result or a deck item opens as a tab like
   // everything else there. Over it (the Board, the calendar, another
   // slide-over) it slides over that, as it does anywhere.
@@ -719,7 +741,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       activeView,
       homeTabs,
       homeTab,
-      workList,
+      myLists,
       boardAgentId,
       activeSessionId,
       activeExecutionId,
@@ -743,7 +765,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       goHome,
       openHomeTab,
       showBoardChat,
-      setWorkList,
+      openMyView,
       setBoardAgentId,
       setActiveExecutionId,
       setPanelTab,

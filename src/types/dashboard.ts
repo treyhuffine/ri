@@ -9,7 +9,7 @@ export type AgentTab = 'overview' | 'started' | 'files' | 'preview' | 'browser' 
 export const AGENT_TABS: readonly AgentTab[] = ['overview', 'started', 'files', 'preview', 'browser', 'review', 'setup'];
 
 /** Home's tabs, with the three-tab trial on (docs/home-tabs.md). */
-export type HomeTab = 'coordinator' | 'board' | 'work';
+export type HomeTab = 'coordinator' | 'board' | 'mine';
 
 /**
  * What fills the main area: Home (the deck and chat panels, or one of its
