@@ -31,6 +31,8 @@ import { useRouter } from 'next/navigation';
 import { type ReactNode } from 'react';
 import { documentsView, executionView } from '@/lib/client/active-view'
 import { opensInWindow } from '@/lib/client/open-window'
+import { deckTasks } from '@/lib/deck/entries'
+import type { DeckEntry } from '@/db/types'
 
 // ─── Types ──────────────────────────────────────────────────
 
@@ -272,8 +274,8 @@ function AreaCard({ data }: { data: AreaRecord & { emoji?: string } }) {
 
 // ─── Deck Card ───────────────────────────────────────────────
 
-function DeckCard({ data, onClick }: { data: { id: string; framing?: string | null; items: { taskId: string; rationale: string }[]; createdAt: string }; onClick: () => void }) {
-  const itemCount = data.items?.length ?? 0
+function DeckCard({ data, onClick }: { data: { id: string; framing?: string | null; items: DeckEntry[]; createdAt: string }; onClick: () => void }) {
+  const itemCount = deckTasks(data.items ?? []).length
 
   return (
     <Card as="button" padding="md" density="comfortable" shadow
@@ -292,7 +294,7 @@ function DeckCard({ data, onClick }: { data: { id: string; framing?: string | nu
         )}
         <div className="flex items-center gap-2 mt-1.5">
           <span className="text-[10px] text-muted-foreground font-medium">
-            {itemCount} {itemCount === 1 ? 'item' : 'items'}
+            {itemCount} {itemCount === 1 ? 'task' : 'tasks'}
           </span>
           <span className="text-[10px] text-foreground font-medium">
             View deck

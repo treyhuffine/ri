@@ -729,7 +729,7 @@ export const decks = sqliteTable(
     context: text(),
     contextTags: text({ mode: 'json' }).$type<string[]>().default([]),
     framing: text(),
-    items: text({ mode: 'json' }).$type<DeckItem[]>().notNull().default([]),
+    items: text({ mode: 'json' }).$type<DeckEntry[]>().notNull().default([]),
     alternatives: text({ mode: 'json' }).$type<DeckAlternative[]>().notNull().default([]),
     searchContext: text(),
     model: text(),
@@ -756,6 +756,10 @@ export const decks = sqliteTable(
     // and adapt only to genuine external changes. Empty until a calendar
     // integration registers a provider.
     calendarSnapshot: text({ mode: 'json' }).$type<CalendarBlock[]>().notNull().default([]),
+    // What the person has had in front of them on this version, by `restKey`
+    // (src/lib/deck/rest.ts). Kept after "Not today" takes something off, since
+    // that's passing it over too. Empty for a deck nobody opened.
+    shown: text({ mode: 'json' }).$type<string[]>().notNull().default([]),
   },
   (table) => [
     // Hot path: "the active deck for day X" (forDate = ? AND supersededAt IS NULL).
@@ -775,6 +779,23 @@ export interface DeckItem {
   // rows may still carry the JSON keys; they're ignored. See
   // docs/calendar-view-spec.md "Retrenchment".
 }
+
+/**
+ * A chat that waits on the person, in the same order as their tasks
+ * (docs/deck-chats.md). It's drawn from the chat as it is now, so it leaves
+ * the deck once it's answered. This says only which one, and why it's here.
+ */
+export interface DeckChatItem {
+  /** The tab that asks. */
+  chatId: string;
+  /** Why now: what answering it gets going. */
+  rationale: string;
+  /** Which of its asks this was about (`ChatTurnStatus.at`). */
+  askedAt: string;
+  source: 'ai' | 'user';
+}
+
+export type DeckEntry = DeckItem | DeckChatItem;
 
 export interface DeckAlternative {
   taskId: string;

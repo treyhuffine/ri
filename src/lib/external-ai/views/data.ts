@@ -6,6 +6,7 @@
 import { getRemoteBaseUrl } from '@/lib/auth/bootstrap';
 import { calendarDaysUntil } from '@/lib/dates';
 import { todayLocalDate } from '@/lib/deck/date';
+import { deckTasks } from '@/lib/deck/entries';
 import { isRestingUntilNext } from '@/lib/tasks/recurrence';
 import { getActiveDeckForDate, getDeadlineTasks, getLatestDeck, getNote, getTask, listAreas, listNotes, listTasks } from '@/lib/db/queries';
 import { ftsSearch } from '@/lib/embeddings/search';
@@ -97,7 +98,7 @@ export function deckView(now = new Date()): DeckView {
   const areas = areaNames();
   const base = openBase();
   const items: ViewTask[] = [];
-  for (const item of deck?.items ?? []) {
+  for (const item of deckTasks(deck?.items ?? [])) {
     const task = getTask(item.taskId);
     if (!task || task.status === 'archived') continue;
     items.push(viewTask(task, areas, base, item.rationale?.trim() || null, now));
@@ -221,7 +222,7 @@ export function mentionItems(query: string, now = new Date()): MentionItem[] {
   const q = query.trim();
   if (!q) {
     const deck = getActiveDeckForDate(todayLocalDate(now)) ?? getLatestDeck();
-    const tasks = (deck?.items ?? []).map(item => getTask(item.taskId)).filter((task): task is TaskRecord => Boolean(task) && task!.status !== 'archived' && task!.status !== 'done');
+    const tasks = deckTasks(deck?.items ?? []).map(item => getTask(item.taskId)).filter((task): task is TaskRecord => Boolean(task) && task!.status !== 'archived' && task!.status !== 'done');
     const notes = listNotes({ status: 'active', orderBy: 'updatedAt', limit: 3 } as Parameters<typeof listNotes>[0]);
     return [...tasks.slice(0, MENTION_LIMIT - notes.length).map(task => taskItem(task, areas)), ...notes.map(note => noteItem(note, areas))];
   }

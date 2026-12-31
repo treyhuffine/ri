@@ -9,6 +9,7 @@ import { apiErrorText } from '@/lib/api/client';
 import { sessionsApi } from '@/lib/api/sessions';
 import { invalidateWorkspaceViews } from '@/lib/query/work-view-invalidation';
 import { trpc } from '@/lib/trpc/client';
+import type { SentFrom } from '@/lib/sessions/sent-from';
 import { asksOnlyToMerge } from '@/lib/sessions/turn-status';
 import type { WorkItem } from '@/lib/sessions/work-board';
 import { latestActivityAt } from '@/lib/utils/session-sort';
@@ -59,7 +60,7 @@ export function useAskPulls({ chatId, turnStatus }: WorkItem, enabled: boolean) 
  * is never sent twice. Once it has landed, its draft is gone, whether or not
  * its box is still on screen.
  */
-export function useCardReply() {
+export function useCardReply(sentFrom: SentFrom = 'board_card') {
   const qc = useQueryClient();
   const markRead = useMarkSessionRead();
   return useMutation({
@@ -69,7 +70,7 @@ export function useCardReply() {
     mutationFn: ({ chatId, text, to }: CardReply) => {
       const id = attemptAt(chatId, { text, to }) ?? uuidv7();
       keep(ATTEMPT_KEY + chatId, JSON.stringify({ text, to, id }));
-      return sessionsApi.sendMessage(chatId, text, { eventId: id, sentFrom: 'board_card' });
+      return sessionsApi.sendMessage(chatId, text, { eventId: id, sentFrom });
     },
     onSuccess: (_sent, { chatId, text, to }) => {
       if (attemptAt(chatId, { text, to })) keep(ATTEMPT_KEY + chatId, null);

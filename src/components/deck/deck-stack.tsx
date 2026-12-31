@@ -6,7 +6,7 @@ import { MetaItem, Meta } from '@/components/system/meta';
 
 import { Button } from '@/components/system/button';
 import { IconButton } from '@/components/system/icon-button';
-import { useState, useMemo, Fragment } from 'react';
+import { useState, useMemo, Fragment, type ReactNode } from 'react';
 import { GripVertical, Check, SkipForward, ChevronDown, ChevronRight, Crosshair, EyeOff, Eye, Play } from 'lucide-react';
 import {
   DndContext,
@@ -28,7 +28,9 @@ import { cn } from '@/lib/utils';
 import { calendarDaysUntil, formatLocalDate, parseLocalDate } from '@/lib/dates';
 import { useDashboard } from '@/contexts/dashboard-context';
 import { RowActionsMenu, type RowAction } from '@/components/shared/row-actions-menu';
-import type { DeckItem, SubtaskItem } from '@/types/dashboard';
+import { isDeckChat } from '@/lib/deck/entries';
+import type { DeckCard, DeckChat, DeckItem, SubtaskItem } from '@/types/dashboard';
+import { useShown } from './use-shown';
 import { TeamLabel } from '@/components/spaces/team-label';
 import { Tip } from '@/components/ui/tip';
 import { documentsView } from '@/lib/client/active-view';
@@ -397,22 +399,50 @@ function SortableDeckItemCard({
   );
 }
 
+/** A chat among the tasks: the same handle, around a card its owner draws. */
+function SortableChatCard({ id, children }: { id: string; children: ReactNode }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={cn('group relative py-2 pl-6', isDragging && 'z-10 opacity-80 bg-background rounded-lg shadow-lg')}
+    >
+      <div
+        ref={setActivatorNodeRef}
+        {...attributes}
+        {...listeners}
+        aria-label="Move"
+        className="absolute left-0 top-2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-grab active:cursor-grabbing"
+      >
+        <GripVertical className="w-4 h-4 text-muted-foreground/30" />
+      </div>
+      {children}
+    </div>
+  );
+}
+
 // ─── Main DeckStack ─────────────────────────────────────────────
 
-interface DeckStackProps {
-  items: DeckItem[];
+export interface DeckStackProps {
+  /** The saved deck these are from, which keeps what's been shown. */
+  deckId?: string | null;
+  items: DeckCard[];
+  /** Draws a chat's card. Without it the stack is tasks alone. */
+  chatCard?: (chat: DeckChat) => ReactNode;
   onComplete: (id: string) => void;
   onStart?: (id: string) => void;
   onNotToday: (id: string) => void;
   onFocus?: (id: string) => void;
-  onReorder: (items: DeckItem[]) => void;
+  onReorder: (items: DeckCard[]) => void;
   onSubtaskComplete: (itemId: string, subtaskId: string) => void;
   onSubtaskDefer: (itemId: string, subtaskId: string) => void;
   onSubtaskFocus?: (itemId: string, subtaskId: string) => void;
 }
 
-export function DeckStack({ items, onComplete, onStart, onNotToday, onFocus, onReorder, onSubtaskComplete, onSubtaskDefer, onSubtaskFocus }: DeckStackProps) {
+export function DeckStack({ deckId, items, chatCard, onComplete, onStart, onNotToday, onFocus, onReorder, onSubtaskComplete, onSubtaskDefer, onSubtaskFocus }: DeckStackProps) {
   const [hideBelowIndex, setHideBelowIndex] = useState<number | null>(null);
+  const list = useShown(deckId, items);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -442,7 +472,7 @@ export function DeckStack({ items, onComplete, onStart, onNotToday, onFocus, onR
       onDragEnd={handleDragEnd}
     >
       <SortableContext items={itemIds} strategy={verticalListSortingStrategy}>
-        <div>
+        <div ref={list}>
           {items.map((item, i) => {
             // If hidden, only show items up to hideBelowIndex
             if (isHidden && i > hideBelowIndex) return null;
@@ -458,7 +488,7 @@ export function DeckStack({ items, onComplete, onStart, onNotToday, onFocus, onR
 
             return (
               <Fragment key={item.id}>
-                <SortableDeckItemCard
+                {isDeckChat(item) ? <SortableChatCard id={item.id}>{chatCard?.(item)}</SortableChatCard> : <SortableDeckItemCard
                   item={item}
                   index={i}
                   onComplete={onComplete}
@@ -468,7 +498,7 @@ export function DeckStack({ items, onComplete, onStart, onNotToday, onFocus, onR
                   onSubtaskComplete={onSubtaskComplete}
                   onSubtaskDefer={onSubtaskDefer}
                   onSubtaskFocus={onSubtaskFocus}
-                />
+                />}
                 {showDivider && (
                   <MenuAction density="compact"
                     onClick={() => setHideBelowIndex(isActiveHidePoint ? null : i)}

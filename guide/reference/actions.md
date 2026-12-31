@@ -847,7 +847,7 @@ ri agent get_day_shape [--param value]
 
 ## get_deck
 
-Get the deck, the day's ranked priority stack of tasks plus alternatives. Returns the latest deck unless an id is given.
+Get the deck, the day's ranked priority stack of tasks plus alternatives. Among the tasks, an item with a chatId is a chat waiting on the user, in the same order. Their deck shows those only with Settings, General, Three tabs on. Without it they are under Unread and on Board. Returns the latest deck unless an id is given.
 
 Reads only. Open to other agents.
 
@@ -1238,7 +1238,7 @@ ri agent list_email_accounts
 
 ## list_executions
 
-List active execution sessions across all workspaces with status flags: running (turn in flight, or a subagent it waits on still working), awaitingInput (blocked on a prompt), unread (output the user has not viewed, what the top bar's Unread shows, minus currently-running sessions), inactive (no activity for longer than the user's inactive threshold, so the rail folds it away. Leave these out of "what needs my attention" unless the user asks about older work). The returned sessionId is the handle for get_session_messages, message_agent, and [[execution:SESSION_ID]] links. An execution can have several open tabs. The flags cover all of them, and openSessionId is the tab behind them, so read that one to see what is waiting. When available, resumeCommand is the provider CLI command for the external session id.
+List active execution sessions across all workspaces with status flags: running (turn in flight, or a subagent it waits on still working), awaitingInput (blocked on a prompt), unread (output the user has not viewed, what the top bar's Unread shows, minus currently-running sessions), inactive (no activity for longer than the user's inactive threshold, so the rail folds it away. Leave these out of "what needs my attention" unless the user asks about older work). The returned sessionId is the handle for get_session_messages, message_agent, and [[execution:SESSION_ID]] links. An execution can have several open tabs. The flags cover all of them, and openSessionId is the tab behind them, so read that one to see what is waiting. needsYou is what a chat ended its turn asking of the user (line, effort, what answering unblocks, and the chatId that asks), or null. It stays until they answer or mark it done, read or not. When available, resumeCommand is the provider CLI command for the external session id.
 
 Reads only.
 
@@ -2210,7 +2210,7 @@ ri agent update_area <id> [--param value]
 
 ## update_deck
 
-Update a deck by id: reorder or swap items, edit alternatives, or change the framing. Items carry source=user when the user (or an agent acting for them) placed them.
+Update a deck by id: reorder or swap items, edit alternatives, or change the framing. items replaces the whole list, so send every item, in order. An item is a task (taskId) or a chat waiting on the user (chatId), ranked together. Items carry source=user when the user (or an agent acting for them) placed them.
 
 Changes data. Open to other agents.
 

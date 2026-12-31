@@ -4,7 +4,7 @@ import { Callout } from '@/components/system/callout';
 import { Button } from '@/components/system/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDashboard } from '@/contexts/dashboard-context';
-import type { DeckItem as DbDeckItem, DeckChange, DeckRecord, TaskRecord } from '@/db/types';
+import type { DeckChange, DeckRecord, TaskRecord } from '@/db/types';
 import { useAreas } from '@/hooks/use-areas';
 import { useTaskLifecycle } from '@/hooks/use-task-lifecycle';
 import { useCompleteTask, useTasks } from '@/hooks/use-tasks';
@@ -14,12 +14,14 @@ import type { TaskListDTO } from '@/lib/api/dto/entity-list';
 import { calendarDaysUntil, formatLocalDate } from '@/lib/dates';
 import { isClientReadyTodo } from '@/lib/deck/client-ready';
 import { todayLocalDate } from '@/lib/deck/date';
+import { deckTasks, isDeckChat } from '@/lib/deck/entries';
 import { appendDeckItem, prependDeckItem, toPersistedDeckItems } from '@/lib/deck/quick-add';
 import { pageStream } from '@/lib/realtime/page-stream';
 import { trpcClient } from '@/lib/trpc/client';
 import { rpcQuery } from '@/lib/trpc/request-options';
 import type {
 	AlternativeItem,
+	DeckCard,
 	DeckChangeView,
 	DeckItem,
 	DeckPlan,
@@ -98,8 +100,13 @@ function hydrateDeckRecord(
   const taskById = new Map<string, TaskListDTO>();
   tasks.forEach(t => taskById.set(t.id, t));
 
-  const items: DeckItem[] = [];
-  for (const dbItem of (record.items as DbDeckItem[])) {
+  const items: DeckCard[] = [];
+  for (const dbItem of record.items) {
+    if (isDeckChat(dbItem)) {
+      const { chatId, rationale, askedAt, source } = dbItem;
+      items.push({ id: `chat:${chatId}`, chatId, rationale, askedAt, ...(source === 'user' && { manuallyAdded: true }) });
+      continue;
+    }
     const task = taskById.get(dbItem.taskId);
     if (!task) continue;
     const item = taskToDeckItem(task, areaMap, parentMap);
@@ -383,7 +390,7 @@ export function DeckContainer() {
       read.then((record) => {
         if (!record || savesInFlight.current > 0 || shownStamp.current === deckStamp(record)) return;
         const known = new Set(tasks.map(t => t.id));
-        awaited.current = { record, taskIds: record.items.map(item => item.taskId).filter(id => !known.has(id)) };
+        awaited.current = { record, taskIds: deckTasks(record.items).map(item => item.taskId).filter(id => !known.has(id)) };
         setPlan(hydrateDeckRecord(record, tasks, areaMap, parentMap));
         setActiveDeckRecord(record);
         loadVersions(record.forDate ?? undefined);
@@ -421,9 +428,11 @@ export function DeckContainer() {
     }
   }, [tasks, localTasks]);
 
+  // Chats pass: whether one still waits on you, and fits a filter, is told from the chat (DeckWithChats).
   const filteredItems = useMemo(() => {
     if (!plan) return [];
     return plan.items.filter(item => {
+      if (isDeckChat(item)) return true;
       if (!readyTaskIds.has(item.taskId)) return false;
       if (areaFilter && item.areaId !== areaFilter) return false;
       if (workMode && item.energy !== workMode) return false;
@@ -434,7 +443,7 @@ export function DeckContainer() {
 
   const dueTodayCount = useMemo(() => {
     if (!plan) return 0;
-    return plan.items.filter(item => readyTaskIds.has(item.taskId) && calendarDaysUntil(item.hardDeadline) === 0).length;
+    return deckTasks(plan.items).filter(item => readyTaskIds.has(item.taskId) && calendarDaysUntil(item.hardDeadline) === 0).length;
   }, [plan, readyTaskIds]);
 
   const filteredAlternatives = useMemo(() => {
@@ -547,7 +556,7 @@ export function DeckContainer() {
     item.manuallyAdded = true;
     setPlan(prev => {
       if (!prev) return null;
-      if (prev.items.some(i => i.taskId === taskId)) return prev; // already there
+      if (deckTasks(prev.items).some(i => i.taskId === taskId)) return prev; // already there
       const updated: DeckPlan = {
         ...prev,
         items: [...prev.items, item],
@@ -563,7 +572,7 @@ export function DeckContainer() {
 
   const handleComplete = useCallback((id: string) => {
     if (!plan) return;
-    const item = plan.items.find(i => i.id === id);
+    const item = deckTasks(plan.items).find(i => i.id === id);
     if (!item) return;
     // Remove the card + persist the Deck ONLY after the completion actually
     // applies. If a confirmation (open children / running workstream) is
@@ -583,7 +592,7 @@ export function DeckContainer() {
   // The card leaves only after the Start actually applies.
   const handleStart = useCallback((id: string) => {
     if (!plan) return;
-    const item = plan.items.find(i => i.id === id);
+    const item = deckTasks(plan.items).find(i => i.id === id);
     if (!item) return;
     lifecycle.start(item.taskId, {
       onSuccess: () => {
@@ -597,7 +606,12 @@ export function DeckContainer() {
   const handleNotToday = useCallback((id: string) => {
     if (!plan) return;
     const item = plan.items.find(i => i.id === id);
-    if (item) {
+    if (item && isDeckChat(item)) {
+      // It's on Board either way, so it has nowhere else to be kept.
+      const updated = { ...plan, items: plan.items.filter(i => i.id !== id) };
+      setPlan(updated);
+      if (plan.deckId) persistDeck(plan.deckId, updated);
+    } else if (item) {
       const alt: AlternativeItem = {
         id: item.id,
         title: item.title,
@@ -636,6 +650,7 @@ export function DeckContainer() {
           energy: alt.energy,
           effort: alt.effort,
           taskId: alt.taskId,
+          manuallyAdded: true,
         };
         const updated = {
           ...plan,
@@ -654,6 +669,7 @@ export function DeckContainer() {
           areaName: radar.areaName,
           rationale: radar.reason,
           taskId: radar.taskId || radar.id,
+          manuallyAdded: true,
         };
         setPlan(prev => prev ? {
           ...prev,
@@ -665,7 +681,7 @@ export function DeckContainer() {
   }, [plan, persistDeck]);
 
   // The new order of the cards on screen. Ones a filter hides keep their places among them.
-  const handleReorder = useCallback((shown: DeckItem[]) => {
+  const handleReorder = useCallback((shown: DeckCard[]) => {
     const moved = new Set(shown.map(item => item.id));
     setPlan(prev => {
       if (!prev) return null;
@@ -678,7 +694,7 @@ export function DeckContainer() {
 
   const handleFocus = useCallback((id: string) => {
     if (!plan) return;
-    const item = plan.items.find(i => i.id === id);
+    const item = deckTasks(plan.items).find(i => i.id === id);
     if (item) {
       enterFocusMode({
         title: item.parentTitle ? `${item.parentTitle}: ${item.title}` : item.title,
@@ -699,7 +715,7 @@ export function DeckContainer() {
       return {
         ...prev,
         items: prev.items.map(item =>
-          item.id === itemId && item.subtasks
+          item.id === itemId && !isDeckChat(item) && item.subtasks
             ? { ...item, subtasks: item.subtasks.map(s => s.id === subtaskId ? { ...s, completed: true } : s) }
             : item
         ),
@@ -713,7 +729,7 @@ export function DeckContainer() {
       return {
         ...prev,
         items: prev.items.map(item =>
-          item.id === itemId && item.subtasks
+          item.id === itemId && !isDeckChat(item) && item.subtasks
             ? { ...item, subtasks: item.subtasks.filter(s => s.id !== subtaskId) }
             : item
         ),
@@ -723,7 +739,7 @@ export function DeckContainer() {
 
   const handleSubtaskFocus = useCallback((itemId: string, subtaskId: string) => {
     if (!plan) return;
-    const item = plan.items.find(i => i.id === itemId);
+    const item = deckTasks(plan.items).find(i => i.id === itemId);
     const subtask = item?.subtasks?.find(s => s.id === subtaskId);
     if (item && subtask) {
       enterFocusMode({
@@ -776,7 +792,7 @@ export function DeckContainer() {
   const handleRemoveFromBrowser = useCallback((taskId: string) => {
     setPlan(prev => {
       if (!prev) return null;
-      const updated = { ...prev, items: prev.items.filter(i => i.taskId !== taskId) };
+      const updated = { ...prev, items: prev.items.filter(i => isDeckChat(i) || i.taskId !== taskId) };
       if (prev.deckId) persistDeck(prev.deckId, updated);
       return updated;
     });
@@ -833,7 +849,7 @@ export function DeckContainer() {
 
   const deckTaskIds = useMemo(() => {
     if (!plan) return new Set<string>();
-    return new Set(plan.items.map(i => i.taskId));
+    return new Set(deckTasks(plan.items).map(i => i.taskId));
   }, [plan]);
 
   // Items moved off today's deck (reconcile or calendar) — own lane, restorable.
@@ -880,7 +896,7 @@ export function DeckContainer() {
             generatedAt={plan.generatedAt}
           />
           <DeckDayBar
-            items={plan.items}
+            items={deckTasks(plan.items)}
             routines={routines}
             onRoutineComplete={handleRoutineComplete}
           />
@@ -1003,6 +1019,7 @@ export function DeckContainer() {
               onSubtaskComplete={handleSubtaskComplete}
               onSubtaskDefer={handleSubtaskDefer}
               onSubtaskFocus={handleSubtaskFocus}
+              filters={{ areaId: areaFilter, workMode, dueToday: filterDueToday }}
             />
           </>
         )}

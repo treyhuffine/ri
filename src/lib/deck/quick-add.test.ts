@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { deckTasks } from './entries';
 import { appendDeckItem, prependDeckItem, toPersistedDeckItems } from './quick-add';
 import type { DeckItem } from '@/types/dashboard';
 
@@ -68,19 +69,29 @@ describe('toPersistedDeckItems', () => {
 
   it('defaults a missing continuityContext to null (not undefined)', () => {
     const [persisted] = toPersistedDeckItems([item({ taskId: 'a' })]);
-    expect(persisted.continuityContext).toBeNull();
+    expect(persisted).toHaveProperty('continuityContext', null);
   });
 
   it('preserves an existing continuityContext', () => {
     const [persisted] = toPersistedDeckItems([
       item({ taskId: 'a', continuityContext: 'Last session: got OAuth working' }),
     ]);
-    expect(persisted.continuityContext).toBe('Last session: got OAuth working');
+    expect(persisted).toHaveProperty('continuityContext', 'Last session: got OAuth working');
   });
 
   it('round-trips the full array so the rest of the deck is preserved on every write', () => {
     const items = [item({ taskId: 'a' }), item({ taskId: 'b' }), item({ taskId: 'c', manuallyAdded: true })];
     const persisted = toPersistedDeckItems(items);
-    expect(persisted.map(p => p.taskId)).toEqual(['a', 'b', 'c']);
+    expect(deckTasks(persisted).map(p => p.taskId)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('saves a chat back as it was, in its place, and adds tasks around it', () => {
+    const chat = { id: 'chat:c', chatId: 'c', rationale: 'The launch waits on it', askedAt: 'monday' };
+    const items = prependDeckItem([item({ taskId: 'a' }), chat], item({ taskId: 'b' }));
+    expect(toPersistedDeckItems(items)).toEqual([
+      expect.objectContaining({ taskId: 'b' }), expect.objectContaining({ taskId: 'a' }),
+      { chatId: 'c', rationale: 'The launch waits on it', askedAt: 'monday', source: 'ai' },
+    ]);
+    expect(appendDeckItem(items, item({ taskId: 'a' }))).toBe(items);
   });
 });

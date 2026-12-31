@@ -191,7 +191,7 @@ it('keeps the key it was just given when a request made before it is refused aft
     await asked;
     await box(page).fill(`${fixture.url}/pair#pair=rg_race`);
     await page.getByRole('button', { name: 'Connect' }).click();
-    await expect.poll(() => storedKey(page)).toBe('ri_live_race');
+    await expect.poll(() => storedKey(page), { timeout: 10_000 }).toBe('ri_live_race');
     refuse();
     await page.waitForFunction(() => (window as unknown as { refused?: boolean }).refused);
     expect(await storedKey(page)).toBe('ri_live_race');

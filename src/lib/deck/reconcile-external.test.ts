@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import type { DeckItem, CalendarBlock } from '@/db/types';
+import type { CalendarBlock, DeckEntry, DeckItem } from '@/db/types';
 
 const TEST_DB = path.join(os.tmpdir(), `ri-deck-reconcile-test-${process.pid}.db`);
 const DATE = '2026-06-18';
@@ -51,7 +51,7 @@ async function setup() {
   };
 }
 
-async function seedDeck(snapshot: CalendarBlock[] = [], deckItems: DeckItem[] = items(5)) {
+async function seedDeck(snapshot: CalendarBlock[] = [], deckItems: DeckEntry[] = items(5)) {
   const { q } = await setup();
   return {
     q,
@@ -102,6 +102,16 @@ describe('reconcileDeckWithExternalChanges', () => {
     // The active deck for today is now the reconciled version, full history kept.
     expect(q.getActiveDeckForDate(DATE)?.id).toBe(result.deck?.id);
     expect(q.getDeckVersions(DATE).length).toBe(2);
+  });
+
+  it('moves no chat off for a fuller day, since an answer takes a moment', async () => {
+    const chat = { chatId: 'c', rationale: 'The launch waits on it', askedAt: 'monday', source: 'ai' as const };
+    const tasks = items(5);
+    await seedDeck([], [...tasks.slice(0, 1), chat, ...tasks.slice(1), { ...chat, chatId: 'd' }]);
+    const { rec, cal } = await setup();
+    cal.setCalendarProvider(async () => [block(9, 17)]);
+    const result = await rec.reconcileDeckWithExternalChanges({ date: DATE });
+    expect(result.deck?.items).toEqual([tasks[0], chat, tasks[1], { ...chat, chatId: 'd' }]);
   });
 
   it('does not touch the deck when a meeting is removed and it still fits', async () => {
