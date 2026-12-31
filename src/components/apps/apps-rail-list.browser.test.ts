@@ -55,7 +55,7 @@ beforeAll(async () => {
     define: { 'process.env.NODE_ENV': '"development"', 'process.env': '{}' },
     plugins: [{ name: 'isolated-dashboard', setup(api) {
       api.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'next-nav', namespace: 'fixture-next' }));
-      api.onLoad({ filter: /.*/, namespace: 'fixture-next' }, () => ({ resolveDir:process.cwd(), contents: `import {useSyncExternalStore} from 'react';export const usePathname=()=>'/';export const useSearchParams=()=>new URLSearchParams(useSyncExternalStore(notify=>{window.addEventListener('popstate',notify);return()=>window.removeEventListener('popstate',notify);},()=>location.search));`,loader:'js'}));
+      api.onLoad({ filter: /.*/, namespace: 'fixture-next' }, () => ({ resolveDir:process.cwd(), contents: `import {useSyncExternalStore} from 'react';export const useRouter=()=>({push(){},replace(){}});export const usePathname=()=>'/';export const useSearchParams=()=>new URLSearchParams(useSyncExternalStore(notify=>{window.addEventListener('popstate',notify);return()=>window.removeEventListener('popstate',notify);},()=>location.search));`,loader:'js'}));
       api.onResolve({ filter: /^@\/contexts\/dashboard-context$/ }, () => ({ path: 'dashboard', namespace: 'fixture' }));
       api.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ resolveDir: process.cwd(), loader: 'js', contents: `
         import {useSyncExternalStore} from 'react';
