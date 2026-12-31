@@ -142,6 +142,12 @@ describe('homeFetch and checkHome', () => {
   it('names each failure the way the spec asks', async () => {
     handler = (_req, res) => json(res, 401, { error: 'unauthorized' });
     expect(await problemOf(checkHome(connection()))).toBe('unauthorized');
+    expect((await rejection(checkHome(connection()))).removed).toBe(false);
+    handler = (_req, res) => json(res, 401, { error: 'unauthorized', removed: true });
+    expect(await rejection(checkHome(connection()))).toMatchObject({ problem: 'unauthorized', removed: true });
+    // What a service on the way says about its own sign-in.
+    handler = (_req, res) => { res.writeHead(401, { 'content-type': 'text/html' }); res.end('<h1>removed: true</h1>'); };
+    expect((await rejection(checkHome(connection()))).removed).toBe(false);
 
     handler = (_req, res) => json(res, 503, { error: 'home_not_active' });
     expect(await problemOf(checkHome(connection()))).toBe('not_active');

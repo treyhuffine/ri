@@ -13,15 +13,13 @@ import { createImports } from '../src/lib/browser/import/under-way';
 import { desktopBrowserActionSchema, type DesktopBrowserEvent } from '../src/lib/client/desktop-browser';
 import type { BrowserKey } from './browser-keys';
 import { createBrowserPane, folderOf, partitionOf, type BrowserPane } from './browser-pane';
+import { createSharing, everShared, type BrowserSharing, type SharingHome } from './browser-sharing';
 import { createBrowserSignIns, GONE, signInsEndpoint, type BrowserSignIns } from './browser-sign-ins';
 
-export interface BrowserHome {
+export interface BrowserHome extends SharingHome {
   id: string;
   /** The Home's address, whose own sign-in is never shared. */
   origin: string;
-  /** It runs on this computer. Sign-ins never leave the one they were made on. */
-  here: boolean;
-  request: (path: string, init: RequestInit) => Promise<Response>;
 }
 
 export interface BrowserPanesOptions {
@@ -43,6 +41,9 @@ interface Own { pane: BrowserPane; signIns: BrowserSignIns | null }
 export function createBrowserPanes(options: BrowserPanesOptions) {
   const { window, directory, downloads, find, moved, returned } = options;
   let home: BrowserHome | null = null;
+  let sharing: BrowserSharing | null = null;
+  /** What every profile was last started with. */
+  let shares = false;
 
   function make(profile: string | null): Own {
     const pane: BrowserPane = createBrowserPane({
@@ -60,7 +61,21 @@ export function createBrowserPanes(options: BrowserPanesOptions) {
 
   function begin({ pane, signIns }: Own, on: BrowserHome): void {
     const { id, session } = pane.connect(on.id);
-    if (signIns) pane.holdPages(signIns.start({ id, session, origin: on.origin, here: on.here, request: on.request }));
+    const { key } = sharing!;
+    if (signIns) pane.holdPages(signIns.start({ id, session, origin: on.origin, shares, key: on.here ? null : key, request: on.request }));
+  }
+
+  /** They said yes or no, or the Home isn't the one they said yes to. Every profile starts again that way. */
+  function sharingChanged(): void {
+    if (!home || !sharing) return;
+    if (sharing.isOn() !== shares) {
+      shares = sharing.isOn();
+      for (const { signIns } of all()) signIns?.stop();
+      // What's in either stays there. Another yes is two browsers meeting, not one that was away.
+      if (!shares) for (const file of filesOf(home.id)) if (file.endsWith('-sign-ins.json')) fs.rmSync(path.join(directory, file), { force: true });
+      for (const own of all()) begin(own, home);
+    }
+    options.tell({ type: 'sharing', sharing: sharing.state() }, null);
   }
 
   const theirs = make(null);
@@ -80,6 +95,35 @@ export function createBrowserPanes(options: BrowserPanesOptions) {
   }
 
   const fileOf = (name: string, what = '') => path.join(directory, `${name}${what}.json`);
+  /** Everything kept here about one Home. */
+  function filesOf(homeId: string): string[] {
+    try { return fs.readdirSync(directory).filter(file => file.startsWith(folderOf(homeId))); } catch { return []; /* the first time */ }
+  }
+  /** Each profile it has here, their own as null. */
+  function profilesOf(homeId: string): Array<string | null> {
+    const start = folderOf(homeId).length + 1;
+    return [null, ...new Set(filesOf(homeId).map(file => file.slice(start).replace(/(-sign-ins)?\.json$/, '')).filter(isNamedProfile))];
+  }
+  const clearSession = (name: string): Promise<boolean> => {
+    const left = session.fromPartition(partitionOf(name));
+    return Promise.all([left.clearStorageData(), left.clearCache(), left.clearAuthCache()]).then(() => true, () => false);
+  };
+
+  /** Clearing up after a Home that removed this computer. It says so every few seconds. */
+  let clearing: Promise<void> | null = null;
+  async function clearHome(homeId: string): Promise<void> {
+    const name = folderOf(homeId);
+    if (!everShared(fileOf(name, '-sharing'))) return;
+    if (home?.id === homeId) {
+      for (const { pane, signIns } of all()) { signIns?.stop(); pane.stopDownloads(); pane.close(); }
+      others.clear();
+      home = sharing = null;
+    }
+    const cleared = await Promise.all(profilesOf(homeId).map(profile => clearSession(profile ? `${name}-${profile}` : name)));
+    // The files say what there is to clear, so they stay for the next time it's told.
+    if (cleared.includes(false)) return;
+    for (const file of filesOf(homeId)) fs.rmSync(path.join(directory, file), { force: true });
+  }
 
   /** A profile that was deleted. What's left of it on this computer goes too. */
   async function forget(profile: string): Promise<void> {
@@ -90,8 +134,7 @@ export function createBrowserPanes(options: BrowserPanesOptions) {
     own?.pane.stopDownloads();
     own?.pane.close();
     own?.signIns?.stop();
-    const left = session.fromPartition(partitionOf(name));
-    await Promise.all([left.clearStorageData(), left.clearCache(), left.clearAuthCache()]).catch(() => {});
+    await clearSession(name);
     for (const file of [fileOf(name), fileOf(name, '-sign-ins')]) fs.rmSync(file, { force: true });
     if (own) options.tell({ type: 'deleted' }, profile);
   }
@@ -113,11 +156,8 @@ export function createBrowserPanes(options: BrowserPanesOptions) {
 
   /** Any that was deleted while this app wasn't there to hear. */
   async function forgetDeleted(on: BrowserHome): Promise<void> {
-    const prefix = `${folderOf(on.id)}-`;
-    let files: string[] = [];
-    try { files = fs.readdirSync(directory); } catch { /* the first time */ }
-    const known = files.flatMap(file => { const id = file.startsWith(prefix) && file.endsWith('.json') ? file.slice(prefix.length, -'.json'.length) : ''; return isNamedProfile(id) && !others.has(id) ? [id] : []; });
-    for (const id of known) {
+    for (const id of profilesOf(on.id)) {
+      if (id === null || others.has(id)) continue;
       const answer = await on.request(signInsEndpoint(id), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ store: null, seen: 0, from: null, changes: [] }), signal: AbortSignal.timeout(30_000) }).catch(() => null);
       if (home !== on) return;
       if (answer?.status === GONE) await forget(id);
@@ -132,10 +172,20 @@ export function createBrowserPanes(options: BrowserPanesOptions) {
         for (const { pane, signIns } of others.values()) { pane.close(); signIns?.stop(); }
         others.clear();
       }
+      if (sharing && home?.id === next.id) sharing.carryOn(next);
+      else sharing = createSharing({ file: fileOf(folderOf(next.id), '-sharing'), home: next, changed: sharingChanged });
       home = next;
+      shares = sharing.isOn();
       for (const own of all()) begin(own, next);
+      sharing.look();
       void forgetDeleted(next);
     },
+    /**
+     * The Home says this computer was removed from it. One that shared has
+     * sign-ins from there, and whoever has it now may not be the person
+     * (docs/shared-home-browser.md, "A computer you lost").
+     */
+    removed: (homeId: string): Promise<void> => (clearing ??= clearHome(homeId).finally(() => { clearing = null; })),
     /** What Ri's page asked for, already known to come from Ri's page. */
     async handle(raw: unknown, profile: unknown = null): Promise<unknown> {
       if (profile !== null && profile !== INCOGNITO && !(typeof profile === 'string' && isNamedProfile(profile))) throw new Error('There is no such profile.');
@@ -143,6 +193,12 @@ export function createBrowserPanes(options: BrowserPanesOptions) {
       if (action.type === 'import-sources') return listImportSources(options.importing?.computer);
       if (action.type === 'import') return bringIn(profile, action.source, action.site);
       if (action.type === 'import-stop') return imports.stop(profile ?? '');
+      if (action.type === 'sharing') { sharing?.look(); return sharing?.state() ?? { state: 'unknown' }; }
+      if (action.type === 'share') {
+        if (!sharing) throw new Error('The browser opens once Ri is connected.');
+        try { await sharing.set(action.on); return sharing.state(); }
+        catch { return { error: action.on ? 'Your Home didn\'t answer. Try again in a moment.' : 'That couldn\'t be saved. Try again in a moment.' }; }
+      }
       if (action.type === 'disk-access') { await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles'); return true; }
       return of(profile).pane.handle(action);
     },

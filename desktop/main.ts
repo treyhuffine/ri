@@ -1574,6 +1574,7 @@ function startConnection() {
       if (changed) { refreshApplicationMenu?.(); if (tray && !tray.isDestroyed() && menuActions) updateDesktopTray(tray, menuActions, activityState, openActivity, localDeviceMenu(localService, action => void localWorkerCommand(action).catch(error => dialog.showErrorBox('Local execution', error.message)))); }
     }
     if (message.type === 'certificate' && localViewer && window && message.origin === appOrigin) window.webContents.session.setCertificateVerifyProc((request, callback) => callback(certificateDecision(request.hostname, request.certificate.data, message)));
+    if (message.type === 'removed') void browserPanes.removed(message.homeId);
     if (message.type === 'error') fail(message.message, message.issue);
     if (message.type === 'ready') void openApp(message).catch(error => {
       fail(error, connectionFailure(error, isLocalViewer(message)));

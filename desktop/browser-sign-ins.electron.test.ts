@@ -12,7 +12,6 @@ import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { Readable } from 'node:stream';
 import { build } from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { API_KEY_ID_HEADER, API_KEY_SCOPE_HEADER, CALLER_LOCATION_HEADER } from '@/lib/auth/request-key';
@@ -22,7 +21,7 @@ import { clearBrowserHistory, listBrowserHistory } from '@/lib/browser/history';
 import { closeBrowser } from '@/lib/browser/session';
 import { settleSignIns } from '@/lib/browser/sign-ins/home';
 import { hostOfKey, isCookieKey } from '@/lib/browser/sign-ins/model';
-import { answerSignIns, followSignIns } from '@/lib/browser/sign-ins/serve';
+import { answerSignInKey, answerSignIns, followSignIns } from '@/lib/browser/sign-ins/serve';
 import { signInStore } from '@/lib/browser/sign-ins/store';
 
 const enabled = process.env.RI_BROWSER_ELECTRON === '1' && detectBrowsers().length > 0;
@@ -59,6 +58,10 @@ describe.skipIf(!enabled)('one set of sign-ins', () => {
   let app: ChildProcess;
   const visits: string[] = [];
   let mayCall = true;
+  /** Ri runs on this computer. Otherwise the two are apart, and something carries it all between them. */
+  let isHere = true;
+  /** All that carrier got to see. */
+  let passed = '';
   const servers: http.Server[] = [];
   const serve = async (handler: http.RequestListener) => {
     const server = http.createServer(handler).listen(0, '127.0.0.1');
@@ -87,19 +90,22 @@ describe.skipIf(!enabled)('one set of sign-ins', () => {
       const gone = new AbortController();
       outgoing.on('close', () => gone.abort());
       // What the proxy adds for the person's own key.
-      const headers = new Headers({ ...incoming.headers as Record<string, string>, [API_KEY_ID_HEADER]: 'key', [API_KEY_SCOPE_HEADER]: 'viewer', [CALLER_LOCATION_HEADER]: 'elsewhere' });
-      const request = new Request(`http://home.example${incoming.url}`, { method: incoming.method, headers, signal: gone.signal, ...(incoming.method === 'POST' ? { body: Readable.toWeb(incoming) as ReadableStream, duplex: 'half' } : {}) } as RequestInit);
+      const headers = new Headers({ ...incoming.headers as Record<string, string>, [API_KEY_ID_HEADER]: 'key', [API_KEY_SCOPE_HEADER]: 'viewer', [CALLER_LOCATION_HEADER]: isHere ? 'home' : 'elsewhere' });
       void (async () => {
+        const body = incoming.method === 'POST' ? Buffer.concat(await incoming.toArray() as Buffer[]) : null;
+        const request = new Request(`http://home.example${incoming.url}`, { method: incoming.method, headers, signal: gone.signal, ...(body ? { body } : {}) });
+        const carry = (what: string | Uint8Array) => { if (!isHere) passed += typeof what === 'string' ? what : Buffer.from(what).toString(); };
+        carry(`${incoming.url} ${JSON.stringify(incoming.headers)} ${body ?? ''}\n`);
         if (process.env.RI_BROWSER_ELECTRON_LOG) fs.appendFileSync(process.env.RI_BROWSER_ELECTRON_LOG, `${new Date().toISOString().slice(17, 23)} ${incoming.method}\n`);
-        const response = !mayCall || headers.get('authorization') !== 'Bearer the-key' ? new Response('no', { status: 503 }) : incoming.method === 'POST' ? await answerSignIns(request) : followSignIns(request);
+        const response = !mayCall || headers.get('authorization') !== 'Bearer the-key' ? new Response('no', { status: 503 }) : incoming.method === 'POST' ? await answerSignIns(request) : incoming.url!.endsWith('/key') ? answerSignInKey(request) : followSignIns(request);
         outgoing.writeHead(response.status, Object.fromEntries(response.headers));
         outgoing.flushHeaders();
-        if (response.body) for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) outgoing.write(chunk);
+        if (response.body) for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) { carry(chunk); outgoing.write(chunk); }
         outgoing.end();
       })().catch(() => outgoing.destroy());
     });
     homeOrigin = `http://127.0.0.1:${home}`;
-    await build({ stdin: { contents: "export { createBrowserPane } from './browser-pane';\nexport { createBrowserSignIns } from './browser-sign-ins';", resolveDir: path.resolve('desktop'), loader: 'ts' }, outfile: path.join(root, 'app.cjs'), bundle: true, platform: 'node', format: 'cjs', external: ['electron'], tsconfig: 'tsconfig.json' });
+    await build({ stdin: { contents: "export { folderOf, partitionOf } from './browser-pane';\nexport { createBrowserPanes } from './browser-panes';", resolveDir: path.resolve('desktop'), loader: 'ts' }, outfile: path.join(root, 'app.cjs'), bundle: true, platform: 'node', format: 'cjs', external: ['electron'], tsconfig: 'tsconfig.json' });
     fs.writeFileSync(path.join(root, 'main.cjs'), DRIVER);
     await openApp();
   }, 60_000);
@@ -111,9 +117,9 @@ describe.skipIf(!enabled)('one set of sign-ins', () => {
     if (root) fs.rmSync(root, { recursive: true, force: true });
   });
 
-  /** With `link`, another app opened that one, and Ri with it. `here` is off for a Home on another computer. */
-  async function openApp(link = '', here = true) {
-    const env: NodeJS.ProcessEnv = { ...process.env, LINK: link, HERE: here ? '1' : '', ROOT: root, HOME_ORIGIN: homeOrigin, SITE_PORT: String(site.port) };
+  /** With `link`, another app opened that one, and Ri with it. */
+  async function openApp(link = '') {
+    const env: NodeJS.ProcessEnv = { ...process.env, LINK: link, HERE: isHere ? '1' : '', ROOT: root, HOME_ORIGIN: homeOrigin, SITE_PORT: String(site.port) };
     delete env.ELECTRON_RUN_AS_NODE;
     app = spawn(createRequire(import.meta.url)('electron') as string, [path.join(root, 'main.cjs')], { env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
     for (const output of [app.stdout!, app.stderr!]) output.on('data', data => { if (process.env.RI_BROWSER_ELECTRON_LOG) fs.appendFileSync(process.env.RI_BROWSER_ELECTRON_LOG, data); });
@@ -233,60 +239,125 @@ describe.skipIf(!enabled)('one set of sign-ins', () => {
     expect(await inApp('www.contoso.example/')).toBe(nobody);
   }, 60_000);
 
-  it('keeps sign-ins to itself with a Home on another computer, and still says where they\'ve been', async () => {
+  it('keeps sign-ins to itself with a Home on another computer, until they say so', async () => {
     await quitApp();
+    // Another computer, which was never here.
+    fs.rmSync(path.join(root, 'browser'), { recursive: true });
+    fs.rmSync(path.join(root, 'user-data'), { recursive: true });
+    isHere = false;
     expect(await atHome('app.northwind.example/?in=Robin')).toBe(as('Robin'));
     await settleSignIns('agent');
     const before = signInStore('agent').rev;
-    await openApp('', false);
+    await openApp();
+    await vi.waitFor(async () => expect(await tell('sharing')).toMatchObject({ state: 'ask' }));
     expect(await inApp('app.northwind.example/away')).toBe(nobody);
     expect(await inApp('www.lucerne.example/?in=Kim')).toBe(as('Kim'));
     await vi.waitFor(() => expect(listBrowserHistory('agent', 'lucerne').length).toBe(1), { timeout: 15_000 });
-    await quitApp();
     expect([...signInStore('agent').entries.keys()].filter(key => hostOfKey(key).endsWith('lucerne.example'))).toEqual([]);
     expect(signInStore('agent').rev).toBe(before);
+  }, 60_000);
+
+  it('is one set of sign-ins on two computers once they do, and nothing in between can read them', async () => {
+    passed = '';
+    expect(await tell('share', 'yes')).toMatchObject({ state: 'on' });
+    // What each had, and where only one was signed in, that one.
+    await sooner(() => atHome('www.lucerne.example/'), as('Kim'));
+    await sooner(() => inApp('app.northwind.example/'), as('Robin'));
+    // Then whatever they do next, either way.
+    expect(await inApp('www.wingtip.example/?in=Alex')).toBe(as('Alex'));
+    await sooner(() => atHome('www.wingtip.example/'), as('Alex'));
+    expect(await atHome('app.fabrikam.example/?in=Sam')).toBe(as('Sam'));
+    await sooner(() => inApp('app.fabrikam.example/'), as('Sam'));
+    expect(await inApp('app.northwind.example/out')).toBe(nobody);
+    await sooner(() => atHome('app.northwind.example/'), nobody);
+    expect(passed).toContain('"locked"');
+    // Long enough that none of them turns up in random letters.
+    expect(passed).not.toMatch(/Robin|remember|lucerne|northwind|wingtip|fabrikam/);
+  }, 120_000);
+
+  it('goes on sharing after Ri was closed, without asking again', async () => {
+    await quitApp();
+    expect(await atHome('www.wingtip.example/out')).toBe(nobody);
+    await settleSignIns('agent');
     await openApp();
+    expect(await tell('sharing')).toMatchObject({ state: 'on' });
+    await sooner(() => inApp('www.wingtip.example/'), nobody);
+    expect(await inApp('www.lucerne.example/')).toBe(as('Kim'));
+  }, 60_000);
+
+  it('leaves both as they are when it\'s turned off, and joins them again when it\'s back on', async () => {
+    expect(await tell('share')).toMatchObject({ state: 'off' });
+    expect(await inApp('www.lucerne.example/out')).toBe(nobody);
+    expect(await inApp('www.tailspin.example/?in=Lee')).toBe(as('Lee'));
+    await new Promise(resolve => setTimeout(resolve, 4_000));
+    expect(await atHome('www.lucerne.example/')).toBe(as('Kim'));
+    expect(await atHome('www.tailspin.example/')).toBe(nobody);
+    expect(await tell('share', 'yes')).toMatchObject({ state: 'on' });
+    await sooner(() => atHome('www.tailspin.example/'), as('Lee'));
+    await sooner(() => inApp('www.lucerne.example/'), as('Kim'));
+  }, 90_000);
+
+  it('forgets everything it had from a Home that removed this computer, and changes nothing there', async () => {
+    const before = signInStore('agent').rev;
+    expect((await tell('cookies') as unknown[]).length).toBeGreaterThan(0);
+    // Part of it wouldn't go, so it's still known what there is to clear the next time.
+    await tell('removed', 'fails');
+    expect(fs.readdirSync(path.join(root, 'browser')).length).toBeGreaterThan(0);
+    await tell('removed');
+    expect(await tell('cookies')).toEqual([]);
+    expect(fs.readdirSync(path.join(root, 'browser'))).toEqual([]);
+    await quitApp();
+    await settleSignIns('agent');
+    expect(signInStore('agent').rev).toBe(before);
+    expect(await atHome('www.tailspin.example/')).toBe(as('Lee'));
+    // Connected again, it asks as it did the first time.
+    await openApp();
+    await vi.waitFor(async () => expect(await tell('sharing')).toMatchObject({ state: 'ask' }));
+    expect(await inApp('www.tailspin.example/')).toBe(nobody);
   }, 60_000);
 });
 
 const DRIVER = `
-const { app, BrowserWindow, webContents, WebContentsView } = require('electron');
+const { app, BrowserWindow, session, webContents, WebContentsView } = require('electron');
 const path = require('node:path');
 const { ROOT, HOME_ORIGIN, SITE_PORT } = process.env;
 app.setPath('userData', path.join(ROOT, 'user-data'));
 app.commandLine.appendSwitch('host-resolver-rules', 'MAP *.example 127.0.0.1:' + SITE_PORT);
 process.on('uncaughtException', error => { console.error('Uncaught', error); app.exit(1); });
 process.on('disconnect', () => app.exit(0));
-const { createBrowserPane, createBrowserSignIns } = require('./app.cjs');
+const { createBrowserPanes, folderOf, partitionOf } = require('./app.cjs');
 app.whenReady().then(async () => {
   const window = new BrowserWindow({ width: 1000, height: 700, show: false });
   window.showInactive();
   let state;
-  const directory = path.join(ROOT, 'browser');
-  const signIns = createBrowserSignIns({ directory, front: () => pane.front(), open: () => pane.open() });
-  const pane = createBrowserPane({ window: () => window, directory, downloads: () => ROOT, find() {}, moved() {}, forget: () => signIns.forgetVisits(),
-    tell: event => { if (event.type === 'state') state = event.state; }, visited: (url, title, from) => signIns.visited(url, title, from) });
-  const browsing = pane.connect('home');
+  const panes = createBrowserPanes({ window: () => window, directory: path.join(ROOT, 'browser'), downloads: () => ROOT, find() {}, moved() {}, returned() {}, tell: event => { if (event.type === 'state') state = event.state; } });
   const ses = window.webContents.session;
-  const start = () => signIns.start({ ...browsing, origin: HOME_ORIGIN, here: !!process.env.HERE, request: (endpoint, init) => ses.fetch(HOME_ORIGIN + endpoint, { ...init, headers: { ...init.headers, authorization: 'Bearer the-key' } }) });
-  pane.holdPages(start());
-  if (process.env.LINK) pane.openLink(process.env.LINK);
-  await pane.handle({ type: 'place', view: 'v', rect: { x: 0, y: 80, width: 600, height: 500 }, covered: false, engaged: false });
+  const start = () => panes.connect({ id: 'home', origin: HOME_ORIGIN, here: !!process.env.HERE, request: (endpoint, init) => ses.fetch(HOME_ORIGIN + endpoint, { ...init, headers: { ...init.headers, authorization: 'Bearer the-key' } }) });
+  start();
+  if (process.env.LINK) panes.openLink(process.env.LINK);
+  await panes.handle({ type: 'place', view: 'v', rect: { x: 0, y: 80, width: 600, height: 500 }, covered: false, engaged: false });
   let probe;
   const cookies = async () => {
-    if (!probe) { probe = new WebContentsView({ webPreferences: { session: browsing.session } }); await probe.webContents.loadURL('about:blank'); probe.webContents.debugger.attach('1.3'); }
+    if (!probe) { probe = new WebContentsView({ webPreferences: { partition: partitionOf(folderOf('home')) } }); await probe.webContents.loadURL('about:blank'); probe.webContents.debugger.attach('1.3'); }
     return (await probe.webContents.debugger.sendCommand('Network.getAllCookies')).cookies;
   };
   process.on('message', async ({ id, command, value }) => {
     const say = value => process.send({ id, value });
-    if (command === 'go') say(await pane.handle({ type: 'run', command: { kind: 'go', address: value } }));
-    if (command === 'tab') say(await pane.handle({ type: 'run', command: { kind: 'new-tab', address: value } }));
+    if (command === 'go') say(await panes.handle({ type: 'run', command: { kind: 'go', address: value } }));
+    if (command === 'tab') say(await panes.handle({ type: 'run', command: { kind: 'new-tab', address: value } }));
     if (command === 'sign-out') say(await webContents.getAllWebContents().find(contents => contents.getURL().includes(value)).executeJavaScript('localStorage.clear(); store("readwrite").then(kept => done(kept.delete(KEY))).then(() => true)'));
-    if (command === 'clear') say(await pane.handle({ type: 'run', command: { kind: 'clear-history' } }));
+    if (command === 'clear') say(await panes.handle({ type: 'run', command: { kind: 'clear-history' } }));
     if (command === 'front') { const tab = state?.tabs.find(tab => tab.id === state.activeTabId); say({ title: !tab || state.loading ? '' : tab.title, url: tab?.url ?? '' }); }
     if (command === 'cookies') say(await cookies());
-    if (command === 'again') say(await start());
-    if (command === 'quit') { await signIns.close(); pane.close(); app.exit(0); }
+    if (command === 'again') say(start());
+    if (command === 'sharing') say(await panes.handle({ type: 'sharing' }));
+    if (command === 'share') say(await panes.handle({ type: 'share', on: value === 'yes' }));
+    if (command === 'removed') {
+      const theirs = session.fromPartition(partitionOf(folderOf('home')));
+      if (value) theirs.clearStorageData = async () => { throw new Error('busy'); }; else delete theirs.clearStorageData;
+      say(await panes.removed('home'));
+    }
+    if (command === 'quit') { await panes.closeSignIns(); panes.close(); app.exit(0); }
   });
   process.send('ready');
 });

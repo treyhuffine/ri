@@ -12,6 +12,7 @@ import { useClientLocation } from '@/hooks/use-client-location';
 import { useBrowserProfiles, useBrowsers } from '@/hooks/use-browser-profiles';
 import { canImportInto } from '@/hooks/use-import-sign-ins';
 import { HERE, hasNativeProfiles, hereOn } from '@/hooks/use-native-browser';
+import { useSignInSharing } from '@/hooks/use-sign-in-sharing';
 import { useWorkspaces } from '@/hooks/use-workspaces';
 
 const list = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
@@ -24,8 +25,9 @@ export function BrowserProfiles() {
   const confirm = useConfirm();
   const [naming, setNaming] = useState<{ id: string; name: string } | 'new' | null>(null);
   const [importing, setImporting] = useState<string | null>(null);
-  // The app's own has the same sign-ins when Ri runs on this computer, and there it can ask as Ri.
-  const isOwn = useClientLocation().kind === 'host' && hasNativeProfiles();
+  // The app's own has the same sign-ins when Ri runs on this computer or shares them with it, and there it can ask as Ri.
+  const { state: sharing } = useSignInSharing();
+  const isOwn = (useClientLocation().kind === 'host' || sharing === 'on') && hasNativeProfiles();
   const into = (profile: string, isDefault: boolean) => (!isOwn ? profile : isDefault ? HERE : hereOn(profile));
   const on = (id: string) => agents.filter(agent => agent.browserProfileId === id).map(agent => agent.name);
 

@@ -339,6 +339,9 @@ async function launch(opts: OpenOptions): Promise<string> {
     // report webdriver=true, which Cloudflare/Medium bot detection blocks on. A real
     // user's browser reports false; this makes ours match so logged-in reads go through.
     '--disable-blink-features=AutomationControlled',
+    // A site can tie a sign-in to the browser it was made in. The desktop app's would then be turned
+    // away with the same one, and that signs out both. Without this, sites use ordinary cookies.
+    '--disable-features=DeviceBoundSessions,EnableBoundSessionCredentials',
   ];
   // Reopen the tabs from last time. This also keeps sign-ins a site ties to the
   // session, which would otherwise end each time an idle browser closes.

@@ -158,6 +158,29 @@ const TOKEN = /(?<![\w-])eyJ[\w-]{10,}\.[\w-]{10,}\./;
 /** One a site's scripts can't read, or that says what it is. The rest is mostly choices, such as a theme. */
 export const isLikelySignIn = ({ name, httpOnly }: JarCookie): boolean => httpOnly || SIGN_IN_NAME.test(name);
 
+/** What a page hands everyone who opens it, such as each step of a sign-in form, is over within a day. */
+const VISIT_SECONDS = 24 * 60 * 60;
+
+/** The names of a site's likely sign-ins: those that last, and those that are gone once the browser closes or that can't be seen until it's open. */
+export interface SignInNames { lasting: Set<string>; rest: Set<string> }
+
+export function signInNames(cookies: Iterable<JarCookie>, items: Iterable<string> = []): SignInNames {
+  const names: SignInNames = { lasting: new Set(), rest: new Set(items) };
+  for (const cookie of cookies) {
+    if (!isLikelySignIn(cookie) || (cookie.expires !== null && cookie.expires < Date.now() / 1000 + VISIT_SECONDS)) continue;
+    names[cookie.expires === null ? 'rest' : 'lasting'].add(cookie.name);
+  }
+  return names;
+}
+
+/**
+ * Whether one browser only looked around where the other is signed in. A site
+ * gives everyone some names, and more to someone who signs in. The ones that
+ * last say most. The rest a restart takes from someone who's still signed in,
+ * so they only count when there's as much of the first on both sides.
+ */
+export const isLess = (one: SignInNames, other: SignInNames): boolean => (one.lasting.size - other.lasting.size || one.rest.size - other.rest.size) < 0;
+
 export interface SiteData { items: Record<string, string>; firebase: Record<string, string> }
 
 /** The part of what a site keeps that says who is signed in. */

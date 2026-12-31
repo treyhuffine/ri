@@ -8,6 +8,7 @@ const f = vi.hoisted(() => ({
 }));
 vi.mock('./config', () => ({ demoEnvironment: () => ({}), bundledCliCommand: vi.fn() }));
 vi.mock('../src/lib/service/client', async original => ({ ...await original<typeof import('../src/lib/service/client')>(), serviceStatus: f.status, serviceRequest: f.session, ensureServiceStatus: f.ensure }));
+vi.mock('../src/lib/connection/config', () => ({ readConnection: () => ({ homeId: 'home' }) }));
 vi.mock('./connection-setup', () => ({ connectionSetup: f.setup }));
 vi.mock('./backend-selection', () => ({ attachExistingOwner: f.attach, runtimeForOwner: () => undefined }));
 vi.mock('../src/lib/service/runtime', () => ({ installedRuntime: () => null }));
@@ -43,6 +44,22 @@ it('reports typed remote failures and announces recovery even when the Home sess
   f.setup.mockResolvedValue(viewer);
   await vi.advanceTimersByTimeAsync(5_000);
   expect(messages('ready')).toHaveLength(2);
+});
+
+it('says which Home removed this computer, only when the Home said so, and until it\'s cleared up', async () => {
+  const refuse = (more: object) => f.setup.mockImplementation(async ({ action }) => {
+    if (action === 'session') throw Object.assign(new Error('Refused'), { problem: 'unauthorized', ...more });
+    return { role: 'viewer' };
+  });
+  await import('./backend'); await flush();
+  refuse({});
+  await vi.advanceTimersByTimeAsync(5_000);
+  refuse({ removed: true });
+  expect(messages('removed')).toEqual([]);
+  // It reads the same to a person, so they're told once. Clearing up can fail, so the app hears it each time.
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(messages('error')).toHaveLength(1);
+  expect(messages('removed')).toEqual([{ type: 'removed', homeId: 'home' }, { type: 'removed', homeId: 'home' }]);
 });
 
 it('recovers a local session probe failure without requiring a controller restart', async () => {

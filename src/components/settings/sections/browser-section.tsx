@@ -10,6 +10,7 @@ import { Switch } from '@/components/ui/switch';
 import { openBrowser } from '@/components/browser/show-browser';
 import { BrowserProfiles } from './browser-profiles';
 import { useClientLocation } from '@/hooks/use-client-location';
+import { useSignInSharing } from '@/hooks/use-sign-in-sharing';
 import { HERE, hasNativeBrowser } from '@/hooks/use-native-browser';
 import { apiErrorText } from '@/lib/api/client';
 import { trpcClient } from '@/lib/trpc/client';
@@ -97,8 +98,9 @@ export function BrowserSection() {
       setBusy(null);
     }
   }, [load]);
-  // The app's own browser shares sign-ins only with agents on its computer.
-  const atHome = useClientLocation().kind === 'host';
+  const sharing = useSignInSharing();
+  // Where a sign-in in the app's own browser reaches the agents.
+  const isShared = useClientLocation().kind === 'host' || sharing.state === 'on';
 
   if (loading) {
     return <p className="text-sm text-muted-foreground/60">Loading browser settings…</p>;
@@ -145,6 +147,23 @@ export function BrowserSection() {
 
       {enabled && (
         <>
+          {sharing.state && (
+            <Card as="label" padding="md" className="flex cursor-pointer items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium text-foreground">Same sign-ins on {sharing.between}</p>
+                <p className="text-[11px] text-pretty text-muted-foreground/60">
+                  {'Sites you\'re signed in to on either one work on both, for you and your agents.'}
+                </p>
+              </div>
+              <Switch
+                checked={sharing.state === 'on'}
+                disabled={sharing.isSaving}
+                onCheckedChange={on => sharing.share(on)}
+                aria-label={`Same sign-ins on ${sharing.between}`}
+              />
+            </Card>
+          )}
+
           {/* Browser picker */}
           <Card padding="md" >
             <p className="text-[11px] text-muted-foreground/60">Browser</p>
@@ -214,7 +233,7 @@ export function BrowserSection() {
             </p>
             <div className="mt-2.5 flex gap-2">
               <Button
-                onClick={() => openBrowser(atHome && hasNativeBrowser() ? HERE : config.defaultProfile)}
+                onClick={() => openBrowser(isShared && hasNativeBrowser() ? HERE : config.defaultProfile)}
                 disabled={busy !== null || detected.length === 0}
                 variant="primary"
                 size="md"

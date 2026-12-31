@@ -7,6 +7,7 @@
  * changed here from what changed elsewhere, however long it was away.
  * The newer change wins when both did.
  */
+import { meet } from './meeting';
 import { differs, isCookieKey, isOver, markOf as makeMark, type SignInKey, type SignInMark } from './model';
 
 export interface SignInChange {
@@ -51,6 +52,8 @@ export interface ReplicaState {
   marks: Record<SignInKey, SignInMark>;
   /** Changes the Home hasn't heard of, with when they were noticed. Zero when nobody was watching. */
   untold: Record<SignInKey, number>;
+  /** They haven't been compared yet, so each site is settled as a whole (`meeting.ts`). */
+  meeting?: true;
 }
 
 export const newReplica = (): ReplicaState => ({ store: null, rev: 0, marks: {}, untold: {} });
@@ -107,37 +110,62 @@ export function createReplica(options: {
     return queued;
   }
 
-  /** True when the Home turned out to have another record, so it has to start over. */
+  /** One exchange. Null when the Home turned out to have another record, so it has to start over. */
+  async function ask(changes: SignInChange[], from: number | null, seen = state.rev): Promise<SignInAnswer | null> {
+    const answer = await exchange({ store: state.store, seen, from, changes });
+    if (answer.store === state.store) return answer;
+    // One that knew another record was in step before, so what differs now is news and not another person.
+    const isFirst = state.store === null;
+    Object.assign(state, { ...newReplica(), store: answer.store });
+    if (isFirst) state.meeting = true; else delete state.meeting;
+    watching = false;
+    everything = true;
+    save();
+    return null;
+  }
+
+  /** Everything the Home has after `from`, however many answers that takes. */
+  async function hear(first: SignInAnswer | null): Promise<{ rev: number; news: Map<SignInKey, string | null> } | null> {
+    const news = new Map<SignInKey, string | null>();
+    for (let answer = first; answer; answer = await ask([], answer.rev)) {
+      for (const { key, value } of answer.changes) news.set(key, value);
+      if (!answer.more) return { rev: answer.rev, news };
+    }
+    return null;
+  }
+
+  /** True when it has to start over with another record. */
   async function once(): Promise<boolean> {
     const here = await jar.read();
-    const changes = noticed(here);
+    let changes = noticed(here);
     if (!changes.length && !everything && options.upToDate?.()) return false;
-    let answer: SignInAnswer;
-    for (;;) {
+    let from = everything ? 0 : state.rev;
+    let seen = state.rev;
+    let taken = new Map<SignInKey, string | null>();
+    if (state.meeting) {
+      const there = await hear(await ask([], 0));
+      if (!there) return true;
+      const { tell, take } = meet(here.entries, new Map([...there.news].flatMap(([key, value]) => (value === null ? [] : [[key, value] as const]))));
+      changes = [...tell].map(([key, value]) => ({ key, value, age: 0 }));
+      taken = take;
+      from = seen = there.rev;
+    }
+    let answer: SignInAnswer | null;
+    do {
       const batch = take(changes);
-      answer = await exchange({ store: state.store, seen: state.rev, from: changes.length ? null : everything ? 0 : state.rev, changes: batch });
-      if (answer.store !== state.store) {
-        Object.assign(state, { ...newReplica(), store: answer.store });
-        watching = false;
-        everything = true;
-        save();
-        return true;
-      }
+      answer = await ask(batch, changes.length ? null : from, seen);
+      if (!answer) return true;
       for (const { key, value } of batch) {
         if (value === null) { delete state.marks[key]; present.delete(key); } else state.marks[key] = markOf(key, value);
         delete state.untold[key];
         noted.delete(key);
       }
       if (batch.length) save();
-      if (!changes.length) break;
-    }
-    const news = new Map(answer.changes.map(({ key, value }) => [key, value]));
-    while (answer.more) {
-      answer = await exchange({ store: state.store, seen: state.rev, from: answer.rev, changes: [] });
-      for (const { key, value } of answer.changes) news.set(key, value);
-    }
-    const settled = await apply(here, news);
-    if (state.rev !== answer.rev || settled) { state.rev = answer.rev; save(); }
+    } while (changes.length);
+    const heard = await hear(answer);
+    if (!heard) return true;
+    const settled = await apply(here, new Map([...taken, ...heard.news]));
+    if (state.rev !== heard.rev || settled || state.meeting) { state.rev = heard.rev; delete state.meeting; save(); }
     everything = false;
     return false;
   }

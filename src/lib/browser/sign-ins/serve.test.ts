@@ -14,7 +14,9 @@ const before = process.env.RI_ROOT;
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'ri-serve-')); process.env.RI_ROOT = root; authority.team = false; });
 afterEach(() => { if (before === undefined) delete process.env.RI_ROOT; else process.env.RI_ROOT = before; fs.rmSync(root, { recursive: true, force: true }); });
 
-const own = { authorization: 'Bearer key', [API_KEY_ID_HEADER]: 'key', [API_KEY_SCOPE_HEADER]: 'viewer', [CALLER_LOCATION_HEADER]: 'elsewhere' };
+const own = { authorization: 'Bearer key', [API_KEY_ID_HEADER]: 'key', [API_KEY_SCOPE_HEADER]: 'viewer', [CALLER_LOCATION_HEADER]: 'home' };
+/** The app on another of their computers. */
+const laptop = { ...own, [CALLER_LOCATION_HEADER]: 'elsewhere' };
 const without = (name: string) => Object.fromEntries(Object.entries(own).filter(([key]) => key !== name));
 const nothing = { store: null, seen: 0, from: 0, changes: [] };
 const ask = async (headers: Record<string, string>, body: unknown = nothing, profile = '') => {
@@ -36,9 +38,40 @@ it.each([
   ['a connected AI app', { ...own, [API_KEY_SCOPE_HEADER]: 'ai_client' }],
   ['a caller with no key', { authorization: 'Bearer key' }],
 ])('refuses %s', async (_who, headers) => {
-  const { followSignIns } = await import('./serve');
+  const { answerSignInKey, followSignIns } = await import('./serve');
   expect((await ask(headers as Record<string, string>)).status).toBe(403);
+  expect(answerSignInKey(new Request('http://home.example/api/browser/sign-ins/key', { headers: headers as Record<string, string> })).status).toBe(403);
   expect(followSignIns(new Request('http://home.example/api/browser/sign-ins', { headers: headers as Record<string, string> })).status).toBe(403);
+});
+
+it('takes sign-ins from another computer only when they are locked for this Home', async () => {
+  const { answerSignInKey } = await import('./serve');
+  const { askLocked, makeKeys } = await import('./lock');
+  const { signInStore } = await import('./store');
+  const { cookieKey, cookieValue } = await import('./model');
+  const { key } = await answerSignInKey(new Request('http://home.example/api/browser/sign-ins/key', { headers: laptop })).json() as { key: string };
+
+  const cookie = { name: 'sid', value: 'secret-session', domain: 'northwind.example', path: '/', expires: null, httpOnly: true, secure: true, sameSite: null, partition: null };
+  const told = { store: signInStore('agent').id, seen: 0, from: null, changes: [{ key: cookieKey(cookie), value: cookieValue(cookie), age: 0 }] };
+  expect((await ask(laptop, told)).status).toBe(403);
+  expect((await ask(laptop, nothing)).status).toBe(403);
+  // Where they've been goes as it always has, and says nothing back.
+  expect((await ask(laptop, { store: null, seen: 0, from: null, changes: [], visits: [] })).status).toBe(200);
+
+  const app = makeKeys();
+  const first = askLocked(app, key, null, told);
+  const response = await ask(laptop, first.request);
+  expect(response.status).toBe(200);
+  expect(first.open(await response.json())).toMatchObject({ store: told.store });
+  expect(signInStore('agent').rev).toBe(1);
+  const asked = askLocked(app, key, null, { store: told.store, seen: 1, from: 0, changes: [] });
+  const text = await (await ask(laptop, asked.request)).text();
+  expect(text).not.toMatch(/secret-session|northwind/);
+  expect(asked.open(JSON.parse(text))).toMatchObject({ rev: 1, changes: [{ value: cookieValue(cookie) }] });
+
+  // Locked for a Home that isn't this one, or for another profile.
+  expect((await ask(laptop, askLocked(app, makeKeys().publicKey, null, told).request)).status).toBe(412);
+  expect((await ask(laptop, askLocked(app, key, 'p-1', told).request)).status).toBe(412);
 });
 
 it('has none in a team, or with the browser turned off', async () => {
@@ -64,7 +97,8 @@ it('has a change on disk by the time it says so', async () => {
   const cookie = { name: 'sid', value: 'x', domain: 'northwind.example', path: '/', expires: null, httpOnly: true, secure: true, sameSite: null, partition: null };
   const { id } = signInStore('agent');
   expect((await ask(own, { store: id, seen: 0, from: null, changes: [{ key: cookieKey(cookie), value: cookieValue(cookie), age: 0 }] })).status).toBe(200);
-  expect(JSON.parse(fs.readFileSync(path.join(getBrowserProfileDir('agent'), 'ri-sign-ins.json'), 'utf8')).entries).toHaveLength(1);
+  fs.cpSync(getBrowserProfileDir('agent'), getBrowserProfileDir('read-again'), { recursive: true });
+  expect(signInStore('read-again').entries.size).toBe(1);
 });
 
 it('says when there is something new, and stops when nobody listens', async () => {

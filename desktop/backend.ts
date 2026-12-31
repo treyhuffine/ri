@@ -18,6 +18,8 @@ import { connectionSetup, type ConnectionSetupStatus, type ConnectedViewerSessio
 import { assertBridge, remoteViewerOrigin } from './viewer-trust';
 import { connectionFailure, retryingStartIssue } from './connection-failure';
 import { DesktopSessionError } from './session-auth';
+import { readConnection } from '../src/lib/connection/config';
+import type { HomeRequestError } from '../src/lib/connection/home-client';
 
 /**
  * The app carries a release, and hands it to this computer's store unless that
@@ -52,6 +54,11 @@ async function stageFirstRuntime(resources: string) {
   await sent({ type: 'preparing' });
   try { return stageFirstDesktopRuntime(resources); }
   finally { send({ type: 'prepared' }); }
+}
+/** The Home itself said this computer was removed. Any other refusal reads the same to a person, and clears nothing. */
+function tellRemoved(error: unknown): void {
+  const homeId = (error as Partial<HomeRequestError> | null)?.removed ? readConnection()?.homeId : undefined;
+  if (homeId) send({ type: 'removed', homeId });
 }
 let retrySession = false;
 let ownsService = false;
@@ -153,7 +160,7 @@ void (async () => {
   // An unavailable Home does not stop its local worker/controller. Retry the
   // verified connection while retaining the existing renderer and its drafts.
   try { if (awaitingRetry(status)) startRetrying(status); else await connect(status); }
-  catch (error) { const issue = connectionFailure(error); reportedFailure = issue.detail; send({ type: 'error', message: reportedFailure, issue }); }
+  catch (error) { const issue = connectionFailure(error); reportedFailure = issue.detail; tellRemoved(error); send({ type: 'error', message: reportedFailure, issue }); }
   // Once the window is up: it's minutes of hashing when there's anything to do, and nothing waits on it.
   setTimeout(() => { try { offerOwnRelease(); } catch (error) { console.warn('[desktop] Could not store this app\'s release:', error instanceof Error ? error.message : 'Failed'); } }, 60_000).unref();
   const monitor = setInterval(async () => {
@@ -174,6 +181,7 @@ void (async () => {
       else if (!last && awaitingRetry(current)) startRetrying(current);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Cannot reach your Ri.';
+      tellRemoved(error);
       if (message !== reportedFailure) send({ type: 'error', message, issue: connectionFailure(error) });
       reportedFailure = message;
     } finally { checking = false; }
