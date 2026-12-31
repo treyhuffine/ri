@@ -5,7 +5,7 @@ import { getChatSessionWithExecution, touchSessionActivity } from '@/lib/db/quer
 import { githubAnswerOnOwner } from '@/lib/executor/owner-git';
 import { answerResult, reply, type OperationContext } from '@/lib/server/operation';
 import { mergeResponseSchema } from '@/lib/server/remote-contracts';
-import { forgetPull } from './ask-pulls';
+import { forgetPull } from '@/lib/sessions/ask-pulls';
 import { whileOperationAdmitted as whileAdmitted } from '@/lib/transfer/moving';
 import { z as rpcZ } from 'zod/v4';
 

@@ -65,8 +65,10 @@ Both surfaces share the same action registry — same names, same params, same r
 
 ## Deck, search, and user state
 
-- **Deck** = the day's ranked priority stack (3–7 items) plus alternatives. `get_deck` reads the
-  latest. `update_deck` reorders/swaps — preserve each item's `rationale`, and mark items you
+- **Deck** = the day's ranked priority stack (3–7 tasks) plus alternatives. `get_deck` reads the
+  latest. For Ri's own chats, items with a `chatId` are chats waiting on the user, ranked with the
+  tasks: add one with `chatId` and a `rationale` (`list_executions` has them, under `needsYou`).
+  `update_deck` reorders/swaps and takes the whole list, so send every item — preserve each item's `rationale`, and mark items you
   place as `source: "user"` (you're acting on the user's behalf). `regenerate_deck` reruns the
   full AI pipeline — it's slow and replaces the stack, so only on explicit request ("rebuild my
   deck"), not as a side effect.

@@ -155,7 +155,9 @@ const domainModelSection = (
   "Decision:".
 - **Areas**: life/work domains ("Work", "Health"). Tasks and notes belong
   to areas.
-- **Deck** is the day's ranked priority stack: 3 to 7 tasks plus alternatives.
+- **Deck** is the day's ranked priority stack: 3 to 7 tasks plus alternatives,
+  with the chats worth answering today (items with a \`chatId\`) in the same
+  order. When they say their day has changed, reorder it with \`update_deck\`.
   Regenerating runs the full AI prioritization pipeline (slow, only on
   explicit request).
 - **Stream** is the quick-capture inbox: brain dumps awaiting triage${refs.stream ? ` (see

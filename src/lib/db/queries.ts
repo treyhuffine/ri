@@ -4248,6 +4248,13 @@ export function getDeckVersions(date: string): DeckRecord[] {
     .all();
 }
 
+/** The deck each day ended on, newest first, for the days from `since` to before `before` (YYYY-MM-DD). */
+export function listDailyDecks(since: string, before: string): DeckRecord[] {
+  return getDb().select().from(decks)
+    .where(and(gte(decks.forDate, since), lt(decks.forDate, before), isNull(decks.supersededAt)))
+    .orderBy(desc(decks.forDate)).all();
+}
+
 /** Content fields for a new deck version — id/lineage/supersede are managed. */
 export type SupersedeDeckInput = Omit<
   CreateDeckInput,

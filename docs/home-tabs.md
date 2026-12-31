@@ -10,7 +10,7 @@ So Home answers three questions, one per tab, and nothing else is on screen whil
 
 | Tab | Question | What's in it |
 | --- | --- | --- |
-| **Coordinator** | What should I do, and who should do it? | The main chat, with the deck beside it |
+| **Coordinator** | What should I do, and who should do it? | The main chat, with the deck beside it, where the chats worth answering today are ranked among your tasks ([deck-chats.md](deck-chats.md)) |
 | **Board** | What do my agents need from me? | Chats that need you, have finished, or are working |
 | **My stuff** | What have I got to do, and what have I written down? | Two panels side by side, each with tabs for Tasks, Notes, Stream, and Areas, or the Notes & tasks page |
 
@@ -108,7 +108,7 @@ The question is whether more gets answered with less of your time, not whether B
 | How many you get through in a sitting | Your messages, by the minute | More |
 | Asks an agent had to make twice, and ones taken off with Done and put back | The next `set_chat_status` call in the same chat | No more than before |
 
-Messages sent from the Board carry where they were written (`raw.sentFrom`, `board_card` or `board_chat`), which says which answers came through it. Then decide what stays:
+Messages sent from the Board carry where they were written (`raw.sentFrom`, `board_card` or `board_chat`), which says which answers came through it. One sent from the deck says `deck_card`. Then decide what stays:
 
 - Do the oldest asks get answered, or only the newest few? If they sink, keep a place near the top for the oldest one. The order is newest first within a size for now.
 - Are cards answered in place? Then keep Reply. If they're mostly opened, a click can be the only way in.

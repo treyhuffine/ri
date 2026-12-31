@@ -15,6 +15,22 @@ The deck is on your Home, beside your main chat. On a phone it's the **Deck** ta
 
 Above the stack, filter by energy (**Light** or **Deep**) and by area, so the deck fits the time and focus you have.
 
+## What moves off
+
+A list that opens on the same things every morning stops being read. So when something has been on your deck three days in a row and you haven't touched it, it takes a week off and makes room for something else. **More options** says so and gives the day it can come back.
+
+Nothing is lost. A task stays in your lists, and an overdue one still shows in **Deadlines**. Tasks due today or in the next seven days stay on, and so do tasks that repeat and anything you put on the deck yourself. To bring one back sooner, add it from the field at the top of the deck.
+
+## Chats that need you
+
+If you're trying [Home as three tabs](/docs/concepts/chats#answer-your-agents-from-home), the deck on your computer or tablet also has the chats waiting on you, ranked among your tasks. That way there's one list to work through, and you don't have to decide whether an agent's question comes before your own work.
+
+Each one shows what the chat asks, which agent it's from, how much of your time it takes, and why it's worth answering now. Click it to open the chat. With a mouse, point at it to **Reply** right there, mark it **Done**, or choose **Not today**, which takes it off the deck and leaves it on **Board**. Once you answer a chat, it leaves the deck.
+
+The deck picks the ones worth answering today. When others are waiting too, a line under the deck says how many and takes you to **Board**.
+
+Your main chat sees the same list, so you can say "put the pricing question first" or "I only have an hour" and it changes the order.
+
 ## How it's made
 
 A new Ri starts its first deck with the first tasks you add. After that, Ri makes a new deck the first time you open it each day, and refreshes it each morning before you start. It reads your tasks, deadlines, and calendar, and what you've told it in **Deck sources**.

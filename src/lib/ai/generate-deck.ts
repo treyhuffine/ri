@@ -24,12 +24,16 @@
 import type { McpServerConfig, StreamEvent } from '@agentex/agent';
 import { getDb } from '@/lib/db';
 import { tasks, areas, taskCompletions } from '@/lib/db/schema';
-import type { DeckItem, DeckChange, DeckOrigin } from '@/lib/db/schema';
+import type { DeckChange, DeckEntry, DeckOrigin } from '@/lib/db/schema';
 import type { DeckRecord } from '@/db/types';
 import { eq, and, desc, isNotNull, gte, inArray } from 'drizzle-orm';
-import { getLatestDeck, supersedeAndInsertDeck, getUserState, listTeamConnections } from '@/lib/db/queries';
+import { getLatestDeck, listDailyDecks, supersedeAndInsertDeck, getUserState, listTeamConnections } from '@/lib/db/queries';
+import { formatLocalDate } from '@/lib/dates';
+import { openAsks, type DeckAsk } from '@/lib/deck/asks';
 import { readyDeckCandidates } from '@/lib/deck/candidates';
 import { todayLocalDate } from '@/lib/deck/date';
+import { deckTasks } from '@/lib/deck/entries';
+import { addDays, REST_DAYS, REST_AFTER_DECKS, restingToday, restKey, restTasks } from '@/lib/deck/rest';
 import {
   readCalendarDay,
   computeFreeGaps,
@@ -54,6 +58,9 @@ import {
 import {
   DECK_SYSTEM_PROMPT,
   DECK_RESPONSE_SHAPE,
+  DECK_MAX_CHATS,
+  DECK_MAX_ITEMS,
+  CHAT_ID_PREFIX,
   CONTEXT_GATHERING_PROMPT,
   type DeckGenerationContext,
   deckResponseSchema,
@@ -140,7 +147,13 @@ export async function generateDeck(
   // Phase 1: Deterministic context (DB queries)
   // ═══════════════════════════════════════════════════════════════
 
-  const allTasks = readyDeckCandidates(now);
+  // What's been passed over three decks in a row rests, so the deck has room
+  // for something else (docs/deck-chats.md).
+  const today = todayLocalDate(now);
+  const recentDecks = listDailyDecks(addDays(today, -(REST_DAYS + REST_AFTER_DECKS + 4)), today);
+  const resting = restingToday(recentDecks, today);
+  const { tasks: allTasks, rested } = restTasks(readyDeckCandidates(now), resting, today, DECK_MAX_ITEMS);
+  const restedIds = new Set(rested.map(({ task }) => task.id));
   const taskMap = new Map(allTasks.map((t) => [t.id, t]));
 
   const parentIds = allTasks.map((t) => t.id);
@@ -203,7 +216,9 @@ export async function generateDeck(
   let previousDeckItems: { taskId: string; title: string; status: 'done' | 'active' | 'gone' }[] =
     [];
   if (previousDeck) {
-    const prevIds = (previousDeck.items as DeckItem[]).map((i) => i.taskId);
+    // A chat needs no carrying: it's there for as long as it asks. Nor does what rests, which is decided already.
+    const previousTasks = deckTasks(previousDeck.items).filter((i) => !restedIds.has(i.taskId));
+    const prevIds = previousTasks.map((i) => i.taskId);
     if (prevIds.length > 0) {
       const rows = db
         .select({ id: tasks.id, title: tasks.title, status: tasks.status })
@@ -211,7 +226,7 @@ export async function generateDeck(
         .where(inArray(tasks.id, prevIds))
         .all();
       const byId = new Map(rows.map((r) => [r.id, r]));
-      previousDeckItems = (previousDeck.items as DeckItem[]).map((it) => {
+      previousDeckItems = previousTasks.map((it) => {
         const t = byId.get(it.taskId);
         const status: 'done' | 'active' | 'gone' = !t
           ? 'gone'
@@ -267,7 +282,7 @@ export async function generateDeck(
   // Calendar is empty until an integration registers a provider; until then this
   // degrades to "a full workday", and an explicit time budget (context or
   // user_state) still drives sizing.
-  const forDate = todayLocalDate();
+  const forDate = today;
   const us = getUserState();
   const workdayStart = us?.workdayStart ?? '09:00';
   const workdayEnd = us?.workdayEnd ?? '18:00';
@@ -290,8 +305,14 @@ export async function generateDeck(
   // gathering step knows which connected services to consult and how.
   const deckInstructions = readDeckInstructions() ?? undefined;
 
+  const asks = (await openAsks().catch((err): DeckAsk[] => {
+    console.warn('[deck] could not read the chats waiting on you, planning without them', err);
+    return [];
+  })).filter((ask) => !resting.has(restKey(ask)));
+
   const basePrompt = buildDeckPrompt({
     tasks: promptTasks,
+    asks,
     areas: promptAreas,
     recentCompletions: promptCompletions,
     previousDeckItems,
@@ -405,19 +426,18 @@ export async function generateDeck(
   // hallucinate or repeat an id, and only genuinely-eligible tasks belong in the
   // stack. This also naturally caps the stack at however many are eligible.
   const eligibleIds = new Set(allTasks.map((t) => t.id));
+  const askById = new Map(asks.map((ask) => [`${CHAT_ID_PREFIX}${ask.chatId}`, ask]));
   const usedIds = new Set<string>();
-  const deckItems: DeckItem[] = aiResponse.items
-    .filter((item) => {
-      if (!eligibleIds.has(item.taskId) || usedIds.has(item.taskId)) return false;
-      usedIds.add(item.taskId);
-      return true;
-    })
-    .map((item) => ({
-      taskId: item.taskId,
-      rationale: item.rationale,
-      continuityContext: item.continuityContext,
-      source: 'ai' as const,
-    }));
+  const left = { tasks: DECK_MAX_ITEMS, chats: DECK_MAX_CHATS };
+  const deckItems: DeckEntry[] = aiResponse.items.flatMap((item): DeckEntry[] => {
+    const ask = askById.get(item.taskId);
+    if ((!ask && !eligibleIds.has(item.taskId)) || usedIds.has(item.taskId) || left[ask ? 'chats' : 'tasks'] <= 0) return [];
+    usedIds.add(item.taskId);
+    left[ask ? 'chats' : 'tasks'] -= 1;
+    return [ask
+      ? { chatId: ask.chatId, rationale: item.rationale, askedAt: ask.askedAt, source: 'ai' }
+      : { taskId: item.taskId, rationale: item.rationale, continuityContext: item.continuityContext, source: 'ai' }];
+  });
 
   // Alternatives are likewise eligible-only and never duplicate a stack item.
   const validatedAlternatives = (aiResponse.alternatives ?? []).filter((alt) => {
@@ -427,7 +447,7 @@ export async function generateDeck(
   });
 
   const prevIdSet = new Set(previousDeckItems.map((p) => p.taskId));
-  const newItemIds = new Set(deckItems.map((i) => i.taskId));
+  const newItemIds = new Set(deckTasks(deckItems).map((i) => i.taskId));
   const changes: DeckChange[] = [];
 
   // Title resolver — denormalize the task title into each change so the UI
@@ -465,7 +485,7 @@ export async function generateDeck(
   // Anything new on today's deck that wasn't on the previous one. Only
   // meaningful when there *was* a previous deck (else everything is "new").
   if (previousDeck) {
-    for (const item of deckItems) {
+    for (const item of deckTasks(deckItems)) {
       if (!prevIdSet.has(item.taskId)) {
         changes.push({
           kind: 'added',
@@ -476,6 +496,18 @@ export async function generateDeck(
         });
       }
     }
+  }
+
+  // What starts its rest today says so, once, among what moved off.
+  for (const { task, rest } of rested) {
+    if (rest.last !== recentDecks[0]?.forDate) continue;
+    changes.push({
+      kind: 'deferred',
+      taskId: task.id,
+      title: task.title,
+      reason: `On the deck ${rest.decks} days in a row without a start, so it rests until ${formatLocalDate(rest.until)}.`,
+      source: 'reconcile',
+    });
   }
 
   // ═══════════════════════════════════════════════════════════════

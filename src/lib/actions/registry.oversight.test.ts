@@ -138,6 +138,38 @@ describe('execution oversight actions', () => {
     expect(row!.resumeCommand).toBe('claude --resume claude-session-abc');
   });
 
+  it('list_executions says what a chat asks of the person, and the deck takes it from there', async () => {
+    await resetDb();
+    const { session } = await seedExecutionSession();
+    const q = await import('@/lib/db/queries');
+    const list = await findAction('list_executions');
+    const needs = async () => ((await list.handler(ctx, {} as never)) as { executions: { needsYou: unknown }[] }).executions[0].needsYou;
+    const update = await findAction('update_deck');
+    const get = await findAction('get_deck');
+    const task = q.createTask({ title: 'Order beans', rawInput: 'x' });
+    const onDeck = { taskId: task.id, rationale: 'Low', continuityContext: null, source: 'ai' as const };
+    const deck = q.supersedeAndInsertDeck({ forDate: '2026-01-05', origin: 'manual', items: [onDeck], alternatives: [], changes: [], calendarSnapshot: [] });
+    const add = { chatId: session.id, rationale: 'The launch waits on it', source: 'user' as const };
+    const save = (items: unknown[], as: object = ctx) => (async () => update.handler(as as never, { id: deck.id, items } as never))() as Promise<{ items: object[] }>;
+
+    expect(await needs()).toBeNull();
+    await expect(save([add, onDeck])).rejects.toMatchObject({ code: 'invalid_params' });
+    q.setChatTurnStatus(session.id, { line: 'Merge the launch page', needsYou: true, effort: 'quick', unblocks: 'the launch', at: '2026-01-05T09:00:00.000Z' });
+    expect(await needs()).toEqual({ chatId: session.id, line: 'Merge the launch page', effort: 'quick', unblocks: 'the launch', askedAt: '2026-01-05T09:00:00.000Z' });
+    const placed = { ...add, askedAt: '2026-01-05T09:00:00.000Z' };
+    expect((await save([add, onDeck])).items).toEqual([placed, onDeck]);
+    // Answered since: reordering still keeps what was there.
+    q.clearChatTurnStatus(session.id);
+    expect((await save([onDeck, add])).items).toEqual([onDeck, placed]);
+
+    // An outside agent works with the tasks. It isn't told about chats, and can't take one off.
+    const outside = { remote: true, caller: { location: 'elsewhere', scope: 'home_content' } };
+    expect(((await get.handler(outside as never, { id: deck.id } as never)) as { items: object[] }).items).toEqual([onDeck]);
+    await expect(save([add], outside)).rejects.toMatchObject({ code: 'invalid_params' });
+    expect((await save([{ ...onDeck, rationale: 'Very low' }], outside)).items).toEqual([{ ...onDeck, rationale: 'Very low' }]);
+    expect(q.getDeck(deck.id)!.items).toEqual([{ ...onDeck, rationale: 'Very low' }, placed]);
+  });
+
   it('list_executions derives unread the way the rail does', async () => {
     await resetDb();
     const q = await import('@/lib/db/queries');

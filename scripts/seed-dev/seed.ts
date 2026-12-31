@@ -248,7 +248,7 @@ export async function runSeed() {
   const { seedConversations } = await import('./conversations');
   await seedConversations({ q, db, schema, eq, taskIds, noteIds, workspaceIds, files });
   const { seedDecks } = await import('./decks');
-  const decks = seedDecks({ q, db, schema, eq, taskIds });
+  const decks = seedDecks({ q, db, schema, eq, taskIds, execIds });
   console.log(pc.green(`  ✓ ${decks} decks`));
   const { pauseReservedTriggers, seedAutomations } = await import('./automations');
   // The morning deck refresh and heartbeat the server would create on boot,

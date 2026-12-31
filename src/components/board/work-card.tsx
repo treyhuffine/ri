@@ -2,13 +2,14 @@
 
 import { useEffect, useMemo, useRef, type KeyboardEvent, type MouseEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Archive, ArrowRight, ArrowUp, Check, GitMerge, GitPullRequest, Loader2, Reply, X } from 'lucide-react';
+import { Archive, ArrowRight, ArrowUp, Check, GitMerge, GitPullRequest, Loader2, Reply, SkipForward, X } from 'lucide-react';
 import { AgentIcon } from '@/components/agents/agent-icon';
 import { PendingInputArea } from '@/components/chat-ui/pending-input-area';
 import { Button } from '@/components/system/button';
 import { Card } from '@/components/system/card';
 import { IconButton } from '@/components/system/icon-button';
 import { InlineAction } from '@/components/system/inline-action';
+import { Meta, MetaItem } from '@/components/system/meta';
 import { TextArea } from '@/components/system/text-area';
 import { Tip } from '@/components/ui/tip';
 import { matchesSendKey } from '@/constants/commands';
@@ -18,6 +19,7 @@ import { stillWaiting, usePendingInput } from '@/hooks/use-execution';
 import { useTouchFirst } from '@/hooks/use-touch-first';
 import type { AskPulls, BoardCard } from '@/lib/api/sessions';
 import { chatTitle, placeholderTitleClass } from '@/lib/sessions/chat-title';
+import type { SentFrom } from '@/lib/sessions/sent-from';
 import { asksOnlyToMerge } from '@/lib/sessions/turn-status';
 import { askedAt, askSize, type AskSize, type BoardColumnId, type WorkItem } from '@/lib/sessions/work-board';
 import { formatCompactRelative } from '@/lib/utils/relative-time';
@@ -50,6 +52,8 @@ const SIZE_LABEL: Record<Exclude<AskSize, 'unsized'>, string> = { blocked: 'Paus
  */
 const GIVES_WAY = 'pointer-fine:group-hover/card:hidden pointer-fine:group-has-[:focus-visible]/card:hidden';
 const CONTROLS = 'relative z-10 -mr-1.5 flex w-0 shrink-0 items-center overflow-hidden opacity-0 group-hover/card:w-auto group-hover/card:opacity-100 group-has-[:focus-visible]/card:w-auto group-has-[:focus-visible]/card:opacity-100 pointer-coarse:hidden';
+/** On the deck they sit where a task's do, beside the words. */
+const DECK_CONTROLS = 'absolute -top-1 right-0 z-10 flex items-center opacity-0 group-hover/card:opacity-100 group-has-[:focus-visible]/card:opacity-100 pointer-coarse:hidden';
 
 /**
  * For what takes a card away: the next one slides under the pointer, and the
@@ -61,9 +65,11 @@ export const onceClicked = (run: () => void) => (e: MouseEvent) => { if (e.detai
  * One chat on Home's Board (docs/home-tabs.md). At rest it's three lines to
  * read: whose it is and how big, what it asks or says, and one line of why. A
  * click opens the chat over the board. Reply, Done and Archive show when you
- * point at it, and Reply opens the answer here, on this card alone.
+ * point at it, and Reply opens the answer here, on this card alone. On the
+ * deck it's a row laid out like the tasks around it instead: the words, whose
+ * it is and how big, and the deck's reason for it.
  */
-export function WorkCard({ item, column, open, replying, sent, onOpen, onReplying, onSent, onSettle, onRead, onArchive }: {
+export function WorkCard({ item, column, open, replying, sent, deck, onOpen, onReplying, onSent, onSettle, onRead, onArchive }: {
   item: WorkItem;
   column: BoardColumnId;
   /** Its chat is open over the board. */
@@ -72,6 +78,8 @@ export function WorkCard({ item, column, open, replying, sent, onOpen, onReplyin
   replying: boolean;
   /** Answered, and its agent hasn't started on it yet. */
   sent: boolean;
+  /** Set on the deck (docs/deck-chats.md): why it's there today, and taking it off. */
+  deck?: { why: string | null; onNotToday: () => void };
   onOpen: () => void;
   onReplying: (on: boolean) => void;
   /** Its reply was sent from here. */
@@ -84,7 +92,8 @@ export function WorkCard({ item, column, open, replying, sent, onOpen, onReplyin
   const { turnStatus, pending, chatId } = item;
   const idle = column !== 'working';
   const { data } = useBoardCard(item, idle);
-  const reply = useCardReply();
+  const sentFrom = deck ? 'deck_card' : 'board_card';
+  const reply = useCardReply(sentFrom);
   const controls = idle && !sent && !replying;
   const send = async (text: string) => {
     await reply.mutateAsync({ chatId, text, to: askedAt(item) });
@@ -98,43 +107,53 @@ export function WorkCard({ item, column, open, replying, sent, onOpen, onReplyin
   const age = waitedDays(pending ? at : turnStatus?.at ?? at);
   const why = sent ? "Sent. It's on it."
     : pending ? line && title
-    : asks ? (pulls?.over ? inWords(pulls.pulls) : turnStatus?.unblocks ? `Unblocks: ${turnStatus.unblocks}` : data?.lastReply)
+    : asks ? (pulls?.over ? inWords(pulls.pulls) : deck?.why ? deck.why : turnStatus?.unblocks ? `Unblocks: ${turnStatus.unblocks}` : data?.lastReply)
     // What finished says it in its line. Without one, its reply does.
     : idle && !line ? data?.lastReply : null;
 
+  const controlRow = controls && (
+    <div className={deck ? DECK_CONTROLS : CONTROLS}>
+      <IconButton type="button" size="sm" label={pending ? 'Answer' : 'Reply'} onClick={onceClicked(() => onReplying(true))}><Reply /></IconButton>
+      {asks && <IconButton type="button" size="sm" label="Done" tooltip="Done already. Takes it off Needs you without a reply" onClick={onceClicked(onSettle)}><Check /></IconButton>}
+      {column === 'finished' && <IconButton type="button" size="sm" label="Mark as read" onClick={onceClicked(onRead)}><Check /></IconButton>}
+      {deck && <IconButton type="button" size="sm" label="Not today" tooltip="Not today. It stays on Board" onClick={onceClicked(deck.onNotToday)}><SkipForward /></IconButton>}
+      {onArchive && !pending && <IconButton type="button" size="sm" label="Archive" onClick={onceClicked(onArchive)}><Archive /></IconButton>}
+    </div>
+  );
+
   return (
-    <Card as="article" selected={open} data-board-card={item.key} aria-label={`${agent}: ${title}`} className="group/card relative flex w-full min-w-0 flex-col gap-0.5 wrap-anywhere">
+    <Card as="article" selected={open} {...(deck && { surface: 'plain', padding: 'none' })} data-board-card={item.key} aria-label={`${agent}: ${title}`} className="group/card relative flex w-full min-w-0 flex-col gap-0.5 wrap-anywhere">
       {/* The words are the button, and it covers the card. The controls sit above it.
           First in the page and second to look at, so Tab gets to the chat before what you can do to it.
           The clamp is on the words inside: on the button, its round corners would cut into them. */}
-      <InlineAction type="button" purpose="label" onClick={onceClicked(onOpen)} aria-pressed={open} data-board-open
-        className={cn('w-fit text-left after:absolute after:inset-0', !line && placeholderTitleClass(titleKind))}>
+      <InlineAction type="button" purpose={deck ? 'heading' : 'label'} onClick={onceClicked(onOpen)} aria-pressed={open} data-board-open
+        className={cn('w-fit text-left after:absolute after:inset-0', deck && 'mr-28', !line && placeholderTitleClass(titleKind))}>
         <span className="line-clamp-2">{line ?? title}</span>
       </InlineAction>
-      <div className="relative order-first flex h-5 min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+      {deck ? <>
+        <Meta className="mt-1.5 gap-1.5">
+          <MetaItem kind="agent" className="min-w-0"><span className="inline-flex min-w-0 items-center gap-1.5"><AgentIcon workspace={icon} size="xs" /><span className="truncate">{agent}</span></span></MetaItem>
+          {size !== 'unsized' && <MetaItem kind="effort" data-ask-size={size} urgency={size === 'blocked' ? 'today' : undefined}>{SIZE_LABEL[size]}</MetaItem>}
+          {age && <MetaItem kind="age">{age}</MetaItem>}
+        </Meta>
+        {controlRow}
+      </> : <div className="relative order-first flex h-5 min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
         <AgentIcon workspace={icon} size="xs" />
         <span className="min-w-0 flex-1 truncate">{agent}</span>
         {size === 'unsized'
           ? at && <time dateTime={at} className={cn('shrink-0 tabular-nums', controls && GIVES_WAY)}>{formatCompactRelative(at)}</time>
           : <span data-ask-size={size} className={cn('shrink-0', size === 'blocked' && 'font-medium text-amber-700 dark:text-amber-400', controls && GIVES_WAY)}>{SIZE_LABEL[size]}{age && ` · ${age}`}</span>}
-        {controls && (
-          <div className={CONTROLS}>
-            <IconButton type="button" size="sm" label={pending ? 'Answer' : 'Reply'} onClick={onceClicked(() => onReplying(true))}><Reply /></IconButton>
-            {asks && <IconButton type="button" size="sm" label="Done" tooltip="Done already. Takes it off Needs you without a reply" onClick={onceClicked(onSettle)}><Check /></IconButton>}
-            {column === 'finished' && <IconButton type="button" size="sm" label="Mark as read" onClick={onceClicked(onRead)}><Check /></IconButton>}
-            {onArchive && !pending && <IconButton type="button" size="sm" label="Archive" onClick={onceClicked(onArchive)}><Archive /></IconButton>}
-          </div>
-        )}
-      </div>
+        {controlRow}
+      </div>}
       {why && !(replying && pulls?.over) && (
-        <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-          <p role={sent ? 'status' : undefined} className="min-w-0 flex-1 truncate first-letter:uppercase">{why}</p>
+        <div className={cn('flex min-w-0 items-center gap-2 text-xs text-muted-foreground', deck && 'mt-1.5')}>
+          <p role={sent ? 'status' : undefined} className={cn('min-w-0 flex-1 first-letter:uppercase', deck ? 'line-clamp-2' : 'truncate')}>{why}</p>
           {asks && pulls?.over && !sent && <Button type="button" size="sm" variant="secondary" onClick={onceClicked(onSettle)} className="relative z-10">Done</Button>}
         </div>
       )}
       {replying && (
         <div className="relative z-10 mt-1.5 flex flex-col gap-2">
-          {pending ? <Waiting chatId={chatId} onAnswered={onSent} /> : <>
+          {pending ? <Waiting chatId={chatId} sentFrom={sentFrom} onAnswered={onSent} /> : <>
             {asks && !!pulls?.pulls.length && <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1"><Pulls pulls={pulls.pulls} /></div>}
             {data && <Answers card={data} asked={asks && !!line} merged={!!pulls?.over} disabled={reply.isPending} onSend={(text) => void send(text).catch(() => {})} />}
             <ReplyBox key={chatId} chatId={chatId} name={title} pending={reply.isPending} onSend={send} onCancel={() => onReplying(false)} />
@@ -160,15 +179,15 @@ function inWords(pulls: AskPulls['pulls']): string {
 }
 
 /** What the agent is stopped on, answered right here with the chat's own card, one question after another. */
-function Waiting({ chatId, onAnswered }: { chatId: string; onAnswered: () => void }) {
+function Waiting({ chatId, sentFrom, onAnswered }: { chatId: string; sentFrom: SentFrom; onAnswered: () => void }) {
   const qc = useQueryClient();
   const { data } = usePendingInput(chatId);
   const latest = useRef(onAnswered);
   useEffect(() => { latest.current = onAnswered; });
   const place = useMemo<AnswerPlace>(() => ({
-    sentFrom: 'board_card',
+    sentFrom,
     onAnswered: (id) => { if (!stillWaiting(qc, id)) latest.current(); },
-  }), [qc]);
+  }), [qc, sentFrom]);
   return data?.length ? <AnswerPlaceProvider value={place}><PendingInputArea sessionId={chatId} flush /></AnswerPlaceProvider> : null;
 }
 

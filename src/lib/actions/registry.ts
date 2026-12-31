@@ -153,7 +153,7 @@ import { uuidv7 } from 'uuidv7';
 import { z } from 'zod';
 import { browserActions } from './browser-actions';
 import { ActionError, defineAction, type Action, type ActionContext } from './types';
-import { DEFAULT_EFFORT_LEVELS, type ChatSessionRecord } from '@/db/types';
+import { DEFAULT_EFFORT_LEVELS, type ChatSessionRecord, type DeckEntry, type DeckRecord } from '@/db/types';
 // `dispatchRun` and the executor `abort` transitively load `@agentex/agent`,
 // which has no `require` condition in its package exports. Top-level imports
 // here would crash `tsx src/cli/index.ts` (CJS resolution) on every CLI
@@ -174,11 +174,13 @@ import { MAX_WORK_DAYS, getWorkRange } from '@/lib/work/service';
 import { formatDuration, summaryLines } from '@/lib/work/equivalents';
 import { mondayOf } from '@/lib/calendar/dates';
 import { todayLocalDate } from '@/lib/deck/date';
+import { deckTasks, isDeckChat, withChatsKept } from '@/lib/deck/entries';
 import { listResolvedReferenceFolders } from '@/lib/reference-folders/resolve';
 import { isReadOnly } from '@/lib/reference-folders/read-only';
 import { isChatInactive, resolveInactiveAfterDays } from '@/lib/sessions/inactive';
 import { rollUpChat } from '@/lib/sessions/chat-rollup';
 import { listRailChats } from '@/lib/sessions/rail-chats';
+import { askingTab } from '@/lib/sessions/asking';
 import { SkillError } from '@/lib/skills/library';
 import { parseSkillRef, skillRef } from '@/lib/skills/locations';
 import { getSkillView, newSkill, skillsOverview } from '@/lib/skills/manage';
@@ -1317,12 +1319,41 @@ const update_area_action = defineAction({
 
 // ── Deck ──────────────────────────────────────────────────────
 
-const deckItemShape = z.object({
+const deckTaskShape = z.object({
   taskId: z.string(),
   rationale: z.string(),
   continuityContext: z.string().nullable(),
   source: z.enum(['ai', 'user']),
 });
+
+const deckChatShape = z.object({
+  chatId: z.string(),
+  rationale: z.string(),
+  askedAt: z.string().optional().describe('Leave it out for a chat you add. Keep it on one that was there.'),
+  source: z.enum(['ai', 'user']),
+});
+
+/** An outside agent works with the person's tasks and never hears about their chats. */
+const seesOnlyDeckTasks = (ctx: ActionContext) => ctx.caller?.scope === 'home_content';
+const deckForCaller = (ctx: ActionContext, deck: DeckRecord) => (seesOnlyDeckTasks(ctx) ? { ...deck, items: deckTasks(deck.items) } : deck);
+
+/** Deck items as saved: each chat an agent adds has to be waiting on the person now, and is put down as what it asks now. */
+function deckEntriesFrom(ctx: ActionContext, before: DeckRecord, items: z.infer<typeof deckEntryShape>[]): DeckEntry[] {
+  const known = new Map(before.items.filter(isDeckChat).map((entry) => [entry.chatId, entry.askedAt]));
+  if (seesOnlyDeckTasks(ctx)) {
+    if (items.some((item) => 'chatId' in item)) throw new ActionError('invalid_params', 'Only tasks can go on the deck from here');
+    return withChatsKept(before.items, items as DeckEntry[]);
+  }
+  return items.map((item) => {
+    if (!('chatId' in item)) return item;
+    const was = item.askedAt ?? known.get(item.chatId);
+    if (was) return { ...item, askedAt: was };
+    const ask = getChatSession(item.chatId)?.turnStatus;
+    if (!ask?.needsYou) throw new ActionError('invalid_params', `Chat ${item.chatId} isn't waiting on the person`, 'list_executions has the ones that need them, under needsYou');
+    return { ...item, askedAt: ask.at };
+  });
+}
+const deckEntryShape = z.union([deckTaskShape, deckChatShape]);
 
 const deckAlternativeShape = z.object({
   taskId: z.string(),
@@ -1333,14 +1364,15 @@ const get_deck_action = defineAction({
   name: 'get_deck',
   description:
     "Get the deck, the day's ranked priority stack of tasks plus alternatives. " +
+    'Among the tasks, an item with a chatId is a chat waiting on the user, in the same order. ' +
     'Returns the latest deck unless an id is given.',
   params: { id: z.string().min(1).optional() },
-  handler: (_ctx, { id }) => {
+  handler: (ctx, { id }) => {
     const deck = id ? getDeck(id) : getLatestDeck();
     if (!deck) {
       throw new ActionError('not_found', id ? `Deck not found: ${id}` : 'No deck generated yet');
     }
-    return deck;
+    return deckForCaller(ctx, deck);
   },
 });
 
@@ -1348,20 +1380,23 @@ const update_deck_action = defineAction({
   name: 'update_deck',
   description:
     'Update a deck by id: reorder or swap items, edit alternatives, or change the framing. ' +
+    'items replaces the whole list, so send every item, in order. An item is a task (taskId) or a chat waiting on the user (chatId), ranked together. ' +
     'Items carry source=user when the user (or an agent acting for them) placed them.',
   params: {
     id: z.string().min(1),
-    items: z.array(deckItemShape).optional(),
+    items: z.array(deckEntryShape).optional(),
     alternatives: z.array(deckAlternativeShape).optional(),
     framing: z.string().nullable().optional(),
   },
   mutating: true,
   cli: { positional: ['id'] },
-  handler: (_ctx, { id, ...rest }) => {
-    const updates = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
+  handler: (ctx, { id, items, ...rest }) => {
+    const before = getDeck(id);
+    if (!before) throw new ActionError('not_found', `Deck not found: ${id}`);
+    const updates = Object.fromEntries(Object.entries({ ...rest, items: items && deckEntriesFrom(ctx, before, items) }).filter(([, v]) => v !== undefined));
     const deck = updateDeck(id, updates);
     if (!deck) throw new ActionError('not_found', `Deck not found: ${id}`);
-    return deck;
+    return deckForCaller(ctx, deck);
   },
 });
 
@@ -2043,6 +2078,8 @@ const list_executions_action = defineAction({
     'is the handle for get_session_messages, message_agent, and [[execution:SESSION_ID]] links. ' +
     'An execution can have several open tabs. The flags cover all of them, and openSessionId is the ' +
     'tab behind them, so read that one to see what is waiting. ' +
+    'needsYou is what a chat ended its turn asking of the user (line, effort, what answering unblocks, ' +
+    'and the chatId that asks), or null. It stays until they answer or mark it done, read or not. ' +
     'When available, resumeCommand is the provider CLI command for the external session id.',
   params: {},
   handler: async () => {
@@ -2062,6 +2099,8 @@ const list_executions_action = defineAction({
         // (chat-rollup.ts), so the agent's answer to "what's unread?" is
         // what the person sees.
         const { dot, openTabId } = rollUpChat(r, pendingIds, workingIds);
+        // Board's Needs you, by its own rule.
+        const asking = askingTab(r, openTabId, workingIds.has(openTabId) ? 'working' : 'waiting');
         return {
           sessionId: r.id,
           openSessionId: openTabId,
@@ -2078,6 +2117,9 @@ const list_executions_action = defineAction({
           running: [r, ...(r.otherTabs ?? [])].some((tab) => workingIds.has(tab.id)),
           awaitingInput: dot.isPending,
           unread: dot.isUnread,
+          needsYou: asking?.turnStatus
+            ? { chatId: asking.id, line: asking.turnStatus.line, effort: asking.turnStatus.effort, unblocks: asking.turnStatus.unblocks, askedAt: asking.turnStatus.at }
+            : null,
           inactive: isChatInactive(r, inactiveAfterDays, now, (id) => workingIds.has(id) || backgroundIds.has(id)),
         };
       }),

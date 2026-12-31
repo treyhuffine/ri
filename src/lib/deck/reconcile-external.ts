@@ -26,6 +26,7 @@ import { getDb } from '@/lib/db';
 import { tasks } from '@/lib/db/schema';
 import { inArray } from 'drizzle-orm';
 import { todayLocalDate } from './date';
+import { deckTasks, isDeckChat } from './entries';
 import {
   readCalendarDay,
   hasCalendarProvider,
@@ -96,7 +97,7 @@ export async function reconcileDeckWithExternalChanges(
   const gaps = computeFreeGaps(current, { workdayStart, workdayEnd, date });
   const nowAvailable = availableMinutes(gaps);
 
-  const items = deck.items as DeckItem[];
+  const items = deckTasks(deck.items);
 
   // Task effort bands / titles / deadlines for the deck's items. Rough
   // bands, not estimates — see src/lib/deck/effort.ts.
@@ -175,7 +176,8 @@ export async function reconcileDeckWithExternalChanges(
     context: deck.context,
     contextTags: deck.contextTags ?? [],
     framing: deck.framing,
-    items: keep,
+    // An answer takes a minute, so a fuller day moves no chat off.
+    items: deck.items.filter((entry) => isDeckChat(entry) || keep.includes(entry)),
     alternatives: deck.alternatives,
     searchContext: deck.searchContext,
     model: deck.model,

@@ -117,6 +117,20 @@ export interface DeckItem {
   sourceArea?: SharedTaskSource['area'];
 }
 
+/**
+ * A chat waiting on the person, on the deck among their tasks
+ * (docs/deck-chats.md). What it asks is drawn from the chat as it is now.
+ */
+export interface DeckChat {
+  id: string;
+  chatId: string;
+  rationale: string;          // Why now
+  askedAt: string;            // Which of its asks the rationale is about
+  manuallyAdded?: boolean;
+}
+
+export type DeckCard = DeckItem | DeckChat;
+
 /** An item the AI surfaced on radar */
 export interface RadarItem {
   id: string;
@@ -177,7 +191,7 @@ export interface DeckPlan {
   deckId?: string;              // Persisted deck ID (for PATCH updates)
   forDate?: string;             // Local day this deck is for (YYYY-MM-DD)
   framing?: string;             // One-line day framing. Absent if nothing notable.
-  items: DeckItem[];            // Ranked priority stack — THE deck
+  items: DeckCard[];            // Ranked priority stack — THE deck
   alternatives: AlternativeItem[]; // Tasks AI considered but ranked lower
   changes?: DeckChangeView[];   // What changed when this version was dealt
   radarItems?: RadarItem[];     // Radar items to surface in "more options"
