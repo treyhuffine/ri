@@ -26,7 +26,7 @@ function addDays(date: string, n: number): string {
 describe('the Deck and repeating tasks', () => {
   it('draws a repeating task on the day it is due and never while it rests', async () => {
     const q = await import('@/lib/db/queries');
-    const { readyDeckCandidates } = await import('@/lib/ai/generate-deck');
+    const { readyDeckCandidates } = await import('@/lib/deck/candidates');
     const today = todayLocalDate();
     const fresh = q.createTask({ title: 'Never done yet', rawInput: 'x', recurrence: 'weekly' });
     const dueToday = q.createTask({ title: 'Due today', rawInput: 'x', recurrence: 'weekly', nextRecurrenceAt: today });

@@ -313,16 +313,17 @@ Ri then:
 4. Reports `current` or `changed` from the source fingerprint or update timestamp.
 5. Adds ledger-only missing rows so an imported chat does not vanish from Settings.
 6. Marks a ledger missing only when its provider enumeration completed.
-7. Groups chats by literal normalized working directory.
+7. Groups chats by project: the folder they ran in, or the main checkout for a chat that ran in a Git worktree of it (`mainCheckoutFolder`, `src/lib/import/project-folder.ts`). A worktree that already has an agent keeps its own chats.
+8. Says whether each folder is a project (`isProject`), so first-run setup can leave out the home folder, temporary folders, Downloads and Ri homes. Settings lists them all.
 
-Different worktrees are not merged merely because they share a Git remote.
+The repository is read from the worktree's own Git files, never guessed from a shared remote, so two separate clones stay two projects.
 
 ### 6.2 Initial import
 
 For each selected source Ri:
 
 1. Resolves the opaque key against a fresh trusted server-side discovery result.
-2. Reuses a workspace whose normalized `cwd` matches.
+2. Reuses a workspace whose normalized `cwd` matches the chat's project folder. The execution keeps the folder the chat ran in as its `worktreePath`, so the chat resumes there and archiving it never removes a worktree Ri didn't make.
 3. Creates an active workspace for an existing directory or an archived placeholder for a missing directory.
 4. Creates an archived execution, archived chat, and `importing` ledger row in one transaction.
 5. Reads and normalizes the source into bounded staging memory, committing it as a sequence of windows.
@@ -330,6 +331,8 @@ For each selected source Ri:
 7. Removes the new skeleton and any unused newly created workspace if import fails.
 
 Each selected chat is an independent unit. One failed source does not roll back successful imports of other selected chats.
+
+The Home counts imports as they run (`src/lib/import/progress.ts`, `imports.progress`), so a page that was reloaded can say how far one is and how the last one ended.
 
 ### 6.3 File synchronization
 
@@ -349,7 +352,7 @@ The committed offset advances to stable EOF, including provider records that nor
 
 ### 6.3.1 Commit windows
 
-Transcript size is unbounded in practice: a long agent session can reach hundreds of megabytes, several times that once normalized. Ri therefore never holds a whole transcript in memory. Normalized events accumulate to a fixed byte budget and are then committed as one window, so memory tracks the window size rather than the source size.
+Transcript size is unbounded in practice: a long agent session can reach hundreds of megabytes, several times that once normalized. Ri therefore never holds a whole transcript in memory. Normalized events accumulate to a fixed byte budget (1 MiB, small enough that no commit holds up the rest of the app) and are then committed as one window, so memory tracks the window size rather than the source size.
 
 Each window leaves the ledger describing exactly the prefix it committed: `sync_offset` and `source_size` at the window boundary, and `source_content_sha256` over `[0, boundary)`. Consequences:
 
@@ -414,7 +417,7 @@ Failed synchronization stores a bounded safe error string. It does not expose se
 
 - Imports new selections
 - Synchronizes already imported selections
-- Accepts at most 1,000 unique keys
+- Accepts at most 20,000 unique keys. First-run setup brings in every chat of every active project at once
 - Returns separate imported, synchronized, skipped, workspace, event, and failure counts
 
 `POST /api/imports/agents/refresh`
@@ -435,7 +438,7 @@ Settings shows source cards for Claude Code, Codex, and OpenCode.
 
 The import panel:
 
-- Groups chats by project directory
+- Groups chats by project, with worktrees under their repository
 - Shows up to three chats until a project is expanded
 - Supports project and individual selection
 - Keeps already imported chats selectable

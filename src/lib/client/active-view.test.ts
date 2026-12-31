@@ -6,6 +6,7 @@ import {
   activeSessionIdOf,
   agentView,
   applyViewToSearchParams,
+  documentsView,
   executionView,
   homeTabOf,
   homeView,
@@ -14,6 +15,7 @@ import {
   viewFromSearchParams,
   viewHref,
   viewKey,
+  viewPath,
 } from './active-view';
 
 /** The dashboard's active view and its URL encoding (docs/agents-view-spec.md Phase 7). */
@@ -164,5 +166,32 @@ describe('viewHref', () => {
     const href = new URL(viewHref(view), 'http://ri.test');
     // `tab` is the agent view's own key, so an app never carries it.
     expect(viewFromSearchParams(href.searchParams, href.pathname)).toEqual({ kind: 'apps', route: 'finances' });
+  });
+});
+
+describe('the Notes & tasks page', () => {
+  const note = documentsView({ type: 'note', id: 'n-1' });
+  const task = documentsView({ type: 'task', id: 't-1' });
+
+  it('lives at the address its note or task has always had, or its own with none open', () => {
+    expect([documentsView(), note, task].map(viewHref)).toEqual(['/notes', '/note/n-1', '/task/t-1']);
+    for (const view of [documentsView(), note, task]) expect(viewFromSearchParams(params(''), viewPath(view))).toEqual(view);
+    expect(viewFromSearchParams(params(''), '/note/a%2Fb')).toEqual(documentsView({ type: 'note', id: 'a/b' }));
+    expect(viewFromSearchParams(params(''), '/notes/other')).toEqual(HOME_VIEW);
+  });
+
+  it('is another view for each document, and stays put under what opens over it', () => {
+    expect(new Set([documentsView(), note, task, documentsView({ type: 'note', id: 'n-2' })].map(viewKey)).size).toBe(4);
+    for (const overlay of ['task=t-9', 'board=activity', 'calendar=1', 'settings=general']) {
+      expect(sameView(viewFromSearchParams(params(overlay), '/note/n-1'), note)).toBe(true);
+      expect(applyViewToSearchParams(params(overlay), task, note).toString()).toBe(overlay);
+    }
+  });
+
+  it('leaves for a chat, an agent or Home, and says nothing about a session', () => {
+    expect(viewPath(executionView('s-1'))).toBe('/');
+    expect(applyViewToSearchParams(params(''), executionView('s-1'), note).toString()).toBe('session=s-1');
+    expect(activeSessionIdOf(note)).toBeNull();
+    expect(mobileTabForView(note)).toBeNull();
   });
 });

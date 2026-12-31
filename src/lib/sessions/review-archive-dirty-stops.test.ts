@@ -35,7 +35,7 @@ it('a refused (dirty) archive leaves running and queued member turns alone', asy
   const worktree = path.join(fixture.home.root, 'worktree'); git('worktree', 'add', '-b', 'dirty-test', worktree);
   fs.writeFileSync(path.join(worktree, 'file.txt'), 'uncommitted');
   q.updateWorkspace(fixture.workspace.id, { isGit: true });
-  const { session: chat, execution } = q.createExecutionWithChat({ workspaceId: fixture.workspace.id, harness: 'claude', label: 'Dirty work', worktreePath: worktree, surfaceKind: q.TEAM_CHAT_SURFACE, createdByMemberId: fixture.owner.member.id });
+  const { session: chat, execution } = q.createExecutionWithChat({ workspaceId: fixture.workspace.id, harness: 'claude', label: 'Dirty work', worktreePath: worktree, setupStartedAt: new Date().toISOString(), surfaceKind: q.TEAM_CHAT_SURFACE, createdByMemberId: fixture.owner.member.id });
   q.createPlacement({ executionId: execution.id, deviceId: q.getHome()!.hostDeviceId, startReason: 'created', worktreePath: worktree });
   const started = Promise.withResolvers<void>();
   fake.onTurn(async () => { started.resolve(); await new Promise(() => {}); });

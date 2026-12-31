@@ -41,3 +41,27 @@ it('uses the verified account for automatic setup', async () => {
   api.verify.mockResolvedValue({ ok: true, authentication });
   expect(await runHarnessCheck(new QueryClient())).toEqual({ status: 'ready', harness: 'codex', report: authentication });
 });
+
+it('goes on to the next signed-in tool when the first one does not answer', async () => {
+  const claude = { ...subscription, providerType: 'claude' };
+  api.auth.mockImplementation(async ({ body }) => body.harness === 'codex' ? subscription : body.harness === 'claude' ? claude : null);
+  api.verify.mockImplementation(async ({ body }) => body.harness === 'codex'
+    ? { ok: false, authentication: { ...subscription, revision: 2 }, errorMessage: 'Codex didn’t answer' }
+    : { ok: true, authentication: { ...claude, revision: 2 } });
+  expect(await runHarnessCheck(new QueryClient())).toMatchObject({ status: 'ready', harness: 'claude' });
+
+  // Neither answers: the first one's problem is the one to look at.
+  api.verify.mockImplementation(async ({ body }) => {
+    if (body.harness === 'claude') throw new Error('offline');
+    return { ok: false, authentication: { ...subscription, revision: 2 }, errorMessage: 'Codex didn’t answer' };
+  });
+  expect(await runHarnessCheck(new QueryClient())).toMatchObject({
+    status: 'attention', suggested: 'codex', problem: 'Codex didn’t answer', reports: { claude: { providerType: 'claude' } },
+  });
+});
+
+it('never waits for a tool it would have to ask about', async () => {
+  api.auth.mockImplementation(({ body }) => body.harness === 'codex' ? Promise.resolve(subscription) : new Promise(() => {}));
+  api.verify.mockResolvedValue({ ok: true, authentication: { ...subscription, revision: 2 } });
+  expect(await runHarnessCheck(new QueryClient())).toMatchObject({ status: 'ready', harness: 'codex' });
+});

@@ -7,7 +7,7 @@ Saying a thought is faster than typing it, especially on a phone. Tap the microp
 
 ## The first time
 
-Ri needs a speech model before it can listen. The first time you tap the microphone, it offers two:
+Ri needs a speech model before it can listen. The setup card offers two on [your first run](/docs/getting-started/first-run), and so does the microphone the first time you tap it:
 
 - **English** shows your words while you speak.
 - **25 languages** is for speaking another language, or switching between them. Your words appear when you stop. It knows Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish, and Ukrainian.
@@ -42,6 +42,8 @@ Tap stop when you're done. You see **Transcribing…** or **Finishing…** until
 **Cancel** stays in the same place the whole time. Tap it while recording or transcribing and nothing you said is kept or sent.
 
 Opening another chat while you speak turns the microphone off, just like stop. Your words go in the draft of the chat you said them in, and wait there for you to read and send. Closing Quick Capture works the same way. There's one microphone, so if you start speaking in a second place, the first one stops and keeps its words.
+
+You can talk to an app too, if it has a button for it. See [Talk and take photos in an app](/docs/concepts/apps#talk-and-take-photos-in-an-app).
 
 A recording can be 20 minutes long. Ri warns you in the last minute, then stops and keeps what you said.
 

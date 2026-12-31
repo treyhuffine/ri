@@ -5,7 +5,7 @@ import { useRailCollapse } from '@/hooks/use-rail-collapse';
 import { createContext, useContext, useState, useCallback, useMemo, useRef, type ReactNode, useEffect } from 'react';
 import { useSearchParams, usePathname } from 'next/navigation';
 import { useQuickCaptureOpen, setQuickCaptureOpen, toggleQuickCapture } from '@/lib/client/quick-capture';
-import type { Theme, ThemePreference, WorkMode, ActiveView, AnyPanelTab, HomeTab, PanelId, MobileTab, Task, StreamEvent } from '@/types/dashboard';
+import type { Theme, ThemePreference, WorkMode, ActiveView, AnyPanelTab, DocumentRef, HomeTab, PanelId, MobileTab, Task, StreamEvent } from '@/types/dashboard';
 import { hot } from '@/lib/_debug/hot-path';
 import { DEFAULT_HOME_PANELS, panelForTab } from '@/lib/client/home-panels';
 import { homeTabFor, isWorkList, useHomeTabs, type WorkList } from '@/lib/client/home-tabs';
@@ -19,8 +19,10 @@ import {
   homeTabOf,
   homeView,
   sameView,
+  documentsView,
   viewFromSearchParams,
   viewKey,
+  viewPath,
   mobileTabForView,
 } from '@/lib/client/active-view';
 import type { AgentTab } from '@/types/dashboard';
@@ -28,8 +30,12 @@ import { useDocumentTheme, useThemePreference } from '@/lib/client/theme';
 import { WorkContext } from '@/contexts/work-context';
 import { useOptionalHomeContext, useHomeStorageScope } from '@/components/home/home-context';
 import { homeStorageIdentity } from '@/lib/home/document-scope';
+import { readWindowChoice, writeWindowChoice } from '@/lib/client/window-state';
 import { teamDashboardView, teamHomePanels } from '@/lib/client/team-dashboard';
 import { currentSpaceId, spacePath } from '@/lib/spaces/document';
+import { documentTabs } from '@/lib/client/document-tabs';
+import { closeTaskBoard, isTaskBoardOpen } from '@/lib/client/task-board';
+import { closeCalendarModal, getCalendarModalState } from '@/lib/client/calendar-modal';
 
 interface FocusTask {
   title: string;
@@ -167,9 +173,14 @@ interface DashboardActions {
   toggleFocusMode: () => void;
   setWorkMode: (mode: WorkMode) => void;
   setSelectedProject: (project: string) => void;
-  // Convenience helpers that push onto the slideout stack
+  // Open a note or task from where you are: a tab on the Notes & tasks page,
+  // a slide-over everywhere else.
   openNote: (noteId: string) => void;
   openTask: (taskId: string) => void;
+  /** Open it on the Notes & tasks page, as a tab. */
+  openDocument: (doc: DocumentRef) => void;
+  /** The Notes & tasks page, on the tab you left. */
+  openDocuments: () => void;
   openArea: (areaId: string) => void;
   openAreasList: () => void;
   // Stack navigation
@@ -436,28 +447,22 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
 
   // ─── Execution-view rail open ───────────────────────────
   // Per-execution-view override: when on an execution surface the rail
-  // defaults to skinny, but this lets ⌘\ open it back up. Persisted
-  // separately from `railCollapsed` so the global preference is
-  // untouched.
+  // defaults to skinny, but this lets ⌘\ open it back up. Kept per
+  // window, separately from `railCollapsed`, so that choice is untouched.
   const [executionRailOpen, setExecutionRailOpenState] = useState(false);
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const stored = window.localStorage.getItem(executionRailKey);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Reconcile URL or device-local storage after hydration without changing the server render.
-    setExecutionRailOpenState(stored === '1');
+    setExecutionRailOpenState(readWindowChoice(executionRailKey) === '1');
   }, [executionRailKey]);
   const setExecutionRailOpen = useCallback((next: boolean) => {
     setExecutionRailOpenState(next);
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(executionRailKey, next ? '1' : '0');
-    }
+    writeWindowChoice(executionRailKey, next ? '1' : '0');
   }, [executionRailKey]);
   const toggleExecutionRailOpen = useCallback(() => {
     setExecutionRailOpenState((prev) => {
       const next = !prev;
-      if (typeof window !== 'undefined') {
-        window.localStorage.setItem(executionRailKey, next ? '1' : '0');
-      }
+      writeWindowChoice(executionRailKey, next ? '1' : '0');
       return next;
     });
   }, [executionRailKey]);
@@ -505,9 +510,6 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   // Default close = back or dismiss, based on config
   const defaultClose = SLIDEOUT_CLOSE_BEHAVIOR === 'back' ? popSlideout : closeAllSlideouts;
 
-  // Convenience helpers — push onto the stack
-  const openNote = useCallback((noteId: string) => pushSlideout({ type: 'note', id: noteId }), [pushSlideout]);
-  const openTask = useCallback((taskId: string) => pushSlideout({ type: 'task', id: taskId }), [pushSlideout]);
   const openArea = useCallback((areaId: string) => pushSlideout({ type: 'area', id: areaId }), [pushSlideout]);
   const openAreasList = useCallback(() => pushSlideout({ type: 'areas-list' }), [pushSlideout]);
 
@@ -559,7 +561,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       || (current.kind === 'home' && view.kind === 'home' && !!view.tab && current.tab === view.tab);
     const qs = applyViewToSearchParams(params, view, current).toString();
     const space = currentSpaceId();
-    const targetPath = space ? spacePath(space) : view.kind === 'apps' ? `/apps${view.route ? '/' + view.route : ''}` : '/';
+    const targetPath = space ? spacePath(space) : viewPath(view);
     const url = qs ? `${targetPath}?${qs}` : targetPath;
     if (tabOnly || opts.replace) window.history.replaceState(null, '', url);
     else window.history.pushState(null, '', url);
@@ -682,6 +684,25 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     (ref: string, opts?: { replace?: boolean }) => setActiveView(skillView(ref), opts),
     [setActiveView],
   );
+  // Going to the page leaves whatever was open over the view behind it.
+  const showDocuments = useCallback((doc?: DocumentRef) => {
+    closeAllSlideouts();
+    closeTaskBoard();
+    closeCalendarModal();
+    setActiveView(documentsView(doc));
+  }, [closeAllSlideouts, setActiveView]);
+  const openDocument = useCallback((doc: DocumentRef) => showDocuments(doc), [showDocuments]);
+  const openDocuments = useCallback(() => showDocuments(documentTabs().last ?? undefined), [showDocuments]);
+  // On the page a link, a search result or a deck item opens as a tab like
+  // everything else there. Over it (the Board, the calendar, another
+  // slide-over) it slides over that, as it does anywhere.
+  const onDocuments = activeView.kind === 'documents' && slideoutStack.length === 0;
+  const openFromHere = useCallback((doc: DocumentRef) => {
+    if (onDocuments && !isTaskBoardOpen() && !getCalendarModalState().open) setActiveView(documentsView(doc));
+    else pushSlideout(doc);
+  }, [onDocuments, pushSlideout, setActiveView]);
+  const openNote = useCallback((id: string) => openFromHere({ type: 'note', id }), [openFromHere]);
+  const openTask = useCallback((id: string) => openFromHere({ type: 'task', id }), [openFromHere]);
   const workNavigation = useMemo(() => ({
     openExecution,
     openLinkedChat: (id: string, eventId?: string) => {
@@ -751,6 +772,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       openTaskId,
       openTask,
       closeTask,
+      openDocument,
+      openDocuments,
       openAreaId,
       openArea,
       closeArea,

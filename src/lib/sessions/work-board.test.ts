@@ -4,7 +4,7 @@ import type { RailSession } from '@/lib/api/sessions';
 import { combineActivityBuckets } from './activity-buckets';
 import { bucketChats } from './chat-rollup';
 import type { ChatTurnStatus } from './turn-status';
-import { askSize, finishInRun, holdOpenCard, runPlace, startRun, visitRun, workColumns, type WorkColumnId, type WorkColumns } from './work-board';
+import { answeredCard, askSize, finishInRun, hasMovedOn, holdAnswered, holdOpenCard, runPlace, startRun, visitRun, workColumns, type WorkColumnId, type WorkColumns } from './work-board';
 
 const READ = '2026-12-01T10:00:00Z';
 const LATER = '2026-12-01T11:00:00Z';
@@ -150,5 +150,33 @@ describe('the open card', () => {
     const [a, b] = [finished('a', 14), finished('b', 13)];
     const run = startRun(board([a, b]), 'finished', 'work-a');
     expect(ids(holdOpenCard(board([readNow(a), b], { running: ['a'] }), run))).toMatchObject({ finished: ['b'], working: ['a'] });
+  });
+});
+
+describe('a card just answered', () => {
+  const chats = () => [session('a', { turnStatus: ask('First') }), session('b', { turnStatus: ask('Second', { effort: 'minutes' }) }), session('c', { turnStatus: ask('Third', { effort: 'block' }) })];
+  const answer = (id: string) => chats().map((chat) => (chat.id === id ? session(id) : chat));
+  const held = (id: string) => new Map([[`work-${id}`, answeredCard(board(chats()), `work-${id}`)!]]);
+
+  it('stays in its place, as it was, until its agent starts', () => {
+    const between = board(answer('b'));
+    expect(ids(between)).toMatchObject({ needsYou: ['a', 'c'], quiet: ['b'] });
+    const drawn = holdAnswered(between, held('b'));
+    expect(ids(drawn)).toMatchObject({ needsYou: ['a', 'b', 'c'], quiet: [] });
+    expect(drawn.needsYou[1].turnStatus?.line).toBe('Second');
+    const working = board(answer('b'), { running: ['b'] });
+    expect(ids(holdAnswered(working, held('b')))).toMatchObject({ needsYou: ['a', 'c'], working: ['b'] });
+  });
+
+  it('has moved on once it is working, or asks something new, and not before', () => {
+    const [[key, card]] = held('b');
+    expect(hasMovedOn(board(chats()), key, card)).toBe(false);
+    expect(hasMovedOn(board(answer('b')), key, card)).toBe(false);
+    expect(hasMovedOn(board(answer('b'), { running: ['b'] }), key, card)).toBe(true);
+    expect(hasMovedOn(board([session('b', { turnStatus: ask('Now this', { at: LATER }) })]), key, card)).toBe(true);
+  });
+
+  it('is only one that has a card', () => {
+    expect(answeredCard(board([session('read')]), 'work-read')).toBeNull();
   });
 });

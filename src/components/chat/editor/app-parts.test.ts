@@ -26,7 +26,7 @@ describe('an app\'s draft in the composer', () => {
     expect(appPartsContent(parts)).toEqual([
       { type: 'text', text: 'Help me design a bracket.' }, { type: 'hardBreak' }, { type: 'text', text: 'It holds a motor.' },
       { type: 'text', text: ' ' },
-      { type: 'appSnippet', attrs: { title: 'Agent dial', text: 'Selected: agent dial' } },
+      { type: 'appSnippet', attrs: { title: 'Agent dial', text: 'Selected: agent dial', files: [] } },
       { type: 'text', text: ' ' },
       { type: 'fileChip', attrs: { ...attachment, pending: false, pendingId: '' } },
     ]);
@@ -42,6 +42,17 @@ describe('an app\'s draft in the composer', () => {
     expect(buildUiMessageParts(editor).parts).toEqual([
       { type: 'text', text: 'Help me design a bracket.\nIt holds a motor. Selected: agent dial ' },
       { type: 'file', mediaType: 'image/png', filename: 'Front view.png', url: expect.stringContaining(attachment.fileName) },
+    ]);
+  });
+
+  it('keeps what they picked and its picture as one item, and sends both', () => {
+    const content = appPartsContent([{ type: 'snippet', title: 'Export button', text: 'The button "Export"', files: [attachment] }]);
+    expect(content).toEqual([{ type: 'appSnippet', attrs: { title: 'Export button', text: 'The button "Export"', files: [attachment] } }]);
+    const editor = editorOf(content);
+    expect(buildMarkerOutput(editor)).toEqual({ text: `[[file:${attachment.fileName}]] The button "Export"`, attachments: [attachment] });
+    expect(buildUiMessageParts(editor).parts).toEqual([
+      { type: 'file', mediaType: 'image/png', filename: 'Front view.png', url: expect.stringContaining(attachment.fileName) },
+      { type: 'text', text: 'The button "Export"' },
     ]);
   });
 

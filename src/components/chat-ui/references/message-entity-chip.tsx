@@ -18,6 +18,8 @@ import type { WorkspaceRecord } from '@/db/types';
 import type { TeamRecordView } from '@/lib/spaces/team-links';
 import type { SourceChipTone } from '@/components/chat-ui/references/source-chip';
 import { describeTeamRecord } from '@/components/chat-ui/references/team-record';
+import { agentView } from '@/lib/client/active-view';
+import { opensInWindow } from '@/lib/client/open-window';
 
 /** An agent as a chip draws it: its picture fields, what it's for, and whether it's still active. */
 export type AgentChipRecord = Pick<WorkspaceRecord, 'id' | 'name' | 'emoji' | 'attachments' | 'areaId' | 'purpose' | 'status'>;
@@ -310,7 +312,7 @@ function AgentChip({
   return (
     <Tip label={tip} onlyWhenTextHidden={!!agent && !archived && !purpose}>
       {open ? (
-        <InlineAction appearance="chip" bubble={look.bubble}  type="button" onClick={open} className={look.chip}>
+        <InlineAction appearance="chip" bubble={look.bubble} type="button" {...(agent && opensInWindow(agentView(agent.id)))} onClick={open} className={look.chip}>
           {icon}
           {label}
         </InlineAction>

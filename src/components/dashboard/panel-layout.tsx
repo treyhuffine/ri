@@ -15,12 +15,12 @@ import { RotateCcw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useHomeStorageScope } from '@/components/home/home-context';
 import { homeStorageIdentity } from '@/lib/home/document-scope';
+import { readWindowChoice, writeWindowChoice } from '@/lib/client/window-state';
 import type { PanelId, PanelTab } from '@/types/dashboard';
 
-
 // Split-panel sizing lives entirely inside react-resizable-panels — it owns
-// percentages and the keyboard-accessible handle. `useDefaultLayout` handles
-// localStorage persistence; we expose an imperative reset to the dashboard
+// percentages and the keyboard-accessible handle. `useDefaultLayout` remembers
+// them, for this window (window-state.ts); we expose an imperative reset to the dashboard
 // context so `resetLayout` can snap the divider back without lifting state up.
 //
 // v4 quirk: numeric size props are PIXELS; percentages must be strings.
@@ -45,6 +45,13 @@ const NOOP_STORAGE: LayoutStorage = {
   getItem: () => null,
   setItem: () => {},
 };
+const WINDOW_STORAGE: LayoutStorage = { getItem: readWindowChoice, setItem: writeWindowChoice };
+
+/** Where a split keeps its sizes: this window, and nowhere while the server renders. */
+export function useSplitStorage(): LayoutStorage {
+  const [storage] = useState<LayoutStorage>(() => (typeof window === 'undefined' ? NOOP_STORAGE : WINDOW_STORAGE));
+  return storage;
+}
 
 /** A thin line between two panes, with a wider hit target on the ::after pseudo. */
 export const SPLIT_HANDLE = 'w-[3px] bg-border transition-colors hover:bg-primary/50 after:absolute after:inset-y-0 after:-left-1.5 after:-right-1.5 after:w-auto after:translate-x-0';
@@ -53,12 +60,10 @@ export const SPLIT_HANDLE = 'w-[3px] bg-border transition-colors hover:bg-primar
 export function PanelLayout({ only }: { only?: Readonly<Record<PanelId, readonly PanelTab[]>> } = {}) {
   const { registerPanelLayoutReset, resetLayout, expandedPanel } = useDashboard();
   const groupRef = useGroupRef();
-  // Lazy init so SSR sees the noop shim; client picks up real localStorage
+  // Lazy init so SSR sees the noop shim; client picks up what it remembers
   // on mount. Accepts the documented slight layout shift for server-rendered
   // percentages.
-  const [storage] = useState<LayoutStorage>(() =>
-    typeof window === 'undefined' ? NOOP_STORAGE : window.localStorage,
-  );
+  const storage = useSplitStorage();
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
     id: homeStorageIdentity(STORAGE_ID, useHomeStorageScope()),
     storage,

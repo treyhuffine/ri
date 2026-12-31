@@ -40,7 +40,7 @@ import { toFtsMatchQuery, normalizeFtsRank } from '@/lib/embeddings/fts-query';
 import { searchTerms } from '@/lib/search/highlight';
 import { calendarDaysUntil, toDateOnly } from '@/lib/dates';
 import { todayLocalDate } from '@/lib/deck/date';
-import { syncEntity, syncDeletion, MutationContext, syncBatch } from '@/lib/export/mirror';
+import { syncEntity, syncDeletion, MutationContext, syncBatch } from '@/lib/entities/changed';
 import { placeAtRank } from '@/lib/tasks/priority-rank';
 import type { AgentMainChatState, TaskRecord, TaskListRecord, CreateTaskInput, UpdateTaskInput, TaskFilter, TaskAttentionSignals, DeadlineTask, NoteRecord, CreateNoteInput, UpdateNoteInput, NoteFilter, NoteKind, AreaRecord, CreateAreaInput, UpdateAreaInput, AreaFilter, StreamRecord, CreateStreamInput, UpdateStreamInput, DeckRecord, CreateDeckInput, UpdateDeckInput, UpdateUserStateInput, UserStateRecord, ScratchpadRecord, ExecutionScratchpadRecord, ApiKeyRecord, CreateApiKeyInput, UpdateApiKeyInput, TeamAiSettingsRecord, TeamChatTurnRecord, HomeRecord, HomeKind, DeviceRecord, CreateDeviceInput, UpdateDeviceInput, DeviceGrantRecord, DeviceGrantKind, DeviceKind, WorkerReportedState, WorkerHarnessReport, MemberRecord, MemberRole, TeamGrantRecord, TeamGrantKind, TeamConnectionRecord, TeamConnectionStatus, SharedTaskSource, SharedNoteSource, SharedSourceState, WorkerCommandRecord, WorkerCommandKind, WorkerCommandState, WorkerCommandActor, ExecutionPlacementRecord, ExecutionTransferRecord, NativeSessionRecord, ReviewCheckoutRecord, WorkspaceSetupRecord, SetupReferenceReport, FolderLinkRecord, Attachment, WorkspaceRecord, CreateWorkspaceInput, UpdateWorkspaceInput, WorkspaceWithCounts, WorkspaceStatus, WorkspaceIntegrationScope, ReferenceFolderRecord, CreateReferenceFolderInput, UpdateReferenceFolderInput, ExecutionRecord, ExecutionReviewRecord, ExecutionReviewContext, ExecutionTaskRecord, CreateExecutionInput, UpdateExecutionInput, ChatSessionWithExecution, ExecutionLocation, PreviewTargetRecord, CreatePreviewTargetInput, UpdatePreviewTargetInput, PreviewUrl, ChatSessionRecord, CreateChatSessionInput, UpdateChatSessionInput, ExternalSessionImportRecord, CreateExternalSessionImportInput, UpdateExternalSessionImportInput, ChatEventRecord, CreateChatEventInput, ChatEventSource, ChatRefRecord, CreateChatRefInput, ChatRefEntityType, TriggerRecord, CreateTriggerInput, UpdateTriggerInput, RunRecord, CreateRunInput, UpdateRunInput, RunStatus, RunTrigger, TriggerWithLastRun, RunArtifactRef, EntityVersionRecord, EntityVersionSnapshot, EntityVersionSource, EntityVersionEntityType, TaskStatus, Energy, Effort, NotificationChannelRecord, CreateNotificationChannelInput, UpdateNotificationChannelInput, WebPushSubscriptionRecord, CreateWebPushSubscriptionInput, NotificationDeliveryRecord, CreateNotificationDeliveryInput, StoredRenderedNotification, SkillUsageRecord, HarnessSettingsRecord, UpsertHarnessSettingsInput, HarnessOperationRecord, StreamStatus, TriagePassRecord, TriagePassTrigger, TriageDecisionRecord, TriageDecisionState, TriageActor, StreamLinkRecord, CreateStreamLinkInput, StreamOutcome, StreamRecordWithOutcomes, TriageDisposition, TriageDraft, StreamAutonomyConfig, StreamAutonomyLevel } from '@/db/types';
 import { DEFAULT_HARNESS, isKnownHarnessId, type HarnessId } from '@/lib/harness/registry';
@@ -72,7 +72,7 @@ import { DEFAULT_FILES_TO_COPY } from '@/lib/workspaces/defaults';
 import { normalizeWorkResultGuidance } from '@/lib/instructions/preferences';
 import { deriveAttachments } from '@/lib/attachments/derive';
 import { AttachmentMetadataRepairError, planNoteAttachmentMetadataRepair } from '@/lib/attachments/repair-metadata';
-import { publishChatEvent, publishSessionLifecycle } from '@/lib/realtime/bus';
+import { publishChatEvent, publishEntityUpdated, publishSessionLifecycle, type LiveEntity } from '@/lib/realtime/bus';
 import { stableCoordinationId } from '@/lib/coordination/ids';
 import { CHAT_MESSAGE_SENT, chatMessagePreview } from '@/lib/sessions/chat-message';
 import { standInTitle } from '@/lib/sessions/chat-title';
@@ -109,7 +109,6 @@ import {
   type ModelOption,
 } from '@/lib/harness/options';
 import { TRIGGERS_WITH_OWN_REVIEW_SURFACE } from '@/lib/triggers/reserved';
-import { baseOnboardingRecord, clampReply, readOnboardingRecord, withChatMoved, withFinished, withMessageSent, withStepRecorded, withStepShown, type OnboardingRecord, type OnboardingStepName } from '@/lib/onboarding/progress';
 
 // ─── Tasks ────────────────────────────────────────────────────
 
@@ -2341,13 +2340,17 @@ export function getNote(id: string): NoteRecord | undefined {
   return row ? normalizeNoteRow(row) : undefined;
 }
 
-/** Viewing metadata bypasses content versioning, embedding and mirror writes. */
+/**
+ * Viewing metadata bypasses content versioning, embedding and mirror writes.
+ * Reading isn't editing, so `updatedAt` stays as it was (the column's
+ * `$onUpdate` would move it): lists sorted by it would jump on every open.
+ */
 export function markNoteViewed(id: string): void {
-  getDb().update(notes).set({ lastViewedAt: new Date().toISOString() }).where(eq(notes.id, id)).run();
+  getDb().update(notes).set({ lastViewedAt: new Date().toISOString(), updatedAt: sql`${notes.updatedAt}` }).where(eq(notes.id, id)).run();
 }
 
 export function markTaskViewed(id: string): void {
-  getDb().update(tasks).set({ lastViewedAt: new Date().toISOString() }).where(eq(tasks.id, id)).run();
+  getDb().update(tasks).set({ lastViewedAt: new Date().toISOString(), updatedAt: sql`${tasks.updatedAt}` }).where(eq(tasks.id, id)).run();
 }
 
 export function createNote(input: CreateNoteInput, identity?: {id: string}, createdBy?: EntityVersionMeta): NoteRecord {
@@ -4216,6 +4219,7 @@ export function updateDeck(id: string, input: UpdateDeckInput): DeckRecord | nul
     .returning()
     .get();
 
+  if (deck) publishEntityUpdated('deck', deck.id);
   return deck ?? null;
 }
 
@@ -4259,7 +4263,7 @@ export type SupersedeDeckInput = Omit<
 export function supersedeAndInsertDeck(input: SupersedeDeckInput): DeckRecord {
   const db = getDb();
   const now = new Date().toISOString();
-  return db.transaction((tx) => {
+  const deck = db.transaction((tx) => {
     const prior = tx
       .select()
       .from(decks)
@@ -4285,6 +4289,8 @@ export function supersedeAndInsertDeck(input: SupersedeDeckInput): DeckRecord {
       .returning()
       .get();
   });
+  publishEntityUpdated('deck', deck.id);
+  return deck;
 }
 
 /**
@@ -4295,7 +4301,7 @@ export function supersedeAndInsertDeck(input: SupersedeDeckInput): DeckRecord {
 export function revertDeckTo(deckId: string): DeckRecord | null {
   const db = getDb();
   const now = new Date().toISOString();
-  return db.transaction((tx) => {
+  const deck = db.transaction((tx) => {
     const target = tx.select().from(decks).where(eq(decks.id, deckId)).get();
     if (!target) return null;
 
@@ -4323,6 +4329,8 @@ export function revertDeckTo(deckId: string): DeckRecord | null {
         .get() ?? null
     );
   });
+  if (deck) publishEntityUpdated('deck', deck.id);
+  return deck;
 }
 
 // ─── User State ───────────────────────────────────────────────
@@ -4333,109 +4341,27 @@ export function getUserState(): UserStateRecord | undefined {
   return row ? hydrateUserState(row) : undefined;
 }
 
-/**
- * The coordinator's image is a snake_case attachment on disk, camelCase in
- * the app. Onboarding progress is read leniently: steps this version doesn't
- * know are dropped (src/lib/onboarding/progress.ts).
- */
+/** The coordinator's image is a snake_case attachment on disk, camelCase in the app. */
 function hydrateUserState(row: typeof userState.$inferSelect): UserStateRecord {
   return {
     ...row,
     coordinatorImage: row.coordinatorImage ? camelizeKeys(row.coordinatorImage) : null,
-    onboarding: row.onboarding ? readOnboardingRecord(row.onboarding) : null,
   };
 }
 
-// ─── Main chat onboarding ────────────────────────────────────
-
 /**
- * One change to the home's onboarding progress, read and written in a single
- * transaction, so two windows finishing steps at once both land. `change`
- * gets the record every rule starts from (`baseOnboardingRecord`) and returns
- * the new one plus any columns to set with it, or null to change nothing.
+ * First-run setup is over (docs/main-chat-onboarding.md): this home is set up,
+ * and an empty main chat opens on its usual intro from now on. Idempotent, so
+ * a retry or a second window keeps the time it first finished.
  */
-function changeOnboarding(
-  change: (
-    record: OnboardingRecord,
-    row: typeof userState.$inferSelect,
-    now: string,
-  ) => { record: OnboardingRecord; set?: Partial<typeof userState.$inferInsert> } | null,
-): UserStateRecord | undefined {
-  const db = getDb();
-  return db.transaction((tx) => {
-    const row = tx.select().from(userState).where(eq(userState.id, 1)).get();
-    if (!row) return undefined;
-    const now = new Date().toISOString();
-    const result = change(baseOnboardingRecord(row.onboarding, row.coordinatorIntroducedAt), row, now);
-    if (!result) return hydrateUserState(row);
-    const updated = tx
-      .update(userState)
-      .set({ ...result.set, onboarding: result.record, updatedAt: now })
-      .where(eq(userState.id, 1))
-      .returning()
-      .get();
-    return updated ? hydrateUserState(updated) : undefined;
+export function finishOnboarding(): UserStateRecord | undefined {
+  const row = getUserState();
+  if (!row) return undefined;
+  const now = new Date().toISOString();
+  return updateUserState({
+    coordinatorIntroducedAt: row.coordinatorIntroducedAt ?? now,
+    onboardedAt: row.onboardedAt ?? now,
   });
-}
-
-/** The question now on screen in a chat, so a message sent there instead skips it. */
-export function showOnboardingStep(input: { step: OnboardingStepName; chatId: string }): UserStateRecord | undefined {
-  return changeOnboarding((record) => {
-    const next = withStepShown(record, input.step, input.chatId);
-    return next === record ? null : { record: next };
-  });
-}
-
-/** A step the person finished in the conversation. */
-export function recordOnboardingStep(input: {
-  step: OnboardingStepName;
-  status: 'answered' | 'skipped';
-  reply?: string;
-  chatId: string;
-}): UserStateRecord | undefined {
-  return changeOnboarding((record, _row, now) => ({
-    record: withStepRecorded(record, input.step, {
-      status: input.status,
-      ...(input.reply !== undefined ? { reply: clampReply(input.reply) } : {}),
-      chatId: input.chatId,
-      at: now,
-    }),
-  }));
-}
-
-/**
- * The conversation is over, finished or skipped: what's left is filled in
- * (`withFinished`), the home counts as introduced, and a new home as set up.
- * Idempotent, so a retry or a second window changes nothing more.
- */
-export function finishOnboarding(input: { skipped: boolean; chatId?: string }): UserStateRecord | undefined {
-  return changeOnboarding((record, row, now) => ({
-    record: withFinished(record, { skipped: input.skipped, chatId: input.chatId, at: now }),
-    set: {
-      coordinatorIntroducedAt: row.coordinatorIntroducedAt ?? now,
-      onboardedAt: row.onboardedAt ?? now,
-    },
-  }));
-}
-
-/** The empty chat the conversation is in was replaced: the conversation moves with it. */
-export function moveOnboardingChat(input: { from: string; to: string }): UserStateRecord | undefined {
-  return changeOnboarding((record) => ({ record: withChatMoved(record, input.from, input.to) }));
-}
-
-/**
- * A person sent a message in a chat. If a question was on screen there, they
- * passed it over, and it's skipped (`withMessageSent`). Returns whether it was.
- */
-export function skipOnboardingStepOnScreen(chatId: string): boolean {
-  let skipped = false;
-  changeOnboarding((record, _row, now) => {
-    const next = withMessageSent(record, chatId, now);
-    if (!next) return null;
-    skipped = true;
-    return { record: next };
-  });
-  return skipped;
 }
 
 /** The user's working-hours window (local HH:MM), with 9–6 defaults. */
@@ -4490,7 +4416,7 @@ export interface ScratchpadSave {
  */
 export function saveScratchpad(body: string, base: string): ScratchpadSave {
   const db = getDb();
-  return db.transaction(() => {
+  const saved = db.transaction(() => {
     const current = db.select().from(scratchpad).where(eq(scratchpad.id, 1)).get();
     const stored = current?.body ?? '';
     const merged = stored !== base;
@@ -4504,6 +4430,8 @@ export function saveScratchpad(body: string, base: string): ScratchpadSave {
       .returning().get();
     return { record, merged };
   }, { behavior: 'immediate' });
+  publishEntityUpdated('scratchpad', String(saved.record.id));
+  return saved;
 }
 
 // ─── Agent Harness Settings ──────────────────────────────────
@@ -12865,7 +12793,7 @@ export interface ExecutionScratchpadSave {
  */
 export function saveExecutionScratchpad(executionId: string, body: string, base: string): ExecutionScratchpadSave {
   const db = getDb();
-  return db.transaction(() => {
+  const saved = db.transaction(() => {
     const current = db.select().from(executionScratchpads).where(eq(executionScratchpads.executionId, executionId)).get();
     const stored = current?.body ?? '';
     const merged = stored !== base;
@@ -12879,6 +12807,8 @@ export function saveExecutionScratchpad(executionId: string, body: string, base:
       .returning().get();
     return { record, merged };
   }, { behavior: 'immediate' });
+  publishEntityUpdated('execution_scratchpad', executionId);
+  return saved;
 }
 
 /**
@@ -14060,6 +13990,39 @@ export function getRecentEntities(limit = 10) {
     .slice(0, limit);
 
   return merged.map(item => ({ ...item, hasBody: Boolean(item.hasBody) }));
+}
+
+/**
+ * Counts commits by other connections to this file, the CLI's process included,
+ * and never this one's own. Cheap enough to ask every second.
+ */
+export function outsideCommitCount(): number {
+  return getRawDb().pragma('data_version', { simple: true }) as number;
+}
+
+/**
+ * When each record people see live was last written. Read whole, but only its
+ * first columns, so long bodies cost nothing. `outside-writes.ts` compares two
+ * of these to name what another process wrote or deleted.
+ */
+export function listLiveEntityStamps(): Array<{ entity: LiveEntity; id: string; updatedAt: string }> {
+  const db = getDb();
+  const named = (entity: LiveEntity, rows: Array<{ id: string | number; updatedAt: string }>) =>
+    rows.map((row) => ({ entity, id: String(row.id), updatedAt: row.updatedAt }));
+  return [
+    ...named('task', db.select({ id: tasks.id, updatedAt: tasks.updatedAt }).from(tasks).all()),
+    ...named('note', db.select({ id: notes.id, updatedAt: notes.updatedAt }).from(notes).all()),
+    ...named('area', db.select({ id: areas.id, updatedAt: areas.updatedAt }).from(areas).all()),
+    ...named('stream', db.select({ id: stream.id, updatedAt: stream.updatedAt }).from(stream).all()),
+    ...named('deck', db.select({ id: decks.id, updatedAt: decks.updatedAt }).from(decks).all()),
+  ];
+}
+
+/** One record's stamp, as {@link listLiveEntityStamps} has it. Undefined once it's deleted. */
+export function liveEntityStamp(entity: LiveEntity, id: string): { entity: LiveEntity; id: string; updatedAt: string } | undefined {
+  const table = { task: tasks, note: notes, area: areas, stream, deck: decks, scratchpad: null, execution_scratchpad: null }[entity];
+  const row = table && getDb().select({ updatedAt: table.updatedAt }).from(table).where(eq(table.id, id)).get();
+  return row ? { entity, id, updatedAt: row.updatedAt } : undefined;
 }
 
 export function listDecks(limit = 10): DeckRecord[] {

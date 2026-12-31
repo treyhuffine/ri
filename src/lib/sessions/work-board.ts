@@ -129,6 +129,14 @@ export function finishInRun(run: BoardRun, key: string): BoardRun {
   return run.done.includes(key) ? run : { ...run, done: [...run.done, key] };
 }
 
+/** An item back in a column it has left, and in no other, after the nearest of the ones that were before it. */
+function putBack(columns: WorkColumns, column: WorkColumnId, item: WorkItem, order: readonly string[]): WorkColumns {
+  const before = order.slice(0, Math.max(order.indexOf(item.key), 0));
+  const others = Object.fromEntries(WORK_COLUMNS.map((id) => [id, columns[id].filter(({ key }) => key !== item.key)])) as WorkColumns;
+  const at = others[column].findLastIndex(({ key }) => before.includes(key)) + 1;
+  return { ...others, [column]: others[column].toSpliced(at, 0, item) };
+}
+
 /**
  * The columns as drawn while a chat is open. Opening a finished chat reads it,
  * which takes it out of Finished, but the card you clicked stays where it was
@@ -136,16 +144,58 @@ export function finishInRun(run: BoardRun, key: string): BoardRun {
  */
 export function holdOpenCard(columns: WorkColumns, run: BoardRun | null, everything: WorkColumns = columns): WorkColumns {
   if (run?.column !== 'finished' || !run.current) return columns;
-  const { current, keys } = run;
-  const item = everything.quiet.find(({ key }) => key === current);
-  if (!item) return columns;
-  const before = keys.slice(0, Math.max(keys.indexOf(current), 0));
-  const at = columns.finished.findLastIndex(({ key }) => before.includes(key)) + 1;
-  return {
-    ...columns,
-    finished: [...columns.finished.slice(0, at), item, ...columns.finished.slice(at)],
-    quiet: columns.quiet.filter(({ key }) => key !== current),
-  };
+  const item = everything.quiet.find(({ key }) => key === run.current);
+  return item ? putBack(columns, 'finished', item, run.keys) : columns;
+}
+
+/** A card as it was when its chat was answered. */
+export interface AnsweredCard {
+  column: WorkColumnId;
+  item: WorkItem;
+  /** Its column's order then, for its place in it. */
+  order: readonly string[];
+}
+
+/** The card a chat has in a drawn column, kept for `holdAnswered`. */
+export function answeredCard(columns: WorkColumns, key: string): AnsweredCard | null {
+  for (const column of BOARD_COLUMNS) {
+    const item = columns[column].find((other) => other.key === key);
+    if (item) return { column, item, order: columns[column].map((other) => other.key) };
+  }
+  return null;
+}
+
+/** When an item's agent last finished saying something. */
+function lastSaid({ row, chatId }: WorkItem): string {
+  const chats = row.kind === 'agent' ? [row.item.chat] : [row.session, ...(row.session.otherTabs ?? [])];
+  return chats.find((chat) => chat.id === chatId)?.lastOutcomeEventAt ?? '';
+}
+
+/**
+ * Whether an answered chat has gone somewhere since: to work, or back to you
+ * with something new. Until its agent has said more, a list that still has its
+ * last reply as new is only behind.
+ */
+export function hasMovedOn(columns: WorkColumns, key: string, { item }: AnsweredCard): boolean {
+  const now = BOARD_COLUMNS.flatMap((column) => columns[column].map((other) => ({ column, other }))).find(({ other }) => other.key === key);
+  if (!now) return false;
+  const { column, other } = now;
+  const asksAnew = !!other.turnStatus && other.turnStatus.at !== item.turnStatus?.at;
+  return column === 'working' || (other.pending && !item.pending) || asksAnew || lastSaid(other) !== lastSaid(item);
+}
+
+/**
+ * Between your answer and its agent starting, a chat is briefly neither asking
+ * nor working, so its card would leave the board and come back a moment later
+ * in another column. It stays where you answered it until it's somewhere else,
+ * so it goes there from there.
+ */
+export function holdAnswered(columns: WorkColumns, answered: ReadonlyMap<string, AnsweredCard>): WorkColumns {
+  let held = columns;
+  for (const [key, card] of answered) {
+    if (!hasMovedOn(columns, key, card)) held = putBack(held, card.column, card.item, card.order);
+  }
+  return held;
 }
 
 export interface RunPlace {

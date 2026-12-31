@@ -13,6 +13,9 @@ import { DashboardAgentView } from '@/components/agents/dashboard-agent-view';
 import { AppsShell } from '@/components/apps/apps-shell';
 import { SkillView } from '@/components/skills/skill-view';
 import { FocusView } from './focus-view';
+import { DocumentsPage } from '@/components/documents/documents-page';
+import { WindowLinks } from '@/components/shared/window-links';
+import { WindowTitle } from './window-title';
 import { SearchOverlay } from '@/components/shared/search-overlay';
 import { NoteSlideout } from '@/components/notes/note-slideout';
 import { TaskSlideout } from '@/components/tasks/task-slideout';
@@ -28,8 +31,10 @@ import { AreasSheet } from '@/components/dashboard/areas-sheet';
 import { SettingsModal } from '@/components/settings/settings-modal';
 import { closeSettings } from '@/components/settings/settings-store';
 import { ANYWHERE, OPEN_BROWSER, showBrowser } from '@/components/browser/show-browser';
+import { useLocalLinks } from '@/components/browser/use-local-links';
 import { useOutsideLinks } from '@/components/browser/use-outside-links';
-import { HERE } from '@/hooks/use-native-browser';
+import { useClientLocation } from '@/hooks/use-client-location';
+import { HERE, hereOn } from '@/hooks/use-native-browser';
 import { FeedbackDialog } from '@/components/feedback/feedback-trigger';
 import { LaunchModal } from '@/components/workspaces/launcher/launch-modal';
 import { ChatSearchModal } from '@/components/workspaces/chat-search-modal';
@@ -64,10 +69,10 @@ export function DashboardShell() {
   const params = useSearchParams();
   const allAgents = team && params.get('view') === 'agents';
   const {
-    theme,
     activeView, showPanelTab, setMobileTab, setPanelTab,
     goHome, homeTabs, homeTab, openHomeTab,
     openExecution,
+    openDocuments,
     openNoteId, openTaskId, openAreaId, areasListOpen,
     popSlideout, closeAllSlideouts, slideoutStack,
     triggerVoiceChat,
@@ -107,8 +112,8 @@ export function DashboardShell() {
 
   // Global hotkeys: voice chat (⌘J), quick capture (⌘⇧K), rail toggle (⌘\)
   // and the rail's places (New chat, Search chats, the Board's two views,
-  // Calendar). A team has New chat and Search chats in its rail, not the
-  // Board or the calendar. ⌘\ toggles the current view's rail override, or
+  // Calendar, Notes & tasks). A team has New chat and Search chats in its
+  // rail, and none of the others. ⌘\ toggles the current view's rail override, or
   // the global preference on Home and agent views.
   useEffect(() => installShortcutHints(), []);
   useEffect(() => {
@@ -121,6 +126,7 @@ export function DashboardShell() {
         : matchesHotkey(e, HOTKEYS.agentBoard) ? () => { if (homeTabs) goToBoard(); else toggleBoard('activity'); }
         : matchesHotkey(e, HOTKEYS.taskBoard) ? () => toggleBoard('tasks')
         : matchesHotkey(e, HOTKEYS.calendar) ? toggleCalendarModal
+        : matchesHotkey(e, HOTKEYS.documents) ? openDocuments
         : null;
       if (place) {
         if (placeKeyBlocked(e)) return;
@@ -165,7 +171,7 @@ export function DashboardShell() {
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [triggerVoiceChat, toggleQuickCapture, toggleRailCollapsed, toggleExecutionRailOpen, toggleAppsRailOpen, goHome, openExecution, isHome, team, homeTabs, openHomeTab, closeAllSlideouts]);
+  }, [triggerVoiceChat, toggleQuickCapture, toggleRailCollapsed, toggleExecutionRailOpen, toggleAppsRailOpen, goHome, openExecution, openDocuments, isHome, team, homeTabs, openHomeTab, closeAllSlideouts]);
 
   const hasHistory = slideoutStack.length > 1;
   const tier = useViewportTier();
@@ -217,13 +223,14 @@ export function DashboardShell() {
     };
   }, [activeView, team, tier, goHome, setMobileTab, setPanelTab, showPanelTab]);
   // A link clicked in another app opens in the person's own browser, wherever they are in Ri.
-  useOutsideLinks(team || !tier ? null : settled => {
+  useOutsideLinks(team || !tier ? null : (settled, profile) => {
     closeSettings();
-    showBrowser(ANYWHERE, HERE);
+    showBrowser(ANYWHERE, profile ? hereOn(profile) : HERE);
     const target = openTool.current(settled, 'browser');
     // Whatever was on screen last may have no tools to show it in.
     if (!settled && target !== 'home') setTimeout(() => { if (takeWorkbenchView(target)) openTool.current(true, 'browser'); }, 3_000);
   });
+  useLocalLinks(useClientLocation().kind === 'remote' && !team && !!tier);
   useEffect(() => {
     const show = () => { closeSettings(); openTool.current(true, 'browser'); };
     window.addEventListener(OPEN_BROWSER, show);
@@ -237,10 +244,10 @@ export function DashboardShell() {
   }, [tier, setPanelTab, showPanelTab]));
 
   return (
-    <div className={cn(
-      theme === 'dark' ? 'dark' : '',
-    )}>
-      {!team && <PersonalDashboardServices />}
+    // Light or dark is the document's to say (`APPEARANCE_SCRIPT`). The server only knows
+    // dark, so a class here showed a dark page in a light window until React started.
+    <div>
+      {!team && <><PersonalDashboardServices /><WindowTitle view={activeView} /></>}
       <HomeShell header={<div className="hidden md:block"><TopHud /></div>}>
         {/* One layout for the viewport (useViewportTier). All three render
             only while the viewport isn't known yet, hidden by CSS. */}
@@ -268,6 +275,8 @@ export function DashboardShell() {
               <DashboardAgentView view={activeView} />
             ) : activeView.kind === 'skill' ? (
               <SkillView skillRef={activeView.ref} />
+            ) : activeView.kind === 'documents' ? (
+              <DocumentsPage doc={activeView.doc ?? null} />
             ) : (
               allAgents ? <MobileAgentsView /> : homeTab ? <HomeTabScreen /> : <PanelLayout />
             )}
@@ -310,6 +319,7 @@ export function DashboardShell() {
         <ChatSearchModal />
         <ArchiveChatsModal />
         <ShortcutBadges />
+        <WindowLinks />
         {!team && <><ScratchpadSheet /><ScratchpadShortcut /><AuthRecoveryCard /></>}
       </HomeShell>
     </div>

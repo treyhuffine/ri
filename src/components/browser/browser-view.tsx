@@ -1,8 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Ban, ClipboardPaste, Download, EllipsisVertical, Ellipsis, Globe, Keyboard, Loader2, Minus, Plus, RotateCw, SquareDashedMousePointer, TextSearch, Trash2, Video, Volume2, VolumeX, X } from 'lucide-react';
+import { AppWindow, ArrowLeft, ArrowRight, Ban, Check, ClipboardPaste, Download, EllipsisVertical, Ellipsis, Globe, Import, Keyboard, Loader2, Minus, Plus, RotateCw, Smartphone, SquareDashedMousePointer, TextSearch, Trash2, Video, Volume2, VolumeX, X } from 'lucide-react';
 import { useOptionalHomeContext } from '@/components/home/home-context';
 import { ActionPrimitive } from '@/components/ui/button';
 import { Button } from '@/components/system/button';
@@ -13,26 +13,41 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/syste
 import { toast } from 'sonner';
 import { HOTKEYS, matchesHotkey } from '@/constants/commands';
 import { useBrowserView, type BrowserHandle } from '@/hooks/use-browser-view';
-import { HERE, hasNativeBrowser, useNativeBrowser } from '@/hooks/use-native-browser';
+import { useBrowsers, useCheckDeleted, useIsDeleted } from '@/hooks/use-browser-profiles';
+import { HERE, hasNativeBrowser, hasNativeProfiles, hereOn, profileHere, useNativeBrowser } from '@/hooks/use-native-browser';
+import { canImportInto, useImportSources } from '@/hooks/use-import-sign-ins';
+import { useClientLocation } from '@/hooks/use-client-location';
+import { localPortOptions, useLocalApps } from '@/hooks/use-local-apps';
 import { useTouchFirst } from '@/hooks/use-touch-first';
+import { AGENT_PREFIX, INCOGNITO } from '@/lib/browser/agent-profile';
+import type { ListedBrowser } from '@/lib/browser/profiles';
 import type { AppDraftPart } from '@/lib/client/app-chat-intent';
+import { isLocalAddress } from '@/lib/local-apps/local-address';
 import type { BrowserViewCommand, BrowserViewPointer, BrowserViewSize, BrowserViewTarget } from '@/lib/browser/viewer-contract';
 import { trpc } from '@/lib/trpc/client';
+import { cn } from '@/lib/utils';
 import { BrowserAddress, shortUrl } from './browser-address';
 import { DownloadList, DownloadsButton, useDownloadNews, type LocalFile } from './browser-downloads';
 import { BrowserFind } from './browser-find';
 import { BrowserNotice } from './browser-notice';
-import { BrowserPage, type AgentPointerAt, type BrowserPageHandle, type Picking } from './browser-page';
-import { PickNotice } from './browser-picker';
+import { BrowserPage, type AgentPointerAt, type BrowserPageHandle } from './browser-page';
+import { PickBar, type Picking, type Stroke } from './browser-picker';
 import { NativePage } from './native-page';
 import { StopRecording, usePageRecording, type PageRecording } from './page-recording';
-import { usePickedBrowser } from './show-browser';
-import { BrowserChoices, BrowserSwitcher, BrowserTabs, MarkedTabIcon, tabLabel, tabName, type BrowserChoice } from './browser-tabs';
+import { openSettings } from '@/components/settings/settings-store';
+import { ImportDialog } from './import-dialog';
+import { ProfileNameDialog } from './profile-name-dialog';
+import { askForAddress, useAskedAddress, usePickedBrowser } from './show-browser';
+import { BrowserChoices, BrowserSwitcher, BrowserTabs, MarkedTabIcon, tabLabel, tabName, useAfterMenu, type BrowserChoice, type BrowserChoicesProps } from './browser-tabs';
 
 /** Room for the browser's name beside the tabs. */
-const WIDE = 640;
+const WIDE = 440;
 /** A finger needs the controls where the thumb is. */
 const PHONE = 600;
+/** A page as a phone shows it, on a screen with room to spare around it. */
+const PHONE_PAGE = { width: 390, height: 844, around: 40 };
+/** The browsers they look at that way, until Ri is loaded again. */
+const phoneSized = new Set<string>();
 const ZOOMS = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2];
 
 /**
@@ -56,12 +71,14 @@ export function BrowserView({ workspaceId, profile, chat, onAddToChat }: Browser
 }
 
 function Named({ profile, onAddToChat }: { profile: string } & Pick<BrowserProps, 'onAddToChat'>) {
-  const [picked, pick] = useState(profile);
+  const [last, pick] = useState<string | undefined>(profile);
+  const picked = useIsDeleted(last) ? undefined : last;
   return <Browser key={picked} target={{ profile: picked }} pick={pick} onAddToChat={onAddToChat} />;
 }
 
 function Beside({ workspaceId, chat, onAddToChat }: { workspaceId?: string } & Pick<BrowserProps, 'chat' | 'onAddToChat'>) {
-  const [picked, pick] = usePickedBrowser(workspaceId ?? null);
+  const [last, pick] = usePickedBrowser(workspaceId ?? null);
+  const picked = useIsDeleted(last) ? null : last;
   return <Browser key={picked ?? ''} target={picked ? { profile: picked } : { workspaceId }} chat={chat} pick={pick} onAddToChat={onAddToChat} />;
 }
 
@@ -71,8 +88,8 @@ function Browser({ target, chat, pick, onAddToChat }: BrowserProps) {
   const native = useSyncExternalStore(never, hasNativeBrowser, () => null);
   // Until it's known, neither. The other one would start a browser nobody asked for.
   if (native === null) return null;
-  const own = target.profile ? target.profile === HERE : !target.workspaceId;
-  return native && own ? <NativeBrowser pick={pick} onAddToChat={onAddToChat} /> : <StreamedBrowser target={target} chat={chat} pick={pick} onAddToChat={onAddToChat} />;
+  const here = target.profile ? profileHere(target.profile) : target.workspaceId ? undefined : null;
+  return native && here !== undefined ? <NativeBrowser profile={here} pick={pick} onAddToChat={onAddToChat} /> : <StreamedBrowser target={target} chat={chat} pick={pick} onAddToChat={onAddToChat} />;
 }
 const never = () => () => {};
 
@@ -88,7 +105,7 @@ function StreamedBrowser({ target, chat, pick, onAddToChat }: BrowserProps) {
   const size = useSettledSize(space, zoom, touch && typing);
   const view = useBrowserView({
     target, chat, size,
-    onFrame: useCallback(frame => page.current?.draw(frame), []),
+    onFrame: useCallback(async frame => { await page.current?.draw(frame); }, []),
     onPointer: useCallback((at: BrowserViewPointer) => setPointer(was => ({ ...at, step: (was?.step ?? 0) + 1 })), []),
     onRefused: useCallback(() => setNudge(count => count + 1), []),
     onError: useCallback((message: string) => { toast.error(message); }, []),
@@ -119,23 +136,29 @@ function StreamedBrowser({ target, chat, pick, onAddToChat }: BrowserProps) {
 }
 
 /** Browsing on this computer, in real pages the desktop app puts in the space. */
-function NativeBrowser({ pick, onAddToChat }: Pick<BrowserProps, 'pick' | 'onAddToChat'>) {
+function NativeBrowser({ profile, pick, onAddToChat }: { profile: string | null } & Pick<BrowserProps, 'pick' | 'onAddToChat'>) {
   const touch = useTouchFirst();
   const editor = useRef<() => void>(() => {});
   const view = useNativeBrowser({
+    profile,
     onAddress: useCallback(() => editor.current(), []),
     onError: useCallback((message: string) => { toast.error(message); }, []),
   });
   const { act, failure, allowed } = view;
   const local = useCallback<LocalFile>((id, show) => { void act({ type: 'download', id, show }); }, [act]);
+  // Whose history the address field offers. Everywhere they browse on a profile adds to the same one.
+  const target = useMemo<BrowserViewTarget>(() => (profile ? { profile } : {}), [profile]);
   return (
-    <BrowserFrame view={view} target={OWN} pick={pick} onAddToChat={onAddToChat} touch={touch} zoom={view.zoom} setZoom={zoom => void act({ type: 'zoom', zoom })} find={() => void act({ type: 'find' })} nudge={0} focusPage={() => void act({ type: 'focus' })} local={local}
+    <BrowserFrame view={view} target={target} pick={pick} onAddToChat={onAddToChat} touch={touch} zoom={view.zoom} setZoom={zoom => void act({ type: 'zoom', zoom })} find={() => void act({ type: 'find' })} nudge={0} focusPage={() => void act({ type: 'focus' })} local={local}
       stopAllowing={allowed.length ? { what: allowed.join(' and '), run: () => void act({ type: 'forget-site' }) } : undefined}>
       {({ blank, edit, picking, recording, children }) => {
         editor.current = edit;
         return (
           <NativePage view={view} picking={picking} recording={recording} hidden={blank || !!failure || view.state?.page === 'crashed' || !view.state}>
-            {failure && <Cover title={failure.title} detail={failure.detail} action={<Button size="md" onClick={() => void view.run({ kind: 'reload' })}>Try again</Button>} />}
+            {failure && <Cover title={failure.title} detail={failure.detail} action={<div className="flex flex-wrap justify-center gap-2">
+              <Button size="md" onClick={() => void view.run({ kind: 'reload' })}>Try again</Button>
+              <OpenOnHome profile={profile} url={view.state?.tabs.find(tab => tab.id === view.state?.activeTabId)?.url ?? ''} pick={pick} />
+            </div>} />}
             {children}
           </NativePage>
         );
@@ -143,8 +166,16 @@ function NativeBrowser({ pick, onAddToChat }: Pick<BrowserProps, 'pick' | 'onAdd
     </BrowserFrame>
   );
 }
-/** Whose history the address field offers. Everywhere they browse adds to the same one. */
-const OWN: BrowserViewTarget = {};
+
+/** `localhost` is this computer, and what they're after may be running on the Home's. It opens there in the same profile. */
+function OpenOnHome({ profile, url, pick }: { profile: string | null; url: string; pick: (profile: string) => void }) {
+  const away = useClientLocation().kind === 'remote' && isLocalAddress(url);
+  const { data } = useQuery({ ...localPortOptions(url), enabled: away, refetchInterval: 4_000 });
+  const { data: browsers } = useBrowsers({ enabled: away });
+  const there = profile ?? browsers?.find(({ kind }) => kind === 'default')?.profile;
+  if (!away || !data?.running || !there) return null;
+  return <Button variant="primary" size="md" onClick={() => { askForAddress(there, url); pick(there); }}>Open it on {data.computer}</Button>;
+}
 
 interface FrameProps extends Omit<BrowserProps, 'chat'> {
   view: BrowserHandle;
@@ -175,9 +206,23 @@ function BrowserFrame({ view, target, pick, onAddToChat, touch, zoom, setZoom, n
   useDownloadNews(state?.downloads, downloadsOpen, local);
   const lost = useLasting(connection === 'lost', 1_200);
 
-  const { data: onHome = [] } = useQuery(trpc.browserView.browsers.queryOptions());
-  const browsers = useMemo(() => browserChoices(onHome), [onHome]);
-  const name = browsers.find(({ profile }) => profile === state?.profile)?.name ?? state?.name ?? '';
+  const { data: onHome } = useBrowsers();
+  useCheckDeleted(connection === 'closed' || (!state && !!view.error));
+  // One that closed has nothing to say, and they can still go to another.
+  const here = state?.profile ?? (connection === 'closed' ? target.profile : undefined);
+  const stateName = state?.name ?? '';
+  const signedInAs = state?.signedInAs ?? null;
+  const browsers = useMemo(() => {
+    const choices = browserChoices(onHome ?? [], here);
+    // An agent is only listed once it has been somewhere, and this may be its first page.
+    if (onHome && here?.startsWith(AGENT_PREFIX) && !choices.some(({ profile }) => profile === here)) choices.push({ profile: here, name: stateName, kind: 'agent', signedInAs });
+    return choices;
+  }, [onHome, here, stateName, signedInAs]);
+  const showing = browsers.find(({ profile }) => profile === here);
+  const name = showing?.name ?? state?.name ?? '';
+  const incognito = showing?.kind === 'incognito' || target.profile === INCOGNITO;
+  const [naming, setNaming] = useState(false);
+  const switcher: BrowserChoicesProps = { profile: here ?? null, browsers, onPick: pick, onNew: () => setNaming(true), onManage: onHome?.some(({ kind }) => kind === 'profile') ? () => openSettings('browser') : null };
   const tab = state?.tabs.find(tab => tab.id === state.activeTabId);
   const blank = !!tab?.blank;
   const run = useCallback((command: BrowserViewCommand) => void view.run(command), [view]);
@@ -185,49 +230,106 @@ function BrowserFrame({ view, target, pick, onAddToChat, touch, zoom, setZoom, n
     run({ kind: 'go', address });
     if (!touch) focusPage();
   };
+  useAskedAddress(connection === 'live' ? target.profile ?? null : null, address => run(blank ? { kind: 'go', address } : { kind: 'new-tab', address }));
+  // An app on the Home's computer opens there, in the same profile. The desktop app's own pages are on this one, which may be another.
+  const away = useClientLocation().kind === 'remote';
+  const home = onHome?.find(({ kind }) => kind === 'default')?.profile;
+  const goToApp = (address: string) => {
+    const inApp = here && profileHere(here);
+    const there = inApp ?? home;
+    if (!away || !there || inApp === undefined) return go(address);
+    askForAddress(there, address);
+    pick(there);
+  };
   const newTab = () => { void view.run({ kind: 'new-tab' }).then(opened => { if (opened && !phone) setEditing(true); }); };
   // Another tab in front, or the page gone, and there's nothing to pick from.
   const [pickingOn, setPickingOn] = useState<string | null>(null);
+  // An agent works on the page at its own size, and a new tab is Ri's.
+  const canBePhone = !phone && (frame?.width ?? 0) >= PHONE_PAGE.width + PHONE_PAGE.around && !blank && connection !== 'closed' && state?.control.state !== 'agent' && state?.control.state !== 'taking';
+  const phoneKey = target.profile ?? target.workspaceId ?? '';
+  const [asPhone, setAsPhone] = useState(() => phoneSized.has(phoneKey));
+  const phoneSize = canBePhone ? { on: asPhone, set: (on: boolean) => { phoneSized[on ? 'add' : 'delete'](phoneKey); setAsPhone(on); if (!touch) focusPage(); } } : null;
   const canPick = !!onAddToChat && !!tab && !blank && !!state && state.page !== 'crashed';
   const record = usePageRecording({ url: tab?.url ?? '', title: tab?.title ?? '' }, onAddToChat);
   const isPicking = canPick && !record.recording && pickingOn === tab.id;
+  const [strokes, setStrokes] = useState<Stroke[] | null>(null);
+  const [taking, setTaking] = useState(false);
+  const addDrawing = useRef<(() => void) | null>(null);
+  const sendingPick = useRef<AbortController | null>(null);
+  const startPicking = (on: string | null) => { setPickingOn(on); setStrokes(null); setTaking(false); };
   const setPicking = (on: boolean) => {
-    setPickingOn(on ? tab?.id ?? null : null);
+    if (!on) sendingPick.current?.abort();
+    startPicking(on ? tab?.id ?? null : null);
     if (!on && !touch) focusPage();
   };
+  const [importing, setImporting] = useState(false);
+  // Incognito starts signed out, and that's what it's for.
+  const importInto = !incognito && state && canImportInto(state.profile) ? () => setImporting(true) : null;
+  const site = tab && !blank && /^https?:/.test(tab.url) ? new URL(tab.url).hostname.replace(/^www\./, '') : null;
+  const imported = () => {
+    // Going there again is what signs them in, and an agent on the page would lose its place.
+    if (site && state?.control.state !== 'agent' && state?.control.state !== 'taking') run({ kind: 'reload' });
+  };
+  const undoStroke = () => setStrokes(drawn => drawn && drawn.slice(0, -1));
+  const picking: Picking | null = isPicking ? {
+    strokes, onStroke: stroke => setStrokes(drawn => drawn && [...drawn, stroke]), onUndo: undoStroke, add: addDrawing, sending: sendingPick, onTaking: setTaking,
+    onPick: parts => { startPicking(null); onAddToChat(parts); }, onCancel: () => setPicking(false),
+  } : null;
+  const pickBar = isPicking ? <PickBar strokes={strokes} taking={taking} touch={phone} onDraw={() => setStrokes([])} onUndo={undoStroke} onAdd={() => addDrawing.current?.()} onCancel={() => setPicking(false)} /> : null;
   const startRecording = () => { setPickingOn(null); record.start(); if (!touch) focusPage(); };
-  const browser: BrowserControls = { picking: canPick && !record.recording ? isPicking : null, setPicking, record: canPick && !record.recording && !record.saving ? startRecording : null, stopRecording: <StopRecording {...record} touch={phone} onStop={record.stop} />, view, name, run, go, newTab, target, browsers, pick, zoom, setZoom, editing, setEditing, downloadsOpen, setDownloadsOpen, url: tab?.url ?? '', focusPage, paste, local, stopAllowing, find: tab && !blank ? find : null };
+  const browser: BrowserControls = { phoneSize, pickBar, picking: canPick && !record.recording ? isPicking : null, setPicking, record: canPick && !record.recording && !record.saving ? startRecording : null, stopRecording: <StopRecording {...record} touch={phone} onStop={record.stop} />, view, name, run, go, newTab, target, switcher, incognito, marked: incognito || (showing?.kind === 'own' && browsers[0] !== showing), zoom, setZoom, editing, setEditing, downloadsOpen, setDownloadsOpen, url: tab?.url ?? '', focusPage, paste, local, stopAllowing, importInto, find: tab && !blank ? find : null };
 
-  const notice = connection === 'closed' ? null : isPicking ? <PickNotice onCancel={() => setPicking(false)} /> : <BrowserNotice state={state} lost={lost} nudge={nudge} run={run} />;
+  const [passkeyClosed, setPasskeyClosed] = useState(false);
+  if (passkeyClosed && !state?.passkey) setPasskeyClosed(false);
+  const passkey = state?.passkey && !passkeyClosed ? { onImport: importInto, onClose: () => setPasskeyClosed(true) } : null;
+  const notice = connection === 'closed' ? null : <BrowserNotice state={state} lost={lost} nudge={nudge} passkey={passkey} run={run} />;
   // When the page is theirs to use, it could cover the very button they need. While they only watch, the page keeps its size.
-  const beside = phone || state?.control.state === 'asked' || state?.control.state === 'person';
+  const beside = phone || state?.control.state === 'asked' || state?.control.state === 'person' || (state?.control.state === 'free' && !!passkey);
   return (
     <section ref={frameRef} aria-label={state ? `Browser: ${name}` : 'Browser'} className="ri-browser relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background"
       onKeyDown={event => { if (matchesHotkey(event.nativeEvent, HOTKEYS.browserFind) && browser.find) { event.preventDefault(); event.stopPropagation(); browser.find(); } }}>
       {!phone && <Toolbar {...browser} wide={(frame?.width ?? 0) >= WIDE} touch={touch} />}
-      <div ref={spaceRef} className="relative flex min-h-0 flex-1">
-        {children({ blank, edit: () => setEditing(true), picking: isPicking ? { hint: !beside, onPick: parts => { setPickingOn(null); onAddToChat(parts); }, onCancel: () => setPicking(false) } : null, recording: record.recording, children: <>
-          {blank && connection !== 'closed' && <StartPage target={target} onGo={go} name={name} shared={!!state?.sharesSignIns} />}
-          <PageCover view={view} />
-          {!beside && !isPicking && <div data-over-page className="ri-browser-notice-space pointer-events-none absolute inset-x-3 bottom-4 z-10">{notice}</div>}
-        </> })}
+      <div className={cn('flex min-h-0 flex-1', phoneSize?.on && 'bg-muted')}>
+        {/* On whole pixels, or the page is a little blurry. */}
+        <div ref={spaceRef} className={cn('relative flex min-w-0 flex-1', phoneSize?.on && 'flex-none shadow-[0_0_0_1px_var(--border)]')}
+          style={phoneSize?.on ? { width: PHONE_PAGE.width, maxHeight: PHONE_PAGE.height, marginLeft: Math.floor((frame!.width - PHONE_PAGE.width) / 2) } : undefined}>
+          {children({ blank, edit: () => setEditing(true), picking, recording: record.recording, children: <>
+            {blank && connection !== 'closed' && <StartPage target={target} touch={touch} onGo={go} onApp={goToApp} away={away} name={name} incognito={incognito} shared={!!state?.sharesSignIns} browser={state?.profile ?? null} onImport={importInto} />}
+            <PageCover view={view} incognito={incognito} back={browsers[0] && (() => pick(browsers[0].profile))} />
+            {!beside && !isPicking && <div data-over-page className="ri-browser-notice-space pointer-events-none absolute inset-x-3 bottom-4 z-10">{notice}</div>}
+          </> })}
+        </div>
       </div>
       {beside && <div className="ri-browser-notice-space ri-browser-notice-space--row shrink-0 px-2 not-empty:border-t not-empty:py-1">{notice}</div>}
       {phone && <PhoneBar {...browser} />}
+      <ImportDialog browser={state?.profile ?? null} open={importing} onOpenChange={setImporting} site={site} onDone={imported} />
+      <ProfileNameDialog open={naming} onOpenChange={setNaming} onDone={id => pick(hasNativeProfiles() ? hereOn(id) : id)} />
     </section>
   );
 }
 
-/** In the desktop app theirs is on this computer. The one on the Home is where Ri's main chat browses, signed in as them. */
-function browserChoices(onHome: Array<BrowserChoice & { mine: boolean }>): BrowserChoice[] {
-  if (!hasNativeBrowser()) return onHome;
-  return [{ profile: HERE, name: 'Your browser' }, ...onHome.map(({ profile, name, mine }) => ({ profile, name: mine ? 'Main chat' : name }))];
+/**
+ * In the desktop app theirs are on this computer. The ones on the Home are
+ * where chats browse: the main chat in their own, and any that was asked to use
+ * another of their profiles in that. An app on a Home elsewhere opens there too.
+ */
+function browserChoices(onHome: Array<ListedBrowser & { open: boolean }>, showing?: string): BrowserChoice[] {
+  const here = hasNativeBrowser();
+  const all = hasNativeProfiles();
+  return onHome.flatMap(({ kind, profile, name, signedInAs, open }): BrowserChoice[] => {
+    if (kind === 'default') return here ? [{ profile: HERE, name, kind: 'own' }, { profile, name: 'Main chat', kind: 'agent' }] : [{ profile, name, kind: 'own' }];
+    if (kind === 'agent' || kind === 'other') return [{ profile, name, kind: 'agent', signedInAs }];
+    const theirs: BrowserChoice = { profile: all ? hereOn(profile) : profile, name, kind: kind === 'incognito' ? kind : 'own' };
+    return all && (open || profile === showing) ? [theirs, { profile, name: `Chats in ${name}`, kind: 'agent' }] : [theirs];
+  });
 }
 
 interface BrowserControls {
   /** Whether they're picking something for the chat. Null when there's no chat, or no page. */
   picking: boolean | null;
   setPicking: (on: boolean) => void;
+  /** While they pick, in place of the address and what goes with it. */
+  pickBar: React.ReactNode;
   /** Start recording the page for the chat. Null when that can't be done now. */
   record: (() => void) | null;
   stopRecording: React.ReactNode;
@@ -237,8 +339,12 @@ interface BrowserControls {
   go: (address: string) => void;
   newTab: () => void;
   target: BrowserViewTarget;
-  browsers: BrowserChoice[];
-  pick: (profile: string) => void;
+  switcher: BrowserChoicesProps;
+  incognito: boolean;
+  /** The page as wide as a phone's. Null where it can't be, or already is. */
+  phoneSize: { on: boolean; set: (on: boolean) => void } | null;
+  /** It isn't the one they're usually in, so it says so even where there's little room. */
+  marked: boolean;
   zoom: number;
   setZoom: (zoom: number) => void;
   editing: boolean;
@@ -250,6 +356,8 @@ interface BrowserControls {
   paste?: () => void;
   local?: LocalFile;
   stopAllowing?: { what: string; run: () => void };
+  /** Bring in the sign-ins of another browser. Null where there's no point, or no way. */
+  importInto: (() => void) | null;
   find: (() => void) | null;
 }
 
@@ -258,13 +366,15 @@ const PICK = 'Pick something for the chat';
 // ── A computer: tabs, then the address ──────────────────────────────────────
 
 function Toolbar({ wide, touch, ...browser }: BrowserControls & { wide: boolean; touch: boolean }) {
-  const { view: { state }, name, run, go, newTab, target, browsers, pick, editing, setEditing, url } = browser;
+  const { view, name, run, go, newTab, target, switcher, editing, setEditing, url } = browser;
+  const { state } = view;
+  const { then, onCloseAutoFocus } = useAfterMenu();
   return (
     <header className="shrink-0">
       <BrowserTabs state={state} run={run} onNewTab={newTab}>
-        {wide && state && <BrowserSwitcher name={name} profile={state.profile} browsers={browsers} onPick={pick} />}
+        {(wide || browser.marked) && (state || view.connection === 'closed') && name && <BrowserSwitcher name={name} {...switcher} />}
       </BrowserTabs>
-      <div className="ri-browser-row relative border-b border-border pb-1">
+      {browser.pickBar ? <div className="ri-browser-row border-b border-border pb-1">{browser.pickBar}</div> : <div className="ri-browser-row relative border-b border-border pb-1">
         <div className="flex shrink-0 items-center gap-0.5">
           <IconButton label="Back" tipSide="top" shortcut={HOTKEYS.navigateBack.label} disabled={!state?.canGoBack} onClick={() => run({ kind: 'back' })}><ArrowLeft /></IconButton>
           <IconButton label="Forward" tipSide="top" shortcut={HOTKEYS.navigateForward.label} disabled={!state?.canGoForward} onClick={() => run({ kind: 'forward' })}><ArrowRight /></IconButton>
@@ -277,22 +387,23 @@ function Toolbar({ wide, touch, ...browser }: BrowserControls & { wide: boolean;
         </div>
         {state?.playing && <IconButton label={browser.view.muted ? 'Unmute' : 'Mute'} tipSide="top" onClick={() => browser.view.mute(!browser.view.muted)}>{browser.view.muted ? <VolumeX /> : <Volume2 />}</IconButton>}
         {browser.stopRecording}
-        {browser.picking !== null && <IconButton label={PICK} tipSide="top" aria-pressed={browser.picking} onClick={() => browser.setPicking(!browser.picking)}><SquareDashedMousePointer /></IconButton>}
+        {browser.phoneSize?.on && <IconButton label="Phone size" tipSide="top" aria-pressed onClick={() => browser.phoneSize?.set(false)}><Smartphone /></IconButton>}
+        {browser.picking !== null && <IconButton label={PICK} tipSide="top" onClick={() => browser.setPicking(true)}><SquareDashedMousePointer /></IconButton>}
         <DownloadsButton downloads={state?.downloads ?? []} run={run} open={browser.downloadsOpen} setOpen={browser.setDownloadsOpen} local={browser.local} />
         <DropdownMenu>
           <DropdownMenuTrigger asChild><IconButton label="More" tipSide="top"><Ellipsis /></IconButton></DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56" onCloseAutoFocus={event => event.preventDefault()}>
+          <DropdownMenuContent align="end" className="w-56" onCloseAutoFocus={onCloseAutoFocus}>
             <MoreItems {...browser} keys={!touch} />
-            {!wide && browsers.length > 1 && <><DropdownMenuSeparator /><DropdownMenuLabel>Browser</DropdownMenuLabel><BrowserChoices profile={state?.profile ?? null} browsers={browsers} onPick={pick} /></>}
+            {!wide && !browser.marked && <><DropdownMenuSeparator /><DropdownMenuLabel>Browser</DropdownMenuLabel><BrowserChoices {...switcher} onNew={then(switcher.onNew)} /></>}
           </DropdownMenuContent>
         </DropdownMenu>
         {state?.loading && <div className="ri-browser-progress" aria-hidden />}
-      </div>
+      </div>}
     </header>
   );
 }
 
-function MoreItems({ view, zoom, setZoom, paste, record, stopAllowing, find, keys }: BrowserControls & { keys?: boolean }) {
+function MoreItems({ view, zoom, setZoom, phoneSize, paste, record, stopAllowing, importInto, find, incognito, keys }: BrowserControls & { keys?: boolean }) {
   const client = useQueryClient();
   const at = ZOOMS.indexOf(zoom);
   return (
@@ -305,15 +416,17 @@ function MoreItems({ view, zoom, setZoom, paste, record, stopAllowing, find, key
       </div>
       <DropdownMenuSeparator />
       <MenuAction kind="menu" leading={<TextSearch size={14} />} label="Find on page" trailing={keys && <DropdownMenuShortcut>{HOTKEYS.browserFind.label}</DropdownMenuShortcut>} disabled={!find} onSelect={() => find?.()} />
+      {phoneSize && <MenuAction kind="menu" leading={<Smartphone size={14} />} label="Phone size" trailing={phoneSize.on && <Check size={14} className="ml-auto" aria-label="On" />} onSelect={() => phoneSize.set(!phoneSize.on)} />}
       {record && <MenuAction kind="menu" leading={<Video size={14} />} label="Record for the chat" onSelect={record} />}
       {paste && <MenuAction kind="menu" leading={<ClipboardPaste size={14} />} label="Paste into the page" disabled={!view.state} onSelect={paste} />}
       {stopAllowing && <MenuAction kind="menu" leading={<Ban size={14} />} label={`Stop allowing the ${stopAllowing.what}`} onSelect={stopAllowing.run} />}
-      <MenuAction kind="menu" leading={<Trash2 size={14} />} label="Clear browsing history" disabled={!view.state}
+      {importInto && <MenuAction kind="menu" leading={<Import size={14} />} label="Import sign-ins…" onSelect={importInto} />}
+      {!incognito && <MenuAction kind="menu" leading={<Trash2 size={14} />} label="Clear browsing history" disabled={!view.state}
         onSelect={() => void view.run({ kind: 'clear-history' }).then(cleared => {
           if (!cleared) return;
           void client.resetQueries(trpc.browserView.history.pathFilter());
           toast.success('Browsing history cleared. Your sign-ins stay.');
-        })} />
+        })} />}
     </>
   );
 }
@@ -321,11 +434,12 @@ function MoreItems({ view, zoom, setZoom, paste, record, stopAllowing, find, key
 // ── A phone: the page, then one bar under the thumb ─────────────────────────
 
 function PhoneBar(browser: BrowserControls) {
-  const { view, run, go, newTab, target, browsers, pick, editing, setEditing, url, focusPage, downloadsOpen, setDownloadsOpen } = browser;
+  const { view, run, go, newTab, target, switcher, editing, setEditing, url, focusPage, downloadsOpen, setDownloadsOpen } = browser;
   const [tabsOpen, setTabsOpen] = useState(false);
   const { state } = view;
   const downloads = state?.downloads ?? [];
   const count = state?.tabs.length ?? 0;
+  if (browser.pickBar) return <div className="flex h-14 shrink-0 items-center border-t border-border px-2">{browser.pickBar}</div>;
   return (
     <>
       <nav aria-label="Browser controls" className="relative flex h-14 shrink-0 items-center gap-0.5 border-t border-border px-2">
@@ -376,12 +490,8 @@ function PhoneBar(browser: BrowserControls) {
               </div>
             ))}
             <MenuAction size="touch" className="w-full" leading={<Plus size={16} />} label="New tab" onClick={() => { newTab(); setTabsOpen(false); }} />
-            {browsers.length > 1 && (
-              <>
-                <p className="px-3 pt-4 pb-1 text-xs text-muted-foreground">Browser</p>
-                {browsers.map(browser => <MenuAction key={browser.profile} size="touch" className="w-full" selected={browser.profile === state?.profile} label={browser.name} onClick={() => { pick(browser.profile); setTabsOpen(false); }} />)}
-              </>
-            )}
+            <p className="px-3 pt-4 pb-1 text-xs text-muted-foreground">Browser</p>
+            <BrowserChoices {...switcher} touch onPick={profile => { switcher.onPick(profile); setTabsOpen(false); }} onNew={() => { setTabsOpen(false); switcher.onNew(); }} onManage={switcher.onManage && (() => { setTabsOpen(false); switcher.onManage?.(); })} />
           </div>
         </SheetContent>
       </Sheet>
@@ -391,37 +501,71 @@ function PhoneBar(browser: BrowserControls) {
 
 // ── In place of a page ──────────────────────────────────────────────────────
 
-/** A new tab: where they've been lately, one click away. */
-function StartPage({ target, name, shared, onGo }: { target: BrowserViewTarget; name: string; shared: boolean; onGo: (address: string) => void }) {
-  const { data } = useQuery(trpc.browserView.history.queryOptions({ ...target, limit: 60 }, { staleTime: 0 }));
-  const seen = new Set<string>();
+/** A new tab: what's running on the Home's computer and where they've been lately, one click away. */
+function StartPage({ target, touch, name, incognito, shared, browser, away, onImport, onGo, onApp }: { target: BrowserViewTarget; touch: boolean; name: string; incognito: boolean; shared: boolean; browser: string | null; /** They're at another computer than the Home's. */ away: boolean; onImport: (() => void) | null; onGo: (address: string) => void; onApp: (address: string) => void }) {
+  const { data, isPending } = useQuery(trpc.browserView.history.queryOptions({ ...target, limit: 60 }, { staleTime: 0 }));
+  const running = useLocalApps();
+  const apps = running.data?.apps ?? [];
+  const seen = new Set<string>(apps.map(app => new URL(app.url).host));
   const sites = (data ?? []).filter(page => {
     const { host } = new URL(page.url);
     return !seen.has(host) && !!seen.add(host);
   }).slice(0, 8);
+  // Someone who hasn't been anywhere here is signed in to everything in the browser they use every day.
+  const isNew = !!data && !data.length;
+  const { data: others } = useImportSources(browser, { enabled: isNew && !!onImport });
+  // Both at once, or the second pushes the first from under the pointer.
+  const ready = !isPending && !running.isPending;
+  const row = cn('ri-browser-suggestion hover:bg-muted', touch && 'ri-browser-suggestion--touch');
   return (
     <div data-over-page className="absolute inset-0 flex touch-auto flex-col items-center overflow-y-auto bg-background px-6 pt-[14vh] pb-20">
       <div className="w-full max-w-md">
         <h2 className="px-2.5 text-lg font-semibold text-balance">{name}</h2>
-        {sites.length ? (
-          <>
-            <p className="px-2.5 pb-3 text-sm text-muted-foreground">Recently here</p>
-            {sites.map(page => (
-              <ActionPrimitive key={page.url} className="ri-browser-suggestion hover:bg-muted" onClick={() => onGo(page.url)}>
-                <Globe size={14} className="shrink-0 text-muted-foreground" aria-hidden />
-                <span className="min-w-0 truncate">{page.title || shortUrl(page.url)} <span className="text-muted-foreground">{new URL(page.url).host.replace(/^www\./, '')}</span></span>
-              </ActionPrimitive>
-            ))}
-          </>
-        ) : <p className="px-2.5 text-sm text-pretty text-muted-foreground">{shared ? 'Sign in to a site once, and all your agents are signed in.' : 'Sites you sign in to here stay signed in.'}</p>}
+        {ready && !sites.length && <p className="px-2.5 text-sm text-pretty text-muted-foreground">{incognito ? 'You start signed out everywhere. Close the last tab and it\'s all forgotten.' : shared ? 'Sign in to a site once, and your agents are signed in too.' : 'Sites you sign in to here stay signed in.'}</p>}
+        {isNew && onImport && others?.some(({ locked }) => !locked) && <Button size="md" className="mt-4 ml-2.5" onClick={onImport}><Import size={13} />Import sign-ins from another browser</Button>}
+        {ready && apps.length > 0 && <StartSection title={away ? `Running on ${running.data!.computer}` : 'Running on this computer'}>
+          {apps.map(app => (
+            <ActionPrimitive key={app.url} className={row} onClick={() => onApp(app.url)}>
+              <AppWindow size={14} className="shrink-0 text-muted-foreground" aria-hidden />
+              <span className="min-w-0 truncate">{app.name}</span>
+              <span className="shrink-0 text-muted-foreground">{shortUrl(app.url)}</span>
+              {app.runBy && <span className="ml-auto max-w-[45%] min-w-0 truncate pl-2 text-muted-foreground">{app.runBy}</span>}
+            </ActionPrimitive>
+          ))}
+        </StartSection>}
+        {ready && sites.length > 0 && <StartSection title="Recently here">
+          {sites.map(page => (
+            <ActionPrimitive key={page.url} className={row} onClick={() => onGo(page.url)}>
+              <Globe size={14} className="shrink-0 text-muted-foreground" aria-hidden />
+              <span className="min-w-0 truncate">{page.title || shortUrl(page.url)} <span className="text-muted-foreground">{new URL(page.url).host.replace(/^www\./, '')}</span></span>
+            </ActionPrimitive>
+          ))}
+        </StartSection>}
       </div>
     </div>
   );
 }
 
-function PageCover({ view: { connection, state, error, open, run } }: { view: BrowserHandle }) {
+function StartSection({ title, children }: { title: string; children: React.ReactNode }) {
+  const id = useId();
+  return (
+    <section aria-labelledby={id} className="pt-4">
+      <h3 id={id} className="px-2.5 pb-1 text-sm text-muted-foreground">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function PageCover({ view: { connection, state, error, open, run }, incognito, back }: { view: BrowserHandle; incognito: boolean; /** To the one they're usually in. */ back?: () => void }) {
   const slow = useLasting(connection === 'connecting' && !state, 400);
-  if (connection === 'closed') return <Cover title="The browser is closed" detail="Its tabs and sign-ins are kept." action={<Button variant="primary" size="md" onClick={open}>Open it again</Button>} />;
+  // Long enough to hear that it was deleted instead, and nothing of it was kept.
+  const closed = useLasting(connection === 'closed', 300);
+  if (connection === 'closed' && !closed) return null;
+  if (closed && incognito) return <Cover title="Incognito is closed" detail="Nothing from it was kept." action={<div className="flex flex-wrap justify-center gap-2">
+    <Button size="md" onClick={open}>Open a new one</Button>
+    {back && <Button variant="primary" size="md" onClick={back}>Back to your browser</Button>}
+  </div>} />;
+  if (closed) return <Cover title="The browser is closed" detail="Its tabs and sign-ins are kept." action={<Button variant="primary" size="md" onClick={open}>Open it again</Button>} />;
   if (!state) {
     if (error) return <Cover title="The browser didn't open" detail={error} action={<Button size="md" onClick={open}>Try again</Button>} />;
     return slow ? <Cover icon={<Loader2 size={18} className="animate-spin motion-reduce:animate-none" />} title="Opening the browser" /> : null;

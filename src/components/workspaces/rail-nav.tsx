@@ -3,7 +3,7 @@
 import { RailRows, type RailPlace } from '@/components/home/home-navigation';
 export type { RailPlace } from '@/components/home/home-navigation';
 import { openCodeReview, useCodeReviewOpen } from '@/lib/client/code-review';
-import { Calendar, Clock, GitPullRequest, Plus, Search, SquareKanban } from 'lucide-react';
+import { Calendar, Clock, GitPullRequest, NotebookText, Plus, Search, SquareKanban } from 'lucide-react';
 import { useAppPlaces } from '@/components/apps/use-app-places';
 import { usePrefetchDayShape } from '@/hooks/use-day-shape';
 import { useRunsStats } from '@/hooks/use-runs-stats';
@@ -14,6 +14,7 @@ import { openBoard, useTaskBoardOpen } from '@/lib/client/task-board';
 import { openLauncher } from './launcher/launcher-store';
 import { openChatSearch } from './chat-search-store';
 import { HOTKEYS } from '@/constants/commands';
+import { useNeedsYouCount } from '@/components/dashboard/home-bar';
 import { useDashboard } from '@/contexts/dashboard-context';
 
 
@@ -29,7 +30,7 @@ export { RailIconButton } from './rail-icon-button';
  *     chats (every transcript, in a modal). First under the home row and
  *     fixed there, the way New chat and Search sit at the top of a chat
  *     app's sidebar.
- *   - **Places**: Apps (`use-app-places.tsx`), Board, Calendar, Code review, then
+ *   - **Places**: Apps (`use-app-places.tsx`), Board, Calendar, Notes & tasks, Code review, then
  *     Schedules and Triggers. They scroll away with the list. Code review
  *     opens beside the chat. A place with a
  *     `flyout` (Apps) opens its list beside the rail instead, on hover or
@@ -55,23 +56,24 @@ export function useRailPlaces({
   const activeRuns = runs?.activeRuns ?? 0;
   const running = activeRuns > 0 ? `${activeRuns} run${activeRuns === 1 ? '' : 's'} active` : null;
   const apps = useAppPlaces();
-  const { homeTabs } = useDashboard();
-
-  // With Home's three tabs on, Board is always in the top bar.
-  const board: RailPlace[] = homeTabs ? [] : [{
-    id: 'board',
-    label: 'Board',
-    title: 'Board',
-    icon: SquareKanban,
-    onClick: () => openBoard(),
-    active: boardOpen,
-    // Agent Activity, then Tasks, the order of the Board's views.
-    shortcuts: [HOTKEYS.agentBoard.label, HOTKEYS.taskBoard.label],
-  }];
+  const { activeView, openDocuments, homeTabs, homeTab, openHomeTab } = useDashboard();
+  // Home's own tabs carry the count while you're there, so it's in one place at a time (docs/home-tabs.md).
+  const needsYou = useNeedsYouCount();
+  const waiting = homeTabs && homeTab === null ? needsYou : 0;
 
   return [
     ...apps,
-    ...board,
+    {
+      id: 'board',
+      label: 'Board',
+      title: waiting > 0 ? `Board: ${waiting} ${waiting === 1 ? 'needs' : 'need'} you` : 'Board',
+      icon: SquareKanban,
+      onClick: homeTabs ? () => openHomeTab('board') : () => openBoard(),
+      active: homeTabs ? homeTab === 'board' : boardOpen,
+      ...(waiting > 0 ? { count: waiting, tone: 'attention' as const, countOnIcon: true } : {}),
+      // Agent Activity, then Tasks, the order of the Board's views.
+      shortcuts: [HOTKEYS.agentBoard.label, HOTKEYS.taskBoard.label],
+    },
     {
       id: 'calendar',
       label: 'Calendar',
@@ -82,6 +84,15 @@ export function useRailPlaces({
       onIntent: () => prefetchCalendar(mondayOf(todayLocalDate()), 7),
       active: calendarOpen,
       shortcuts: [HOTKEYS.calendar.label],
+    },
+    {
+      id: 'documents',
+      label: 'Notes & tasks',
+      title: 'Notes & tasks',
+      icon: NotebookText,
+      onClick: openDocuments,
+      active: activeView.kind === 'documents',
+      shortcuts: [HOTKEYS.documents.label],
     },
     {
       id: 'code-review',

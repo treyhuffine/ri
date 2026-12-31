@@ -9,6 +9,7 @@ import { atomicWriteFileAsync } from '@/lib/config/atomic-write';
 import { getBrowserProfileDir } from '@/lib/config/paths';
 import { processState } from '@/lib/process-state';
 import { untraced } from '@/lib/utils/untraced';
+import { INCOGNITO } from './agent-profile';
 import { resolveProfile } from './config';
 
 export interface BrowserHistoryEntry {
@@ -75,7 +76,7 @@ function save(store: Store): Promise<void> {
 /** Call when a page is reached or its title changes, never per picture. */
 export function recordBrowserVisit(profile: string, url: string, title: string, now = Date.now()): void {
   const normalized = webUrl(url);
-  if (!normalized) return;
+  if (!normalized || profile === INCOGNITO) return;
   const store = storeFor(profile);
   const previous = store.entries.get(normalized);
   store.entries.delete(normalized);
@@ -100,6 +101,13 @@ export async function clearBrowserHistory(profile: string): Promise<void> {
   const store = storeFor(profile);
   store.entries.clear();
   await save(store);
+}
+
+/** Its profile was deleted, and the file goes with it. */
+export function forgetBrowserHistory(profile: string): void {
+  const store = storeFor(profile);
+  if (store.timer) clearTimeout(store.timer);
+  stores.delete(store.file);
 }
 
 /** Await this before the browser closes, when a pending visit must be on disk. */

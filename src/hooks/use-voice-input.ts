@@ -229,6 +229,20 @@ function accessTo(model: string, status: ProviderStatus | null, serverSpeech: bo
 }
 
 /**
+ * Whether this browser can be spoken to with what's set up now, for the
+ * places that offer to set voice up. Null until that's known.
+ */
+export function useVoiceAccess(): { ready: boolean; reason: string | null; needsModel: boolean } | null {
+  const serverSpeech = usePersonalServices();
+  const { data: userState } = useUserState();
+  const { status, known } = useProviderStatus();
+  if (!known || userState === undefined) return null;
+  const model = serverSpeech ? effectiveVoiceModel(userState.voiceModel, status?.local.managedModels) : 'web/speech-recognition';
+  const { mode, reason, needsModel = false } = accessTo(model, status, serverSpeech);
+  return { ready: mode !== null, reason, needsModel };
+}
+
+/**
  * `chat`: whose box this is. What's said in it stays with it. When the box
  * moves on before the words are there, `save` puts them in that chat's draft.
  */

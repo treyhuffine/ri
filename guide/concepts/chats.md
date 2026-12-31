@@ -92,15 +92,17 @@ The top bar sorts your chats so you can see at a glance what needs you: **Needs 
 
 When several agents have come back to you, going to each chat and back takes longer than the answers do. Home can show them all on one board instead. This is a trial and starts off. To try it, open **Settings**, then **General**, and turn on **Three tabs**. The choice belongs to the browser or app you set it in, and turning it off puts Home back as it was.
 
-Home then has three tabs, at the top on a computer and at the bottom on a phone:
+Home then has three tabs, at the top of the page on a computer and at the bottom on a phone:
 
 - **Today:** your main chat, with the [deck](/docs/concepts/deck) beside it.
-- **Board:** what your agents need from you. The number on the tab is how many are waiting.
+- **Board:** what your agents need from you. The number on the tab is how many are waiting. In a chat, the number is on **Board** in the rail, which takes you back here.
 - **My work:** your own tasks, with your notes or stream beside them.
 
 **Board** has three columns. **Needs you** holds questions an agent is stopped on and anything a chat asked for when it finished, with the quick ones first. **Finished** holds new replies that ask nothing. **Working** shows who's in the middle of something. Each card says what the chat needs, how much of your time it takes, and why it matters.
 
 Click a card and its chat slides over the board. Once you answer, the next one comes up, and after the last you're back at the board. The arrows at the top move through the column without answering. **Full view** opens the chat by itself, and Back returns you to the board.
+
+Cards move as your chats do. Answer one and it goes over to **Working** once its agent starts. When an agent finishes, its card comes back to **Finished** or **Needs you**.
 
 On a computer, point at a card for a shorter way:
 
@@ -148,7 +150,7 @@ A handoff stays the last thing in the chat, so a finished command never sits bet
 
 A chat that finishes something you'll check, use, or decide on hands it off to you. The chat's last message tells you everything that matters: what it did or found, what that means, and what it needs from you. The handoff under it adds ways to open the work, check it, and act on it in a minute, without reading back through the chat. If that last message only points at the handoff, the handoff shows its own summary too:
 
-- **Open it.** Buttons for the work itself. **Open locally** shows on the computer running it, and a link that opens on any device shows everywhere. The pull request shows its live checks, and a published package or document has its own button.
+- **Open it.** Buttons for the work itself. A link to an app on your Home's computer opens in [Browser](/docs/guides/browser) when you're on another device. The pull request shows its live checks, and a published package or document has its own button.
 - **Open preview** starts the app when you open it, even after the chat has finished or Ri has stopped an idle preview. It opens in the chat's **Preview** tab, on the page the agent wants you to see, and shows the app as it is now in the chat's folder. From Results, it takes you to the chat. To open it on another device, set up remote previews first.
 - **Open** on an HTML file shows the copy saved with the handoff, at full height beside the chat, so you can read it and keep talking. Choose **Large** at the top for more room. On a phone it opens large. A self-contained demo works without a running app or a public link. The download button saves the original file.
 - Open **Agent checks** at the top to see what the agent checked, what it couldn't test, and details like the branch and commits. On a narrow screen, look for the check count. If the agent listed no checks, the button says **Details**.

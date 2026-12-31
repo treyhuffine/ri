@@ -26,8 +26,10 @@ const STUBS = `
   export const usePathname = () => '/';
   export const useRouter = () => ({ push() {}, replace() {} });
   export const SPLIT_HANDLE = '';
+  const nowhere = { getItem: () => null, setItem() {} };
+  export const useSplitStorage = () => nowhere;
   export const PanelLayout = ({ only }) => <p>{only ? 'Chat and deck' : 'Home as it was'}</p>;
-  export const ContentPanel = ({ mobileTab, only }) => <p>Panel: {mobileTab ?? only.join(' or ')}</p>;
+  export const ContentPanel = ({ mobileTab, only }) => <p>Panel: {mobileTab ?? 'shown'}</p>;
   export function AgentBesideChat({ chatId, onOpenFull }) {
     const place = useAnswerPlace();
     const qc = useQueryClient();
@@ -59,7 +61,6 @@ beforeAll(async () => {
     import { useRailContextHydrate } from '@/hooks/use-rail-context-hydrate';
     import { useViewportTier } from '@/hooks/use-viewport-tier';
     import { HomeTabScreen } from '@/components/dashboard/home-tabs';
-    import { HomeTabsNav } from '@/components/dashboard/home-tabs-nav';
     import { MobileTabBar } from '@/components/mobile/mobile-tab-bar';
     import { PanelLayout } from '@/components/dashboard/panel-layout';
     function Page() {
@@ -69,7 +70,6 @@ beforeAll(async () => {
       const narrow = tier === 'desktop' ? undefined : tier;
       window.home = home;
       return <div className="flex h-dvh flex-col">
-        {home.homeTabs && !narrow && <header><HomeTabsNav /></header>}
         <main className="flex min-h-0 flex-1 flex-col">
           {home.activeSessionId ? <p>Page: {home.activeSessionId} <button onClick={home.goHome}>Close chat</button></p>
             : tier && (home.homeTab ? <HomeTabScreen narrow={narrow} /> : <PanelLayout />)}
@@ -95,6 +95,8 @@ let running: Set<string>;
 let sent: Sent[];
 let answered: unknown[];
 let failSend: boolean;
+/** Its agent takes a while to start: the message is in, and nothing runs yet. */
+let startsLate: boolean;
 let cards: Record<string, object>;
 let asked: Record<string, object>;
 let unknown: string[];
@@ -126,6 +128,7 @@ beforeEach(() => {
   unknown = [];
   errors.length = 0;
   failSend = false;
+  startsLate = false;
   asked = { page: { pulls: [pull('acme/site', 12)], over: false } };
   cards = {
     sync: { lastReply: 'Fixed on two commits. All six tests pass.', nextStep: null, decision: { question: 'Open the PR, or test it first?', options: [{ label: 'Open the PR', message: 'Open the PR now.', recommended: true }, { label: 'Test it first', message: 'Test it on a phone first.' }] } },
@@ -137,7 +140,7 @@ beforeEach(() => {
 const pull = (repo: string, number: number, state = 'OPEN') => ({ repo, number, url: `https://example.com/${repo}/pull/${number}`, state, checks: 'SUCCESS' });
 const find = (id: string) => rows.find((r) => r.id === id)!;
 /** A message reached a chat: its ask is answered, it's read, and its agent is on it. */
-function take(id: string) { Object.assign(find(id), { turnStatus: null, waitingOn: undefined, lastViewedAt: day(0) }); pending.delete(id); running.add(id); }
+function take(id: string) { Object.assign(find(id), { turnStatus: null, waitingOn: undefined, lastViewedAt: day(0) }); pending.delete(id); if (!startsLate) running.add(id); }
 
 async function home(route: Route) {
   const url = new URL(route.request().url());
@@ -170,8 +173,8 @@ async function home(route: Route) {
   }
 }
 
-async function open(search = '?home=board', { width = 1280, height = 1000, storage = { 'ri.home.tabs': '1' } as Record<string, string> } = {}): Promise<Page> {
-  const context = await fixture.browser.newContext({ viewport: { width, height } });
+async function open(search = '?home=board', { width = 1280, height = 1000, storage = { 'ri.home.tabs': '1' } as Record<string, string>, reducedMotion = 'no-preference' as 'no-preference' | 'reduce' } = {}): Promise<Page> {
+  const context = await fixture.browser.newContext({ viewport: { width, height }, reducedMotion });
   await context.addInitScript((saved) => { for (const [key, value] of Object.entries({ 'ri.client.apiTransport': 'http', ...saved })) if (localStorage.getItem(key) === null) localStorage.setItem(key, value); }, storage);
   const page = await context.newPage();
   testTimeouts(page, 8_000);
@@ -253,12 +256,12 @@ it('goes between its three tabs, and Back, reload and closing a chat come back t
   await page.goBack();
   await page.getByText('Chat and deck').waitFor();
 
-  // A chat's own page has the tabs too, none of them pressed, and closing it goes back to Board.
+  // The tabs are Home's: a chat's own page has none, and closing it goes back to Board.
   await page.goForward();
   await card(page, 'Landing page').getByRole('button', { name: 'Merge PR #12', exact: true }).click();
   await page.getByRole('button', { name: 'Full view' }).click();
   await page.getByText('Page: page').waitFor();
-  expect(await page.getByRole('group', { name: 'Home' }).locator('[aria-pressed="true"]').count()).toBe(0);
+  expect(await page.getByRole('group', { name: 'Home' }).count()).toBe(0);
   await page.getByRole('button', { name: 'Close chat' }).click();
   await column(page, 'Needs you').waitFor();
   expect(await address(page, 'chat')).toBeNull();
@@ -466,6 +469,122 @@ it('is Home as it was until the trial is turned on', async () => {
   expect(await page.getByRole('group', { name: 'Home' }).count()).toBe(0);
   expect(await column(page, 'Needs you').count()).toBe(0);
   await page.context().close();
+});
+
+// ─── Motion ───────────────────────────────────────────────────
+
+interface Seen { copies: number; at: number[]; slid: boolean }
+/** Watch every frame from here: what travels over the board, where it is, and whether anything slides within a column. */
+const watch = (page: Page) => page.evaluate(() => {
+  const seen = { copies: 0, at: [] as number[], slid: false };
+  Object.assign(window, { seen });
+  const look = () => {
+    const over = [...document.querySelector('[data-board-motion]')?.children ?? []];
+    seen.copies = Math.max(seen.copies, over.length);
+    if (over[0]) seen.at.push(over[0].getBoundingClientRect().left);
+    seen.slid ||= document.getAnimations().some((animation) => animation.id === 'board-shift');
+    requestAnimationFrame(look);
+  };
+  look();
+});
+const seen = (page: Page) => page.evaluate(() => (window as unknown as { seen: Seen }).seen);
+const left = async (page: Page, name: string) => (await column(page, name).locator('[data-board-list]').boundingBox())!.x;
+/** Whether what travelled has landed: nothing left over the board, and the card itself showing. */
+const landed = async (page: Page, title: string) => {
+  await expect.poll(async () => (await seen(page)).copies).toBe(1);
+  await expect.poll(() => page.locator('[data-board-motion] > *').count()).toBe(0);
+  expect(await card(page, title).evaluate((one) => getComputedStyle(one).opacity)).toBe('1');
+};
+
+it('takes a card to its new column, from where it was, and closes the gap behind it', async () => {
+  const page = await open();
+  await card(page, 'Photo cleanup').getByText('Cleaned up two hundred').waitFor();
+  const [from, to] = [await left(page, 'Needs you'), await left(page, 'Working')];
+  await watch(page);
+  Object.assign(find('sync'), { turnStatus: null });
+  running.add('sync');
+  await changed(page);
+  await expect.poll(() => titles(page, 'Working')).toEqual(['Fix the sync', 'Slow tests']);
+  await landed(page, 'Fix the sync');
+  const { at, slid } = await seen(page);
+  // It starts out of the column it left, only ever goes toward the one it's going to, and ends in it.
+  expect(at[0]).toBeGreaterThanOrEqual(from - 1);
+  expect(at[0]).toBeLessThan(from + (to - from) / 2);
+  expect(at).toEqual(at.toSorted((a, b) => a - b));
+  expect(at.at(-1)).toBeGreaterThan(from + (to - from) * 0.9);
+  expect(slid).toBe(true);
+  await closed(page);
+});
+
+it('keeps an answered card where it is until its agent starts, then takes it from there', async () => {
+  startsLate = true;
+  const page = await open();
+  const box = await reply(page, 'Landing page');
+  await box.fill('Merge it');
+  await watch(page);
+  await box.press('Enter');
+  await card(page, 'Landing page').getByText("Sent. It's on it.").waitFor();
+  await changed(page);
+  await expect.poll(() => tab(page, 'Board, 3 need you').count()).toBe(1);
+  // It says what it said, in its place, with nothing left to press.
+  expect(await titles(page, 'Needs you')).toEqual(['Seed order', 'Fix the sync', 'Landing page', 'Price tiers']);
+  await card(page, 'Landing page').getByText('Merge PR #12').waitFor();
+  expect((await seen(page)).copies).toBe(0);
+  running.add('page');
+  await changed(page);
+  await column(page, 'Working').getByRole('article', { name: 'Coffee shop: Landing page' }).waitFor();
+  await landed(page, 'Landing page');
+  expect(await titles(page, 'Needs you')).toEqual(['Seed order', 'Fix the sync', 'Price tiers']);
+  // Done already, and read: it's nowhere on the board, not back where it was answered.
+  running.delete('page');
+  await changed(page);
+  await card(page, 'Landing page').waitFor({ state: 'detached' });
+  await closed(page);
+});
+
+it('moves an answered card once, when the list still has its last reply as new', async () => {
+  startsLate = true;
+  const asNew = unread(2);
+  Object.assign(find('page'), asNew);
+  const page = await open();
+  const box = await reply(page, 'Landing page');
+  await box.fill('Merge it');
+  await box.press('Enter');
+  await card(page, 'Landing page').getByText("Sent. It's on it.").waitFor();
+  Object.assign(find('page'), asNew);
+  await changed(page);
+  await expect.poll(() => tab(page, 'Board, 3 need you').count()).toBe(1);
+  expect(await titles(page, 'Finished')).toEqual(['Green stock', 'Photo cleanup']);
+  await watch(page);
+  running.add('page');
+  await changed(page);
+  await column(page, 'Working').getByRole('article', { name: 'Coffee shop: Landing page' }).waitFor();
+  await landed(page, 'Landing page');
+  await closed(page);
+});
+
+it("doesn't move anything as it loads, when a lot has changed, or for someone who asked for less motion", async () => {
+  let page = await open();
+  await watch(page);
+  await card(page, 'Photo cleanup').getByText('Cleaned up two hundred').waitFor();
+  await page.waitForTimeout(400);
+  expect(await seen(page)).toEqual({ copies: 0, at: [], slid: false });
+  // Away for lunch: five chats have moved on at once.
+  for (const id of ['sync', 'page', 'plan', 'stock', 'photos']) take(id);
+  await changed(page);
+  await expect.poll(() => titles(page, 'Working')).toHaveLength(6);
+  expect(await seen(page)).toEqual({ copies: 0, at: [], slid: false });
+  await closed(page);
+
+  rows.push(row('late', 'Late one', 1, ask('Pick a color', 1)));
+  page = await open('?home=board', { reducedMotion: 'reduce' });
+  await card(page, 'Late one').waitFor();
+  await watch(page);
+  take('late');
+  await changed(page);
+  await column(page, 'Working').getByRole('article', { name: 'Coffee shop: Late one' }).waitFor();
+  expect(await seen(page)).toEqual({ copies: 0, at: [], slid: false });
+  await closed(page);
 });
 
 it('has the same three tabs on a phone, a column at a time, with a chat over all of it', async () => {

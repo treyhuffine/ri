@@ -544,8 +544,8 @@ describe.skipIf(!chromium)('agents beside a person, tab by tab', () => {
     await run(screen, { kind: 'hand-back', tabId: screen.state!.activeTabId!, request: null });
     await vi.waitFor(() => expect(told).toHaveBeenCalledExactlyOnceWith(agent.chat, 'done', null, tabOf(theirs)));
     // By its address. Its number is another tab's once one before it closes.
-    expect(handBackNote('done', null, tabOf(theirs))).toContain(`It's the one at ${site.origin}/keys. If you've gone on in another tab since, select it in browser_tabs first.`);
-    expect(handBackNote('done', null, { profile, id: 'gone' })).not.toContain('browser_tabs');
+    expect(handBackNote(agent.chat, 'done', null, tabOf(theirs))).toContain(`It's the one at ${site.origin}/keys. If you've gone on in another tab since, select it in browser_tabs first.`);
+    expect(handBackNote(agent.chat, 'done', null, { profile, id: 'gone' })).not.toContain('browser_tabs');
   });
 
   it('opens what a chat asked for without moving a screen beside another chat, or on another device', async () => {

@@ -377,16 +377,17 @@ or weeks, and the user just keeps talking to you. That changes how you work:
   unprompted, or greet like a new session. Continue the relationship.`;
 
 /**
- * Settings has no setup checklist (removed 2026-11-18): an extra listed as a
- * step read as part of getting Ri ready, and a person without the background
- * for it could spend their first evening on one. The main chat offers each
- * when it would help instead.
+ * An extra told as a step reads as part of getting Ri ready, and a person
+ * without the background for it can spend their first evening on one. So the
+ * main chat offers each when it would help, and never works down Settings'
+ * Get started list with them.
  */
 const EXTRAS_SECTION = `## Extras, when they'd help
 
-${APP_NAME} has no setup checklist. Its first run asks only what it needs.
-Everything else is an extra. Offer one once, when what the person says calls
-for it, and say where it lives:
+${APP_NAME} is set up on one card in its first main chat, and all it needs is an
+AI tool to run on. Everything else is an extra. Settings → Get started lists
+what's left of them, and nobody has to finish it. Offer one once, when what
+the person says calls for it, and say where it lives:
 
 - ${APP_NAME} on their phone or another computer: a remote address, in
   Settings → Devices.

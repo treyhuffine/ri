@@ -26,6 +26,8 @@ import { fileSizeLabel, MAX_VIEW_DOWNLOAD_BYTES, saveViewDownload, viewDownload,
 import { ConnectedViewForms } from './form/view-forms';
 import { isHubAuthorization, useHubConnect } from '@/components/apps/hub-connect';
 import { useNoticeTimeout } from './notice-timeout';
+import { DictationCard, type PendingDictation } from './dictation';
+import { useCoveredBottom } from '@/hooks/use-covered-bottom';
 import { OperationPreview } from './operation-preview';
 
 type OpenView = RouterOutputs['connectedApps']['open'];
@@ -204,6 +206,7 @@ function MountedView({view, expanded, deepLink, onExpand}: {view: OpenView; expa
   const [height, setHeight] = useState(420);
   const [pending, setPending] = useState<Pending | null>(null);
   const [saving, setSaving] = useState<PendingSave | null>(null);
+  const [dictation, setDictation] = useState<PendingDictation | null>(null);
   const [ready, setReady] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const dismissNotice = useCallback(() => setNotice(null), []);
@@ -258,6 +261,16 @@ function MountedView({view, expanded, deepLink, onExpand}: {view: OpenView; expa
       if (signal.aborted) { abort(); return; }
       offered = {file, finish: save => { signal.removeEventListener('abort', abort); offered = null; setSaving(null); resolve(save); }};
       signal.addEventListener('abort', abort, {once: true}); setSaving(offered);
+    });
+    // The page has one microphone, so a view asks for one dictation at a time.
+    let speaking: PendingDictation | null = null;
+    const listen = (tapped: boolean, signal: AbortSignal) => new Promise<string | null>((resolve, reject) => {
+      if (speaking) { reject(new Error('Finish what is being said first')); return; }
+      const over = () => { signal.removeEventListener('abort', abort); speaking = null; setDictation(null); };
+      const abort = () => { over(); reject(new Error('The app stopped listening')); };
+      if (signal.aborted) { reject(new Error('The app stopped listening')); return; }
+      speaking = {id: crypto.randomUUID(), tapped, finish: (text, notice) => { over(); resolve(text); if (notice && !disposed) setNotice(notice); }};
+      signal.addEventListener('abort', abort, {once: true}); setDictation(speaking);
     });
     const host = new AppViewController(frame, {
       call: async (name, input, signal, meta) => {
@@ -352,6 +365,8 @@ function MountedView({view, expanded, deepLink, onExpand}: {view: OpenView; expa
         saveViewDownload(file);
         return true;
       },
+      // `ri/dictate`: Ri listens and turns it into words. The app gets the words, never the microphone (docs/connected-mcp-apps.md, "Voice and photos").
+      dictate: ({tapped}, signal) => listen(tapped, signal),
       ...(view.chatId ? {displayMode: (mode: 'inline' | 'fullscreen' | 'pip') => onExpandRef.current(mode)} : {}),
     });
     controller.current = host;
@@ -383,7 +398,7 @@ function MountedView({view, expanded, deepLink, onExpand}: {view: OpenView; expa
       const keep = scope === null && revision && attached
         ? {reference: {viewId: view.id, revision}, clear: async () => { await trpcClient.connectedApps.clearContext.mutate({viewId: view.id}); }}
         : undefined;
-      disposed = true; clearTimeout(timer); unregister?.(keep); waiting?.finish(false); offered?.finish(false); controller.current = null;
+      disposed = true; clearTimeout(timer); unregister?.(keep); waiting?.finish(false); offered?.finish(false); speaking?.finish(null); controller.current = null;
       for (const [uri, stop] of watching) { stop.abort(); void trpcClient.connectedApps.files.unsubscribe.mutate({viewId: view.id, uri}).catch(() => {}); }
       void host.dispose();
     };
@@ -399,6 +414,16 @@ function MountedView({view, expanded, deepLink, onExpand}: {view: OpenView; expa
     void trpcClient.connectedApps.navigate.mutate({viewId: view.id, deepLink}).catch(error => setError(error instanceof Error ? error.message : 'The link could not open'));
   }, [deepLink, view.id, view.kind]);
   useEffect(() => controller.current?.displayMode(expanded ? 'fullscreen' : 'inline'), [expanded]);
+  // A phone's keyboard covers the bottom of a full-screen app, and its frame can't tell. It's told as MCP Apps'
+  // `safeAreaInsets`, so an app keeps its own bottom row above the keyboard.
+  const covered = useCoveredBottom(mount);
+  const inset = expanded ? covered : 0;
+  const sentInset = useRef(0);
+  useEffect(() => {
+    if (!ready || sentInset.current === inset) return;
+    sentInset.current = inset;
+    controller.current?.hostContextChanged({safeAreaInsets: {top: 0, right: 0, bottom: inset, left: 0}});
+  }, [inset, ready]);
   return <div className="relative flex min-h-0 flex-1 flex-col">
     {pending && <ApprovalCard key={pending.ids.join(',')} app={view.app} pending={pending} />}
     {saving && !pending && <SaveCard app={view.app} pending={saving} />}
@@ -416,6 +441,7 @@ function MountedView({view, expanded, deepLink, onExpand}: {view: OpenView; expa
     {/* Inline, the frame is exactly the height the view reports (the host clamps it to 160 to 900 px), capped
         at 80% of the window, and the view scrolls inside only past that. It must not flex: a 0% flex basis in an
         auto-height column resolves to this empty div's content, which collapsed every view to its minimum. */}
+    {dictation && <DictationCard key={dictation.id} app={view.app} pending={dictation} covered={covered} />}
     <div ref={mount} style={expanded ? undefined : {height, maxHeight: 'min(900px, 80vh)'}} className={expanded ? 'min-h-[240px] flex-1' : 'shrink-0'}/>
   </div>;
 }

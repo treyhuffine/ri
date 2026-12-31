@@ -43,8 +43,8 @@ function noteKindSql(kind: NoteKind, alias: string): string {
  * When a record's content last changed, as SQL over its row: its newest
  * version, or when it was made. A team's record saved here gets no version
  * when the team edits it, so it goes by when the team last changed it too.
- * Never `updated_at`, which opening a record or moving it in a list bumps
- * (docs/search.md). One format out, whichever way each was stored.
+ * Never `updated_at`, which moving a record in a list bumps, as opening one
+ * used to (docs/search.md). One format out, whichever way each was stored.
  */
 function changedAtSql(type: SearchHit['entityType'], alias: string): string {
   const instant = (value: string) => `strftime('%Y-%m-%dT%H:%M:%fZ', ${value})`;

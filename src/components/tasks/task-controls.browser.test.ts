@@ -18,7 +18,7 @@ beforeAll(async()=>{if(!enabled)return;fixture=await browserFixture(`
  'launcher/launcher-store':`export const openLauncher=seed=>window.launches.push(seed);`,
  // Send to chat and Copy link have their own test (record-share.browser.test.ts).
  'entities/record-share':`export const useRecordShare=()=>({items:null,onCloseAutoFocus(){},window:null});`,
- 'home/home-context':`export const useHomeContext=()=>({capabilities:{runTeamAgent:true},executionChoices:[{audience:'team',available:!new URLSearchParams(location.search).has('noTeam')}]});export const useOptionalHomeContext=useHomeContext;`,
+ 'home/home-context':`export const useHomeContext=()=>({home:{id:'home',kind:'personal',name:'Home'},capabilities:{runTeamAgent:true},executionChoices:[{audience:'team',available:!new URLSearchParams(location.search).has('noTeam')}]});export const useOptionalHomeContext=useHomeContext;`,
  'hooks/use-home-execution-choices':`export const useHomeExecutionChoices=()=>({data:[{audience:'team',available:!new URLSearchParams(location.search).has('noTeam')}]});`,
  'space-root':`export const useSpace=()=>({id:'team',status:'active'});`,
  'shared/area-select':`export const AreaSelect=()=>null;`,

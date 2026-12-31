@@ -45,7 +45,7 @@ beforeAll(async () => {
         }catch(error){observer.error(error);}
       });
       export const trpcClient=createTRPCClient({links:[link]});
-      export const terminalTRPCClient=trpcClient;export const browserTRPCClient=trpcClient;
+      export const terminalTRPCClient=trpcClient;export const browserTRPCClient=trpcClient;export const voiceTRPCClient=trpcClient;
       export const trpc=createTRPCOptionsProxy({client:trpcClient,queryClient:new QueryClient()});`
       : args.path === 'next/link' ? 'import {createElement} from "react";export default function Link({prefetch,replace,scroll,...props}){return createElement("a",props)}'
         : 'export const useRouter=()=>({push(){},replace(){},refresh(){}});export const useSearchParams=()=>new URLSearchParams();export const usePathname=()=>"/";' }));
@@ -108,6 +108,23 @@ describe('a message', () => {
 });
 
 describe('changing a message', () => {
+  it('opens the same words in another window, and closes there once it is over here', async () => {
+    const page = await open('view=original');
+    const [second] = await Promise.all([page.context().waitForEvent('page'), page.evaluate(() => { window.open(location.href, '_blank', 'popup,width=900,height=760'); })]);
+    await second.locator('[data-event-id]').first().waitFor({ timeout: 10_000 });
+    await edit(page);
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('Rewritten here');
+    await edit(second);
+    await expect.poll(() => box(second).innerText()).toBe('Rewritten here');
+    expect(await box(page).innerText()).toBe('Rewritten here');
+
+    await editor(page).getByRole('button', { name: 'Cancel' }).click();
+    await expect.poll(() => editor(second).count()).toBe(0);
+    expect(await second.evaluate(() => Object.keys(localStorage).filter(key => key.includes('edit:')))).toEqual([]);
+    await page.context().close();
+  });
+
   it('opens where it is, and leaves everything alone until it\'s sent', async () => {
     const page = await open('view=original');
     const words = await page.locator('[data-event-id="two-ask"] [data-slot="message-content"], [data-event-id="two-ask"]').first().innerText();

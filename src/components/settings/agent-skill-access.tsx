@@ -4,7 +4,7 @@ import { Button } from '@/components/system/button';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { listJoin } from '@/components/chat/onboarding/onboarding-flow';
+import { listJoin } from '@/lib/utils/list-join';
 import { APP_NAME, APP_SHORT_ID } from '@/constants/app';
 import { apiErrorText } from '@/lib/api/client';
 import { HARNESS_IDS, HARNESS_REGISTRY } from '@/lib/harness/registry';

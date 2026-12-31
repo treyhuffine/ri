@@ -1,23 +1,23 @@
 /**
- * What a phone needs to use this Ri, for the first run's phone offer and the
- * remote address setup it links to. Client-safe: plain data in, no server.
+ * What a phone needs to use this Ri, for the setup card's phone line and
+ * the remote address setup it links to. Client-safe: plain data in, no server.
  */
 import type { DeviceView } from '@/lib/api/devices';
 
 /**
- * A phone that has paired: one of this Ri's phones whose key has been used.
- * A pairing link made but never opened doesn't count, and neither does a
- * removed device or a revoked key.
+ * The phone that has paired: one of this Ri's phones whose key has been used,
+ * the latest when there are several. A removed device or a revoked key
+ * doesn't count, and neither does a key nothing has signed in with.
  */
-export function hasPairedPhone(devices: readonly DeviceView[]): boolean {
-  return devices.some((device) => isPairedPhone(device));
+export function pairedPhone(devices: readonly DeviceView[]): DeviceView | null {
+  const lastUsed = (device: DeviceView) => device.keys.reduce((latest, key) => (!key.revokedAt && key.lastUsedAt && key.lastUsedAt > latest ? key.lastUsedAt : latest), '');
+  return devices
+    .filter((device) => !device.isHome && device.kind === 'phone' && device.status === 'active' && lastUsed(device) !== '')
+    .sort((a, b) => lastUsed(b).localeCompare(lastUsed(a)))[0] ?? null;
 }
 
-export function isPairedPhone(device: DeviceView): boolean {
-  return !device.isHome
-    && device.kind === 'phone'
-    && device.status === 'active'
-    && device.keys.some((key) => !key.revokedAt && !!key.lastUsedAt);
+export function hasPairedPhone(devices: readonly DeviceView[]): boolean {
+  return pairedPhone(devices) !== null;
 }
 
 /**

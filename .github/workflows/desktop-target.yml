@@ -45,7 +45,7 @@ jobs:
       - run: pnpm ts
         # The full app type graph exceeds Node's 2 GiB default on macOS runners.
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
+          NODE_OPTIONS: --max-old-space-size=6144
       # Checks runs this suite on every pull request. Here the runners are two to three times
       # slower, and each run timed out a different browser test (a 5 s wait, a 30 s test) on a
       # different platform, which skipped every desktop step after it. A real failure fails all
@@ -83,7 +83,7 @@ jobs:
         run: node -e 'const assert = require("node:assert/strict"); assert.equal(process.platform, process.env.EXPECTED_PLATFORM); assert.equal(process.arch, process.env.EXPECTED_ARCH); console.info(process.platform, process.arch, process.versions.node)'
       - name: Build the unsigned native package
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
+          NODE_OPTIONS: --max-old-space-size=6144
           RI_BUILD_MEMORY_LIMIT_GB: '16'
           # The tests job checks the types, in 90 seconds. Here it took 28 minutes on Apple chips.
           RI_SKIP_BUILD_TYPES: '1'
@@ -313,7 +313,7 @@ jobs:
           else
             pnpm exec tsx desktop/notifications-smoke.ts
           fi
-      - name: Exercise menu bar, global capture, login controls and availability
+      - name: Exercise menu bar, several windows, global capture, login controls and availability
         timeout-minutes: ${{ inputs.smokes_minutes }}
         env:
           TMPDIR: ${{ runner.temp }}/ri-acceptance
@@ -326,11 +326,13 @@ jobs:
               manager_pid=$!
               trap "kill $manager_pid 2>/dev/null || true" EXIT
               pnpm exec tsx desktop/background-smoke.ts
+              pnpm exec tsx desktop/multi-window-smoke.ts
               pnpm exec tsx desktop/native-features-smoke.ts
               pnpm exec tsx desktop/capture-smoke.ts
             '
           else
             pnpm exec tsx desktop/background-smoke.ts
+            pnpm exec tsx desktop/multi-window-smoke.ts
             pnpm exec tsx desktop/native-features-smoke.ts
             pnpm exec tsx desktop/capture-smoke.ts
           fi
@@ -373,6 +375,8 @@ jobs:
             ${{ runner.temp }}/ri-acceptance/ri-notifications-smoke-*/*.png
             ${{ runner.temp }}/ri-acceptance/ri-background-smoke-*/report.json
             ${{ runner.temp }}/ri-acceptance/ri-background-smoke-*/*.png
+            ${{ runner.temp }}/ri-acceptance/ri-multi-window-smoke-*/report.json
+            ${{ runner.temp }}/ri-acceptance/ri-multi-window-smoke-*/*.png
             ${{ runner.temp }}/ri-acceptance/ri-native-features-smoke-*/report.json
             ${{ runner.temp }}/ri-acceptance/ri-native-features-smoke-*/*.png
             ${{ runner.temp }}/ri-acceptance/ri-capture-smoke-*/report.json

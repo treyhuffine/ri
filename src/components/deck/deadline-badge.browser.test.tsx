@@ -70,6 +70,7 @@ beforeAll(async () => {
       '@/components/agents/agent-view': `export const AgentView=()=>null;`,
       '@/components/apps/apps-shell': `export const AppsShell=()=>null;`,
       '@/components/skills/skill-view': `export const SkillView=()=>null;`,
+      '@/components/documents/documents-page': `export const PhoneDocument=()=>null;`,
       './mobile-agents-view': `export const MobileAgentsView=()=>null;`,
       './mobile-more-view': `export const MobileMoreView=()=>null;`,
       './mobile-tab-bar': `export const MobileTabBar=()=>null;`,

@@ -22,15 +22,19 @@
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/ri-dark.webp">
-  <img alt="Claude, ChatGPT, Gemini, Cursor, and OpenCode connected to Ri. In Ri, one agent has five chats, each running on a different one of them, and two are waiting for an answer." src="docs/images/readme/ri-light.webp">
+  <img alt="Claude, ChatGPT, Gemini, Cursor, and OpenCode connected to Ri. In Ri, one agent has five chats, each running on a different one of them, and two are waiting for an answer. A phone over the corner shows one of the questions, with the answers to pick from." src="docs/images/readme/ri-light.webp">
 </picture>
 </p>
 
+- Connected across your computers and phone. Work from anywhere.
+- Use the AI plans you already pay for. No API keys.
 - Ri runs on your computer, and you own your data.
-- Steer it from your phone.
-- Use the AI plans you already pay for.
 - Use it alone or with your team. Your personal work stays private.
 - Completely free and open source.
+
+## Give Ri your hardest tasks
+
+The big refactor, the 2,000 unread emails, and the app you wish existed. Your agents split up the work and bring it back finished.
 
 ## A software factory on autopilot
 
@@ -47,11 +51,11 @@ Give your agents a goal and go do something else. They write the code, open the 
 - It's a full agentic development environment. Read the changes, run the app, and use a terminal beside the chat.
 - Reviewing takes about a minute. You get a summary, screenshots, and a preview to open, and your comments post to GitHub.
 
-Ri runs the real Claude Code and Codex, so they work the way they do in your terminal. Say how far you want them to go. "Fix the checkout bug, open a PR, fix any checks that fail, and merge it once it's green" gets you a merged pull request, or a question if the agent gets stuck.
+Each chat runs on the tool and plan you pick: Claude Code on your Claude plan, Codex on your ChatGPT plan, and Cursor, OpenCode, or Antigravity on theirs. Ri runs the real Claude Code and Codex, so they work the way they do in your terminal.
 
 ## Get more done. Get your time back.
 
-Your agents do the long part. You give them the goal, answer a question when one comes up, and approve the result.
+Your agents do the long part, and you don't have to babysit them. Schedule what repeats, and it's done when you sit down.
 
 <p>
 <picture>
@@ -60,41 +64,28 @@ Your agents do the long part. You give them the goal, answer a question when one
 </picture>
 </p>
 
-- **Several agents work at once.** Put one on each job, and none of them waits for another.
-- **Work starts without you.** Schedule what repeats, and it's done when you sit down.
-- **They fix their own mistakes.** When a check fails, the agent fixes it and tries again.
-- **You don't explain things twice.** Every agent works from your tasks, notes, and instructions.
+Think of them as co-workers, not co-pilots. Each one takes a whole job and comes back when it's done or has a question.
 
-## Stop checking on your agents. Ri tells you when one needs you.
+## Leave your desk. Drive it all from your phone.
 
-When an agent finishes or needs a decision, your phone gets a notification that says what it needs. Each chat says where it stands in one line.
-
-Think of the agents as co-workers, not co-pilots. Each one takes a whole job and comes back when it's done or has a question.
-
-## Leave your desk. Answer from your phone.
-
-You see the same agents and the same chats on your phone. Settle a question in line for coffee and the agent carries on. Look over what's finished, or start something new, from wherever you are.
-
-## Run it on your laptop, in the cloud, or on a Mac mini
-
-Start on the computer you have. When you want your agents working day and night, put Ri on one that stays on. They're all connected, and you can reach any of them from your phone.
+Run Ri on your laptop, in the cloud, or on a Mac mini. They're all connected, and your phone has the same agents and the same chats.
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/places-dark.webp">
-  <img alt="A laptop, a cloud server, and a Mac mini, connected to each other, with Ri on a phone that reaches all of them." src="docs/images/readme/places-light.webp">
+  <img alt="A laptop, a cloud server, and a Mac mini, connected to each other, with Ri on a phone that reaches all of them. On the phone, an agent has a question, with the answers to pick from." src="docs/images/readme/places-light.webp">
 </picture>
 </p>
 
+- **Stop checking on your agents.** Ri tells you when one needs you, and what it needs.
+- **Answer from anywhere.** Settle a question in line for coffee, and the agent carries on.
+- **Start something new.** Think of it on a walk, and hand it off before you forget.
+
 [Download the app](https://www.ri.app/download) for your laptop, or [put Ri on a server](#in-the-cloud-or-on-a-mac-mini) with one command. The guide covers [how to keep it running](https://www.ri.app/docs/guides/always-on).
-
-## Use the AI plans you already pay for
-
-Each chat runs on the tool and plan you pick: Claude Code on your Claude plan, Codex on your ChatGPT plan, and Cursor, OpenCode, or Antigravity on theirs. Use the right model for each job. There's no extra AI bill and no API keys to manage.
 
 ## It's not only for code. Ri is your assistant, too.
 
-Have it read your email and tell you what can't wait, get you ready for every meeting, and tell your team in Slack when the work is done. It's your own agent, with your own data, on your own computer, not in an AI lab's cloud.
+Have it read your email and tell you what can't wait, get you ready for every meeting, and tell your team in Slack when the work is done.
 
 Things you can ask for:
 
@@ -102,19 +93,34 @@ Things you can ask for:
 - "What do I need to know before my 9:00?"
 - "When the release is out, tell the team in Slack."
 - "Find a weekend when we're all free."
-- "Add the hotel confirmation to my Lisbon trip."
-- "Remind me to renew my passport in March."
 - "What needs me right now?"
 
-It can see all of your agents' work, so it can hand a job to the right one or tell you what's waiting on you. If you've used OpenClaw or Hermes, it will feel familiar. It runs in the background, remembers things, and can work on a schedule.
+It can see all of your agents' work, so it can hand a job to the right one. If you've used OpenClaw or Hermes, it will feel familiar. It runs in the background, remembers things, and can work on a schedule.
 
-## Works with the tools you already use
+### Works with the tools you already use
 
-Connect Gmail, your calendar, Slack, or any of about 70 other services once, and your agents can read, draft, and update there. Any tool with an MCP server works too. Agents ask before they send an email, post a message, or do anything that can't be undone, and you can [turn that off](https://www.ri.app/docs/concepts/connectors#asking-before-it-acts) for the actions you trust.
+Connect Gmail, your calendar, Slack, or any of about 70 other services once, and your agents can read, draft, and update there. They ask you first before anything that's hard to take back, and you can [turn that off](https://www.ri.app/docs/concepts/connectors#asking-before-it-acts) for the actions you trust. Any tool with an MCP server works too.
+
+## Your data, on your computer. You own all of it.
+
+Your tasks, notes, chats, files, and apps are sitting right there, not in an AI lab's or a tech giant's cloud. It's your work and your life, so you keep it.
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/data-dark.webp">
+  <img width="620" alt="A laptop with everything on it: your tasks, notes, chats, files, apps, and what your assistant knows about you." src="docs/images/readme/data-light.webp">
+</picture>
+</p>
+
+- **Take it anywhere.** Your tasks, notes, chats, and files are in one folder. Back it up, move it, or open your notes in Obsidian.
+- **It's yours for good.** Everything is still there, even if you stop using Ri.
+- **Even search is local.** Ri finds things by what they mean, with a model on your own computer.
+
+The main thing in the folder is a SQLite database, with a Markdown copy of your tasks and notes beside it. What your assistant learns about you is in a text file you can read and edit. The guide shows [where everything is and how to back it up](https://www.ri.app/docs/guides/data-and-backups).
 
 ## Notes and tasks are built in. Your agents use them, too.
 
-Get it out of your head by typing it, saying it, or taking a photo. Write the plan with an agent, turn it into tasks, and hand them off. It all stays in one place, so your agents have the code and the reasons behind it.
+Get it out of your head by typing it, saying it, or taking a photo. Write the plan with an agent, turn it into tasks, and hand them off. Your agents work from the same notes, so you don't explain things twice.
 
 <p>
 <picture>
@@ -123,19 +129,11 @@ Get it out of your head by typing it, saying it, or taking a photo. Write the pl
 </picture>
 </p>
 
-- Your assistant files what you jot down, so nothing sits in an inbox waiting for you.
-- Your notes keep what you decided and why, so nobody has to explain it again next year.
-- Each morning you get a short list of what to do that day, and why.
-
-## Bring your agents to your team
-
-Share tasks and notes with the people you work with. Pick up a team task and hand it to your own agent. Your team sees what you share back, and your own tasks, notes, and chats stay with you.
-
-[How teams work](https://www.ri.app/docs/concepts/teams)
+Your assistant files what you jot down, so nothing sits in an inbox waiting for you. Each morning you get a short list of what to do that day, and why.
 
 ## Need an app? Ask for it, and it's yours.
 
-Tell an agent what you want to keep track of, and it builds you an app for it. The app runs on your computer and keeps its data there, and your agents can use it too. If it's missing something, say so and Ri changes it.
+Tell an agent what you want to keep track of, and it builds you an app for it. It runs on your computer, your agents can use it too, and you can change anything in it.
 
 <p>
 <picture>
@@ -144,19 +142,21 @@ Tell an agent what you want to keep track of, and it builds you an app for it. T
 </picture>
 </p>
 
-Four are ready to add: a CRM, a trip planner, a job search tracker, and bookmarks. Ri downloads the source to your computer as a git repo, and it's MIT licensed, so you can change anything in it. When a new version comes out, Ri combines it with your changes.
+Or start with one that's ready, like a CRM or a trip planner. Ri downloads the source to your computer as a git repo, and it's MIT licensed. When a new version comes out, Ri combines it with your changes.
 
-## You own all of it
+## Bring your agents to your team
 
-Your tasks, notes, chats, and files are in one folder on your own computer or server. The main thing in it is a SQLite database, and there's a Markdown copy of your tasks and notes that you can open in any editor, like Obsidian. What your assistant learns about you is in a text file you can read and edit. We don't have a copy of any of it.
+Share tasks and notes with the people you work with. Pick up a team task and hand it to your own agent. Your team sees what you share back, and your own tasks, notes, and chats stay with you.
 
-Agents send what they're working on to the company behind the model, the same as when you use Claude Code by itself. The docs list [what else leaves your computer](https://www.ri.app/docs/guides/data-and-backups#what-leaves-your-computer), which depends on what you connect.
+[How teams work](https://www.ri.app/docs/concepts/teams)
 
-## Completely free and open source
+## Completely free and open source. Do anything you want with it.
 
-Ri works with your code, your email, and your notes, so you should be able to see exactly what it does. Every line is here. Read it, change it, or [open an issue](https://github.com/treyhuffine/ri/issues).
+Every line of Ri is here, under the [MIT license](LICENSE). Read it, change it, and make it your own.
 
 ## Install
+
+Start with the task you keep putting off. Say what you want done, and come back to finished work.
 
 ### On your computer
 

@@ -88,6 +88,13 @@ export interface ViewCallbacks {
   writeResource?(params: ResourceWrite, signal: AbortSignal): Promise<ResourceWriteResult>;
   /** OpenAI's `openai/files/open`: show a file at an absolute path in Ri's viewer. */
   openFile?(path: string, signal: AbortSignal): Promise<void>;
+  /**
+   * `ri/dictate`: the person speaks to Ri, and the view gets the words. The
+   * view never gets the microphone or the sound. `tapped` says a click or tap
+   * in the view asked for it just now, so the page can listen at once; without
+   * one it asks the person first. Null when they canceled.
+   */
+  dictate?(request: { tapped: boolean }, signal: AbortSignal): Promise<string | null>;
   displayMode?(mode: 'inline' | 'fullscreen' | 'pip'): void;
   selectFile?(signal: AbortSignal): Promise<{name: string; mimeType: string; base64: string} | null>;
   /** MCP Apps `ui/download-file`. False when the person chose not to save it (`isError: true`). */
@@ -133,11 +140,11 @@ export const GUEST_BYTES_PER_SECOND = 24 * 1024 * 1024;
 export const GUEST_MESSAGES_PER_SECOND = 100;
 // The relay contains no app authority. The same fixed script serves all views.
 // It passes messages between Ri and the guest, refusing (with a JSON-RPC error)
-// one that is too large or part of a flood. For the focus guard it answers Ri's
-// question about what only it can see, whether it has transient user
+// one that is too large or part of a flood. For the focus guard and dictation it
+// answers Ri's question about what only it can see, whether it has transient user
 // activation (only the person's input inside the view gives it), and returns
 // focus to the guest when Ri asks (`focusGuard`).
-export const RELAY_SCRIPT = `(()=>{let inner=null,id=null,digest=null;let attempts=0;const ready=()=>{if(!inner&&++attempts<=200)parent.postMessage({type:'ri-relay-ready'},'*');else clearInterval(timer)};const timer=setInterval(ready,100);let count=0,bytes=0,windowStart=Date.now();const active=()=>navigator.userActivation?.isActive===true;const say=m=>parent.postMessage({...m,id,packageDigest:digest},'*');const refuse=(m,message)=>{if('id' in m&&typeof m.method==='string')inner.contentWindow.postMessage({jsonrpc:'2.0',id:m.id,error:{code:-32600,message}},'*')};addEventListener('message',e=>{const d=e.data;if(e.source===parent){if(!id&&d?.type==='ri-view-init'&&typeof d.id==='string'&&typeof d.html==='string'){id=d.id;digest=d.packageDigest;clearInterval(timer);inner=document.createElement('iframe');inner.sandbox='allow-scripts allow-forms';inner.style='width:100%;height:100%;border:0';inner.srcdoc=d.html;document.body.append(inner)}else if(inner&&d?.id===id&&d.packageDigest===digest){if(d.type==='ri-view-message'&&d.message&&typeof d.message==='object'&&d.message.jsonrpc==='2.0'&&JSON.stringify(d.message).length<=${HOST_MESSAGE_LIMIT})inner.contentWindow.postMessage(d.message,'*');else if(d.type==='ri-view-focus-check')say({type:'ri-view-focus',active:active()});else if(d.type==='ri-view-refocus')inner.focus()}}else if(inner&&e.source===inner.contentWindow&&d&&typeof d==='object'&&d.jsonrpc==='2.0'){let size;try{size=JSON.stringify(d).length}catch{return}if(Date.now()-windowStart>1000){windowStart=Date.now();count=0;bytes=0}if(size>${GUEST_MESSAGE_LIMIT}){refuse(d,'This message is larger than Ri accepts from an app (16 MiB).');return}if(++count>${GUEST_MESSAGES_PER_SECOND}||(bytes+=size)>${GUEST_BYTES_PER_SECOND}){refuse(d,'This app is sending too much too quickly. Try again in a moment.');return}say({type:'ri-view-message',message:d})}});ready()})()`;
+export const RELAY_SCRIPT = `(()=>{let inner=null,id=null,digest=null;let attempts=0;const ready=()=>{if(!inner&&++attempts<=200)parent.postMessage({type:'ri-relay-ready'},'*');else clearInterval(timer)};const timer=setInterval(ready,100);let count=0,bytes=0,windowStart=Date.now();const active=()=>navigator.userActivation?.isActive===true;const say=m=>parent.postMessage({...m,id,packageDigest:digest},'*');const refuse=(m,message)=>{if('id' in m&&typeof m.method==='string')inner.contentWindow.postMessage({jsonrpc:'2.0',id:m.id,error:{code:-32600,message}},'*')};addEventListener('message',e=>{const d=e.data;if(e.source===parent){if(!id&&d?.type==='ri-view-init'&&typeof d.id==='string'&&typeof d.html==='string'){id=d.id;digest=d.packageDigest;clearInterval(timer);inner=document.createElement('iframe');inner.sandbox='allow-scripts allow-forms';inner.style='width:100%;height:100%;border:0';inner.srcdoc=d.html;document.body.append(inner)}else if(inner&&d?.id===id&&d.packageDigest===digest){if(d.type==='ri-view-message'&&d.message&&typeof d.message==='object'&&d.message.jsonrpc==='2.0'&&JSON.stringify(d.message).length<=${HOST_MESSAGE_LIMIT})inner.contentWindow.postMessage(d.message,'*');else if(d.type==='ri-view-focus-check')say({type:'ri-view-focus',active:active()});else if(d.type==='ri-view-refocus')inner.focus();else if(d.type==='ri-view-active-check')say({type:'ri-view-active',active:active()})}}else if(inner&&e.source===inner.contentWindow&&d&&typeof d==='object'&&d.jsonrpc==='2.0'){let size;try{size=JSON.stringify(d).length}catch{return}if(Date.now()-windowStart>1000){windowStart=Date.now();count=0;bytes=0}if(size>${GUEST_MESSAGE_LIMIT}){refuse(d,'This message is larger than Ri accepts from an app (16 MiB).');return}if(++count>${GUEST_MESSAGES_PER_SECOND}||(bytes+=size)>${GUEST_BYTES_PER_SECOND}){refuse(d,'This app is sending too much too quickly. Try again in a moment.');return}say({type:'ri-view-message',message:d})}});ready()})()`;
 const ALLOWED = new Set([
   "ping",
   "ui/initialize",
@@ -157,6 +164,7 @@ const ALLOWED = new Set([
   "resources/unsubscribe",
   "openai/resources/write",
   "openai/files/open",
+  "ri/dictate",
 ]);
 /** A schema that accepts any value, for OpenAI's methods the SDK does not know. */
 function passthrough() {
@@ -222,6 +230,7 @@ class OpaqueTransport implements Transport {
   onclose?: Transport["onclose"];
   /** The relay's answer to `ri-view-focus-check`: whether it has activation (`focusGuard`). */
   onfocus?: (active: boolean) => void;
+  private activeWaiters: ((active: boolean) => void)[] = [];
   private listening = false;
   constructor(
     private readonly iframe: HTMLIFrameElement,
@@ -246,6 +255,10 @@ class OpaqueTransport implements Transport {
     if (data?.id !== this.binding.id || data.packageDigest !== this.binding.packageDigest) return;
     if (data.type === "ri-view-focus") {
       this.onfocus?.(data.active === true);
+      return;
+    }
+    if (data.type === "ri-view-active") {
+      for (const answer of this.activeWaiters.splice(0)) answer(data.active === true);
       return;
     }
     if (data.type !== "ri-view-message") return;
@@ -275,8 +288,16 @@ class OpaqueTransport implements Transport {
       this.listening = true;
     }
   }
+  /** Whether the person just clicked or tapped in the view, as its relay sees it. No answer within a second is no. */
+  tapped(): Promise<boolean> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(false), 1_000);
+      this.activeWaiters.push((active) => { clearTimeout(timer); resolve(active); });
+      this.signal("ri-view-active-check");
+    });
+  }
   /** Ask the relay for its activation, or have it give the guest back the focus Ri held while asking. */
-  signal(type: "ri-view-focus-check" | "ri-view-refocus") {
+  signal(type: "ri-view-focus-check" | "ri-view-refocus" | "ri-view-active-check") {
     if (this.listening) this.iframe.contentWindow?.postMessage({ type, id: this.binding.id, packageDigest: this.binding.packageDigest }, "*");
   }
   async send(message: JSONRPCMessage) {
@@ -334,13 +355,14 @@ export class AppViewController {
     this.transport = transport;
     this.guardFocus(iframe, transport);
     const callbacks = this.callbacks;
-    // Each OpenAI extension is advertised only when this page can honor it
+    // Each OpenAI extension, and Ri's own dictation, is advertised only when this page can honor it
     // (OpenAI's MCP extensions spec reads them from `experimental`).
     const experimental: Record<string, object> = {
       ...(callbacks.modelContext ? { "openai/modelContext": {} } : {}),
       ...(callbacks.sendMessage ? { "openai/message": {} } : {}),
       ...(binding.fileResource && callbacks.readResource ? { "openai/resource": {} } : {}),
       ...(callbacks.openFile ? { "openai/files": {} } : {}),
+      ...(callbacks.dictate ? { "ri/dictation": {} } : {}),
     };
     const richContent = { text: {}, image: {}, resourceLink: {}, resource: {} };
     const bridge = new AppBridge(
@@ -499,6 +521,11 @@ export class AppViewController {
         await open(path, ctx.mcpReq.signal);
         return {};
       });
+    }
+    if (callbacks.dictate) {
+      const dictate = callbacks.dictate;
+      bridge.setRequestHandler('ri/dictate', { params: passthrough(), result: passthrough() }, async (_params: unknown, ctx: { mcpReq: { signal: AbortSignal } }) =>
+        ({ text: await dictate({ tapped: await transport.tapped() }, ctx.mcpReq.signal) }));
     }
     bridge.oninitialized = () => {
       if (binding.mcp?.widgetState !== undefined) void transport.send({jsonrpc: '2.0', method: 'ri/view-state', params: {widgetState: binding.mcp.widgetState}});

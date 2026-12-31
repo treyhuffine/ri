@@ -66,20 +66,31 @@ export async function downloadDesktopUpdateInBackground(): Promise<string | unde
   return backgroundVersion;
 }
 
-/** The Home on this computer just moved to the version whose app part is waiting,
- * so the window relaunches with it, as part of the same restart (section 4.2). */
-export async function relaunchWithHome(homeVersion: string, prepare: () => Promise<boolean>, install: () => void) {
-  if (updating || homeVersion !== backgroundVersion) return;
-  updating = true;
-  try {
-    const release = await checkRelease();
-    if (release.version !== backgroundVersion || !(await prepare())) return;
-    await installShellUpdate(autoUpdater, nativeUpdater, install);
-  } catch (error) { console.info('[desktop] The app will update at its next start:', error instanceof Error ? error.message : 'Failed'); }
-  finally { updating = false; }
+/** Every open window's side of an app update. */
+export interface UpdatingWindows {
+  /** Each one saves and stops taking input. False when the person keeps something open. `installing` once nothing else comes before the installer. */
+  prepare(installing?: boolean): Promise<boolean>;
+  /** The installer is closing the app now. */
+  install(): void;
+  /** The app is staying after all, so each one takes input again. */
+  resume(): void;
 }
 
-export async function updateDesktop(window: BrowserWindow, prepare: () => Promise<boolean>, install: () => void) {
+/** The Home on this computer just moved to the version whose app part is waiting,
+ * so the window relaunches with it, as part of the same restart (section 4.2). */
+export async function relaunchWithHome(homeVersion: string, windows: UpdatingWindows) {
+  if (updating || homeVersion !== backgroundVersion) return;
+  updating = true;
+  let handedOff = false;
+  try {
+    const release = await checkRelease();
+    if (release.version !== backgroundVersion || !(await windows.prepare(true))) return;
+    await installShellUpdate(autoUpdater, nativeUpdater, () => { windows.install(); handedOff = true; });
+  } catch (error) { console.info('[desktop] The app will update at its next start:', error instanceof Error ? error.message : 'Failed'); }
+  finally { updating = false; if (!handedOff) windows.resume(); }
+}
+
+export async function updateDesktop(window: BrowserWindow, windows: UpdatingWindows) {
   if (updating) return;
   if (app.isPackaged && releasePolicy() && !(await canReplaceItself())) {
     await dialog.showMessageBox(window, { message: 'This copy of the app can\'t update itself', detail: cantReplaceItself() });
@@ -108,7 +119,7 @@ export async function updateDesktop(window: BrowserWindow, prepare: () => Promis
     Object.assign(found.updateInfo, { files: [eligibleShellFile(release, found.updateInfo.files)] });
     delete (found.updateInfo as { packages?: unknown }).packages;
     const choice = await dialog.showMessageBox(window, { message: `Update the desktop app to ${release.version}?`, detail: `${release.notes}\n\nThe background service keeps running. The desktop download may apply on the next launch after you quit Ri. Closing the window keeps Ri running.`, buttons: ['Update', 'Later'], defaultId: 0, cancelId: 1 });
-    if (choice.response !== 0 || !(await prepare())) return;
+    if (choice.response !== 0 || !(await windows.prepare())) return;
     window.setProgressBar(0);
     const progress = (value: { percent: number }) => window.setProgressBar(value.percent / 100);
     autoUpdater.on('download-progress', progress);
@@ -124,11 +135,11 @@ export async function updateDesktop(window: BrowserWindow, prepare: () => Promis
     }
     // Recheck immediately before installation, including any input admitted
     // while another native dialog temporarily resumed the renderer.
-    if (!(await prepare())) return;
+    if (!(await windows.prepare(true))) return;
     // The save handshake and native staging may themselves have taken time.
     // Refuse an explicit installation of stale, withdrawn, or replaced bytes.
     assertSameShellRelease(release, await checkRelease());
-    await installShellUpdate(autoUpdater, nativeUpdater, () => { install(); handedOff = true; });
+    await installShellUpdate(autoUpdater, nativeUpdater, () => { windows.install(); handedOff = true; });
   } catch (error) { dialog.showErrorBox('Desktop update', error instanceof Error ? error.message : String(error)); }
-  finally { updating = false; if (!handedOff && !window.isDestroyed()) window.webContents.send('desktop:resume'); }
+  finally { updating = false; if (!handedOff) windows.resume(); }
 }

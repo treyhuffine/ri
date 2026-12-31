@@ -55,13 +55,15 @@ const CONTROLS = 'relative z-10 -mr-1.5 flex w-0 shrink-0 items-center overflow-
  * click opens the chat over the board. Reply, Done and Archive show when you
  * point at it, and Reply opens the answer here, on this card alone.
  */
-export function WorkCard({ item, column, open, replying, onOpen, onReplying, onSent, onSettle, onRead, onArchive }: {
+export function WorkCard({ item, column, open, replying, sent, onOpen, onReplying, onSent, onSettle, onRead, onArchive }: {
   item: WorkItem;
   column: BoardColumnId;
   /** Its chat is open over the board. */
   open: boolean;
   /** Its answer is open on the card. One card at a time has it. */
   replying: boolean;
+  /** Answered, and its agent hasn't started on it yet. */
+  sent: boolean;
   onOpen: () => void;
   onReplying: (on: boolean) => void;
   /** Its reply was sent from here. */
@@ -75,11 +77,9 @@ export function WorkCard({ item, column, open, replying, onOpen, onReplying, onS
   const idle = column !== 'working';
   const { data } = useBoardCard(item, idle);
   const reply = useCardReply(chatId);
-  const [sent, setSent] = useState(false);
   const controls = idle && !sent && !replying;
   const send = async (text: string) => {
     await reply.mutateAsync(text);
-    setSent(true);
     onSent();
   };
 

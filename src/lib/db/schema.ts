@@ -14,7 +14,6 @@ import type { SnakeizeKeys } from '@/lib/case/keys';
 import { TASK_STATUSES } from '@/lib/tasks/lifecycle';
 import { PERMISSION_MODES } from '@/lib/permissions/modes';
 import { KNOWN_HARNESS_IDS } from '@/lib/harness/registry';
-import type { OnboardingRecord } from '@/lib/onboarding/progress';
 import type { ChatTurnStatus } from '@/lib/sessions/turn-status';
 import type { ChatGoal } from '@/lib/goals/goal';
 import type { ForkedFrom } from '@/lib/forks/types';
@@ -184,13 +183,12 @@ export const userState = sqliteTable('user_state', {
   coordinatorEmoji: text(),
   coordinatorImage: text({ mode: 'json' }).$type<StoredAttachment>(),
   coordinatorColor: text(),
-  // When the main chat's first-run conversation (docs/main-chat-onboarding.md)
-  // was finished or skipped. Null → an empty main chat opens with it.
+  // When first-run setup (docs/main-chat-onboarding.md) was finished. Null →
+  // an empty main chat opens with it.
   coordinatorIntroducedAt: text(),
-  // Where this home is in that conversation, step by step, keyed by step name
-  // (src/lib/onboarding/progress.ts). On the home so every window agrees.
-  // Null → never started, or finished before steps were recorded.
-  onboarding: text({ mode: 'json' }).$type<OnboardingRecord>(),
+  // Unused. Setup was once a conversation that recorded each answer here.
+  // It's one card now, whose rows show the settings themselves.
+  onboarding: text({ mode: 'json' }).$type<Record<string, unknown>>(),
   // Which levels highlight Usage in the top bar (docs/subscription-usage.md).
   // NULL follows each level's product default. Preferences, never DB defaults.
   usageWarningAboveZero: integer({ mode: 'boolean' }),
@@ -1765,10 +1763,11 @@ export const workspaces = sqliteTable(
     // `isBrowserEnabled()`): a workspace execution browses only when both the
     // app and this workspace allow it. See docs/browser-capability-proposal.md.
     browserEnabled: integer({ mode: 'boolean' }).notNull(),
-    // It has a separate browser, for a different account from the person's.
-    // Null means never chosen, which is theirs: they sign in once and every
-    // agent is signed in (docs/shared-home-browser.md, "One browser for everyone").
-    ownSignIns: integer({ mode: 'boolean' }),
+    // The browser profile whose sign-ins it uses (`browser_profiles`). Null is
+    // the person's own: they sign in once and every agent is signed in
+    // (docs/shared-home-browser.md, "Profiles"). Not a foreign key: an agent
+    // whose profile is missing must stay signed out, never fall back to theirs.
+    browserProfileId: text(),
     status: text({ enum: ['active', 'archived'] }).notNull(),
     archivedAt: text(),
     createdByMemberId: text().references((): AnySQLiteColumn => members.id),
@@ -1778,6 +1777,16 @@ export const workspaces = sqliteTable(
     index('idx_workspaces_area_id').on(table.areaId),
   ],
 );
+
+// ─── Browser profiles ─────────────────────────────────────────
+// A set of sign-ins the person named, such as "Work", kept apart from their
+// own. Its cookies are in a folder by the same id on this computer, which
+// backups leave out, so one that was restored is signed out of everything.
+export const browserProfiles = sqliteTable('browser_profiles', {
+  id: text().primaryKey(),
+  ...timestamps,
+  name: text().notNull(),
+});
 
 // ─── Reference folders ────────────────────────────────────────
 // A folder beside a workspace that its agents work with: a sibling repo, a docs

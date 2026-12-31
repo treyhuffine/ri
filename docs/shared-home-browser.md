@@ -9,30 +9,34 @@ Two kinds of browser, and one screen for both.
 - **On the Home:** one Chromium for the person and their agents, each with their own tabs, headless unless asked otherwise (see "One browser for everyone"). The view gets pictures of the page and sends clicks and keys back. A phone never holds a site's cookies, and the browser's debugging port never leaves the Home. An agent's browser is always this kind, on every device, because it has to go on when a laptop sleeps.
 - **In the desktop app:** the person's own browser is real pages in the window (see "Pages in the desktop app"). It has sound, video, files and typing at full speed because nothing travels. Its sign-ins are kept the same as the Home's when both are on one computer (see "Sign-ins in the desktop app").
 
-In the desktop app the switcher lists "Your browser" (this computer), "Main chat" (the Home's `agent` profile, where the main chat browses signed in as the person) and each agent. Everywhere else "Your browser" is that Home profile, since there's no other.
+In the desktop app the switcher lists "Your browser", the profiles they made and Incognito (all on this computer), then "Main chat" (the Home's `agent` profile, where the main chat browses signed in as the person) and each agent. Everywhere else "Your browser" is that Home profile, since there's no other.
 
 | Part | File |
 | --- | --- |
 | Whose browser is whose | `src/lib/browser/profiles.ts`, `agent-profile.ts` |
+| Making, naming and deleting profiles | `manage-profiles.ts`, `src/lib/db/browser-profile-queries.ts`, `src/hooks/use-browser-profiles.ts` |
+| Sign-ins from another browser | `import/`, `src/hooks/use-import-sign-ins.ts`, `src/components/browser/import-dialog.tsx` |
 | What's open, and whose tabs are whose | `runtime.ts`, `tab-owners.ts` |
 | Who has the page | `control.ts` |
 | Asking the person in, and telling the agent it's back | `hand-back.ts`, `request-events.ts`, `src/lib/sessions/wake.ts` |
+| Pictures as video, and how many at once | `page-video.ts`, `picture-pace.ts`, and in the view `page-painter.ts`, `video-player.ts` |
 | Pictures, input, tabs, sizes | `viewer-service.ts`, `viewer-page.ts`, `viewer-keys.ts`, `viewer-icon.ts` |
 | Wire format and procedures | `viewer-contract.ts`, `viewer-router.ts` |
 | Files, downloads and sound over the wire | `uploads.ts`, `downloads.ts`, `sound.ts` |
 | Sign-ins shared with the desktop app | `sign-ins/`, `src/app/api/browser/sign-ins/route.ts`, `desktop/browser-sign-ins.ts` |
-| Pages in the desktop app | `desktop/browser-pane.ts`, `src/lib/client/desktop-browser.ts` |
+| Pages in the desktop app | `desktop/browser-pane.ts`, one for each profile from `desktop/browser-panes.ts`, `src/lib/client/desktop-browser.ts` |
 | Links from other apps | `desktop/outside-links.ts`, `desktop/default-browser.ts` |
 | Pointing and recording for a chat | `page-items.ts`, `page-recorder.ts`, `recording.ts`, `src/components/browser/browser-picker.tsx`, `page-recording.tsx` |
-| The small preview beside a chat | `peek.ts`, `src/components/browser/browser-peek.tsx` |
-| An agent's phone size and dark mode, finding words, a site's own password box | `looks.ts`, `page-find.ts`, `site-password.ts` |
+| The small preview beside a chat, and its floating window | `peek.ts`, `src/components/browser/browser-peek.tsx`, `src/components/browser/floating-picture.ts` |
+| An agent's phone size and dark mode, finding words, a site's own password box, passkeys | `looks.ts`, `page-find.ts`, `site-password.ts`, `passkeys.ts` |
+| The apps running on the Home's computer | `src/lib/local-apps/`, `src/hooks/use-local-apps.ts`, `src/components/browser/use-local-links.ts` |
 | Where an agent may go | `confine.ts`, `own-addresses.ts` |
 | The screen | `src/components/browser/`, `src/hooks/use-browser-view.ts`, `src/hooks/use-native-browser.ts` |
 | The card in a chat | `src/components/chat-ui/approvals/browser-request-card.tsx` |
 
 ## Whose browser
 
-An agent's chats and its main chat share one profile, `ws-<workspace id>`. The Home's main chat uses the default profile, which is the person's. `agentBrowserProfile` is the only place that name is made, so the view beside an agent always opens the tabs that agent uses. The MCP route binds a chat to it, and `ri agent browser_*` from a chat's shell defaults to it (`chatBrowserProfile`). A chat can still name another profile there when the person asks for it, and the request says which one. Its card switches the Browser beside the chat to it (`show-browser.ts`). The person can switch between them in the view.
+An agent's chats and its main chat share one profile, `ws-<workspace id>`. The Home's main chat uses the default profile, which is the person's. `agentBrowserProfile` is the only place that name is made, so the view beside an agent always opens the tabs that agent uses. The MCP route binds a chat to it, and `ri agent browser_*` from a chat's shell defaults to it (`chatBrowserProfile`). A chat can use another of the person's profiles by its name when they ask for it (see "Profiles"), and the request says which one. Its card switches the Browser beside the chat to it (`show-browser.ts`). The person can switch between them in the view.
 
 A team has no Browser. A browser holds one person's sign-ins.
 
@@ -42,19 +46,17 @@ A person signs in to a site once, and every agent is signed in. That's what peop
 
 So there's one browser, with one set of cookies, and nothing to copy. A profile is whose tabs, and `browserOf` in `profiles.ts` says which browser they're open in:
 
-- **The person's.** Their own tabs, the main chat's, every agent's, and a chat's with no agent.
-- **A separate one.** For an agent whose **Its own sign-ins** is on (`workspaces.own_sign_ins`), because it needs a different account. It has its own folder, so turning the switch off and on again finds the account it had. Only the person can change it, not an agent. Its tabs in the browser it leaves are closed, and are there again if it comes back.
-- **A separate one** for any profile an agent names itself (`ri agent browser_open` with a `profile`), to be someone else for a while, such as testing a sign-up.
+- **The person's.** Their own tabs, the main chat's, every agent's unless it was given another profile, and a chat's with no agent.
+- **One for each profile they made**, and one for Incognito, with the tabs of the person and of the agents they gave it to. See "Profiles".
+- **A separate one** for any other name an agent uses from a shell (`ri agent browser_open` with a `profile`), to be someone else for a while, such as testing a sign-up.
 
-Groups of agents, such as work and personal, would be one more answer from `browserOf`, not another way of sharing.
-
-**The card says so.** A request to sign in ends with "This signs in all your agents". It's the one moment the person might want a different account, so it's the one place it's said. The view carries it as `everywhere`.
+**The card says so.** A request to sign in ends with "This signs in your agents too". It's the one moment the person might want a different account, so it's the one place it's said. The view carries it as `everywhere`.
 
 **Everyone is on their own.** A `BrowserSession` is one profile's: its tabs, the one it's on, its downloads, and who has the page. An agent never sees another's tabs, taking over stops only the agent it's done to, and agents work at the same time. Several of them share an `OpenBrowser`, the one connection to Chromium.
 
 **Whose a new tab is.** The page that opened it says so, and whoever has that page gets it. Ri knows the ones it opens by their id. A tab opened with ⌘ or Ctrl held down has no opener, so that goes to the view the click was made in. Anything else is the person's.
 
-**A window per tab.** Every tab Ri opens is in a window of its own. Only the tab in front of its window runs at full speed. A Mac gives the ones behind it so little that on a busy computer they ran 25 times slower, which is just when several agents are at work. The browser has no window on screen unless someone at the computer asks for one (`ri browser open`, or `headless=false`). Then new tabs open in that window, behind what they're doing.
+**A window per tab.** Every tab Ri opens is in a window of its own. Only the tab in front of its window runs at full speed. A Mac gives the ones behind it so little that on a busy computer they ran 25 times slower, which is just when several agents are at work. The browser has no window on screen unless someone at the computer asks for one (`ri browser open`, or `headless=false`). Then new tabs open in that window, behind what they're doing. It tells sites the same name either way, since the person is there using the page and many sites turn a `HeadlessChrome` away.
 
 **Coming back.** `ri-tabs.json` in the browser's folder notes who has which tabs. When Ri starts again and the browser never stopped, they're matched by id, keep their order and nothing reloads. When the browser itself starts again, Chromium brings back its own tabs with their history. Ri closes everyone else's before it stops the browser, so those are all the person's, whatever address they come back at. After a crash they're matched by address instead. The person keeps theirs, up to the last 30. An agent's are closed, and opened by address when it next browses, so a browser that starts for one agent doesn't open everyone's pages. An address that signs out is never opened again, since that would do it for everyone. A tab whose site is off keeps the address it was sent to, so it works once the site is back.
 
@@ -62,7 +64,55 @@ Groups of agents, such as work and personal, would be one more answer from `brow
 
 One Chromium also costs less. Eight pages took 1.7 GB in one and 4.9 GB in eight. The price is that a crash takes everyone's tabs at once, and they come back the same way.
 
-**Before this.** Until December 2026 each agent had a separate browser. Those folders are still there, and the switch opens them. One that's still running when Ri updates is closed as soon as the shared browser opens. Nothing is moved over: an agent that was signed in somewhere the person isn't asks once. For a short while sign-ins were copied between those browsers instead. It took rules for who wins, for agents with older accounts and for telling a visitor from a sign-in, all to act like one browser. Don't bring that back.
+**Before this.** Until December 2026 each agent had a separate browser. Those folders are still on disk and nothing opens them. One that's still running when Ri updates is closed as soon as the shared browser opens. Nothing is moved over: an agent that was signed in somewhere the person isn't asks once. For a short while sign-ins were copied between those browsers instead. It took rules for who wins, for agents with older accounts and for telling a visitor from a sign-in, all to act like one browser. Don't bring that back.
+
+## Profiles
+
+Some people have two accounts on one service: work and personal, or one for each client. Isolation by agent was the wrong answer to that, since the accounts belong to a part of someone's life and several agents work in it. A browser profile is the answer everyone already knows from Chrome.
+
+So a profile is a name the person gave a separate browser (`browser_profiles`, one row each). It starts signed out, with its own cookies, tabs, history and folder. Everything else follows from `browserOf`: an agent on a profile (`workspaces.browser_profile_id`, empty for the person's own) has its own tabs in that browser, exactly as it would in the default one.
+
+**The default asks nothing.** Everyone is in "Your browser" until the person picks another, and nobody has to learn that profiles exist. The switcher shows the name of the one they're in. In a narrow panel it's in the three-dot menu, except in another profile or Incognito, where it stays in sight: that's when the wrong account is a real mistake. An agent's name gets "· Work" only when it isn't on the default. There's no "make this my default". The one with all the agents is the default, and changing which one that is would sign them all out at once.
+
+**Which one an agent uses is the person's choice**, in the agent's Setup. Agents can't change it (`ownerOnly` in `workspaces/[id].ts`). A chat can go to another of the person's profiles by its name when they ask ("look in my Work profile"), (`profileInReach`). A name that's nobody's is refused, with the names there are: people shorten them, and carrying on in its own tabs would be acting in the wrong account. When the person hands a tab in another profile back, the note says which, for the same reason. It works in the person's own tabs there, under the same rules as anywhere: a tab of its own, and nothing they have is touched. Agents can't be put on Incognito, since it's gone the moment it closes.
+
+**Names are how people and agents tell them apart**, so two can't share one, whatever the capitals. The id (`p-<uuid>`) names the folder, so a rename moves nothing.
+
+**Deleting one** puts its agents back on the default, stops its browser, and removes its folder, history and record of sign-ins. Another device may still be looking at it. Opening it again would make it again, signed out and with no name, so `getSession` and `browserFor` refuse (`refuseDeleted`), and the view goes back to the default. The desktop app has its own copy and may have been closed at the time. The Home answers 410 about a profile that's gone, when it next connects or at once if it's listening, and the app clears what it had (`forget` in `browser-panes.ts`).
+
+**Incognito** is one more browser with nothing kept. On the Home its folder is removed as it closes, before it starts, and when Ri starts in case the computer stopped first. In the desktop app its session only ever lives in memory. No history is written, no tabs are saved, and its sign-ins are never shared between the app and the Home. Closing the last tab closes it, which is how someone says they're done. On the Home it also closes when nobody has looked for an hour, counted again from when Ri starts if it was open then (`tendIncognito`).
+
+**In the desktop app** each profile has its own pages and shares sign-ins with the same profile on the Home, when both are on one computer. The switcher's names are the ones on this computer. When a chat was asked to use one, its page is on the Home, so "Chats in Work" shows up beside "Work" while there's a page open there.
+
+T3 Code has the same idea since September 2026. It shows a profile's name only when it isn't the default, which is where the rule above comes from. It gives a profile to a tab, so one window can mix them. Ours belongs to the whole view: with agents' browsers in the same switcher, one place to say whose browser this is reads better than a label on each tab.
+
+## Bringing sign-ins in
+
+The first thing a new browser asks of someone is to sign in to everything again, two-step codes included. They already are, in the browser they use every day. So a start page nobody has used yet offers to import, and it's in the three-dot menu and beside each profile in Settings afterwards.
+
+**It reads the other browser on the computer it's asked on.** The desktop app imports into the person's own pages from the laptop it runs on, and the Home into its browsers from the Home's computer. Both use `import/sources.ts` (what's there) and `import/read.ts` (what it has), which touch neither the server nor the database. Listing browsers reads no sign-ins and asks for nothing. `import/give.ts` puts them in.
+
+**On a Mac, listing never opens anything.** Since macOS 27, a program that opens another app's file or lists its folder is held up until the person has answered whether it may (`kTCCServiceSystemPolicyAppDataDetailed`), even for a file with nothing in it but profile names. Every new tab lists the browsers there are, and one read of `Local State` stopped a whole Home until someone sat down at that Mac. Seeing that a file exists is always allowed. So listing only looks for the files (`Default`, `Profile 1` and so on for Chromium), and a browser that may have several profiles is there once, without their names. Once the person has picked it and pressed Import, `cat` and `ls` open what's needed (`import/reach.ts`): they can be left waiting and stopped after three minutes, and Node's few file threads stay free. macOS counts them as Ri. Then the answer is how many sign-ins came in, which profiles there are to pick from, or that macOS said no (`ImportAnswer`).
+
+**The other browser can stay open.** Its database is copied with what it hasn't written into it yet, read, and the copy is removed. A copy made in the middle of a write is made again.
+
+| Browser | What it takes |
+| --- | --- |
+| Chrome, Edge, Brave, Arc, Vivaldi, Opera, Chromium on a Mac | Two answers. Whether Ri may use the browser's data, asked in the name of the app, or of "node" for a Home. Then a key from the keychain, for which macOS wants the person's password and says "security" wants it, since Ri reads it with `/usr/bin/security`. The window says both before they happen. |
+| The same on Linux | A key from the keyring (`secret-tool`, then `kwallet-query`), or the fixed one browsers use without a keyring. |
+| The same on Windows | Nothing works. Since 2024 they lock their sign-ins to themselves. They're listed as such, so nobody goes looking for a browser they know they have. |
+| Firefox, Zen | Nothing. On a Mac, the first of those two answers. |
+| Safari | Full Disk Access for Ri, given in System Settings. macOS doesn't ask, so the window says how once it's been refused. |
+
+**The other browser wins, where it's signed in.** A site that's brought in replaces what was here for the whole of it, subdomains included, or it would be told about two people at once. The window says so. Everyone has been to sites in their old browser without signing in, though, and those would sign them out here. A site gives everyone part of what it gives someone who signs in, so when the other browser only has part of the likely sign-ins that are here (`isLess` in `give.ts`), the site stays as it is. Asked for just that one site, it says so instead. When both have the same names nobody can tell from outside, and the browser they've used for years is the better guess. So a site they had only looked at there can now and then replace a sign-in here. Leaving out every site that can't be told apart was considered and turned down: importing would leave good sign-ins behind, and signing in once more is the most this costs. A browser can also refuse a cookie. When that's part of the sign-in and there was one here, the one here comes back whole. It takes cookies only. What a site keeps in `localStorage` is in a format browsers don't document and change, and nearly every site can sign someone in again from its cookies. Left behind are cookies tied to one browser (a bot check, analytics), ones from a Firefox container or that a site holds inside another site, ones that have ended, and Ri's own.
+
+**Everything or one site.** Every site is the default, since signing in once for all is the point. "Only this site" is there when they're on a page, for someone who wants their agents on one site and no more. Incognito has no import.
+
+**Cancel stops it.** It can wait minutes for the person to answer macOS, so each browser has one import at a time (`import/under-way.ts`). Cancelling it, or starting another, ends the program that waits, and nothing is brought in later.
+
+**In step first.** Until a browser has caught up with the shared record, a cookie in it counts as one from before, and the record's older one would win. So the desktop app waits for its first look, and the Home joins the browser even when it's open already.
+
+The command (`ri agent browser_import_cookies`) does one site at a time. Like every browser command it goes through the running Home, which refuses it from another device (`ctx.caller.location`), since the sign-ins would come from the Home's computer.
 
 ## Who has the page
 
@@ -101,7 +151,13 @@ While a tab waits for a site it can't answer Ri either. That's loading, not a pa
 
 Two kinds. While things move, Chromium's screencast sends JPEGs at CSS resolution, up to 60 a second. A Home that macOS runs as a background service gets a quarter of that, see `ProcessType` in `docs/always-on-spec.md`. Once the page has been still for a third of a second, the view asks for one at the screen's own resolution. That's what makes text readable, and it costs nothing while nothing changes.
 
-- The screen acknowledges what it has drawn. One to three pictures are on their way at a time, by the round trip, and a newer one replaces one that's still waiting. A slow phone skips pictures and never holds anyone else up.
+- The screen acknowledges what it has drawn. How many pictures may be on their way at once goes by how long an answer takes compared with the quickest one lately (`picture-pace.ts`): one to twenty. More than the line can carry stand in line, and a typed letter waits behind them. Fewer leave a long line idle. A newer picture replaces one that's still waiting, so a slow phone skips pictures and never holds anyone else up.
+- **From another device they travel as video.** A JPEG is the whole page, some 200 KB for every letter typed. A video says what changed: about 1 KB for a letter and 10 to 20 for a page that scrolls. So a page scrolls at 40 to 60 pictures a second over a home connection where it did 4 to 20. Node can't make video, so a small Chromium of Ri's own does (`page-video.ts`), which opens when someone looks from another device and closes a minute after the last one. Each screen has a video of its own, because one skips pictures that another has time for. It's VP9, which every Chromium makes and never holds a picture back.
+- Video never shows the parts that stand still quite the same twice, so the Home compares the JPEGs and says which squares of the page changed. Only those are drawn (`page-painter.ts`), and only that part of the page is sent again sharp.
+- Of a square with a caret in it only the caret is drawn, or compression's faint noise around it would blur the words beside it. That noise is as often lighter as darker. Where a good part of two of JPEG's own 8-pixel blocks goes one way it's a new shade, as on a button that's pressed, and all of that square and those around it is drawn (`shadedTiles`).
+- Whole pictures are what's left when video won't do: on the Home's own computer, where they arrive at once anyway, on a page without HTTPS, where browsers don't play video this way, and on a screen that fails to play it six times. A phone that took the decoder from a page in the background gets a new start, not whole pictures.
+- Brave flips the last bit of a few colors whenever a page reads a picture back. Comparing leaves that bit out, or every letter would look like a change all over the page.
+- A page can move just as its sharp picture is taken, which then shows something that no ordinary picture before or after has. If the next picture has changed, the whole page is taken again and not only the changed part.
 - Only the parts that changed are replaced, so typing a letter doesn't blur the rest of the page. A blinking caret is remembered and doesn't keep asking for sharp pictures.
 - Chromium enlarges the page while it takes a sharp picture. Pictures from meanwhile are dropped, only one is taken at a time, and the size is set again afterwards. Two at once used to leave the page at the wrong size. A click would land somewhere else too, so clicks wait for the picture, a picture waits for a click already on its way and for an agent's step, and a step waits for a picture. The picture arrives before the page is back to its size, and a busy page is handed its clicks first, so the size is set and the page asked to say when it has drawn itself twice: then it's back, and the next picture isn't of the enlarged one.
 - Chromium's own bars resize the window now and then, mostly just after it starts. A picture of the wrong size is dropped and another one asked for, or the view would keep showing an older page until something moved. The size Chromium puts on a picture can be ahead of the picture, which would look squashed, so the size in the JPEG itself has to match too.
@@ -129,6 +185,8 @@ Input is sent in order and not waited for. Waiting for each key was why typing f
 
 **The small preview.** `peek.ts` sends a chat's page four times a second at most, small, while its agent browses, and only while there's room to show it. It never starts a browser, changes a page's size or brings a tab forward.
 
+**Keeping it on top.** The same pictures, larger, drawn on a canvas that plays as a video in the browser's own picture-in-picture (`floating-picture.ts`). That works in Chrome, Edge, Safari and the desktop app, needs no window of ours, and keeps going while Ri's own tab is hidden. The button isn't there where a browser can't do it. It lives outside React, so it stays when they leave the chat. When there has been nothing to see for 30 seconds it closes, which leaves room for an agent that closes one page and opens the next. Reopening it needs a click, because browsers only float a video from one.
+
 **A recording an agent makes** (`browser_record`). The pictures are put together in a small browser of their own, so the page isn't slowed down and a crash doesn't take the video. It ends when the person starts using the tab, whether they took it over or nobody had it, since what they do there is theirs. An agent can't watch one, so it's told to check its work by reading the page.
 
 **A phone, a tablet, the dark** (`emulate`, `looks.ts`). They last for the agent's steps only. A page the person uses always fits their own screen, and the agent's size comes back with its next step.
@@ -139,7 +197,8 @@ Input is sent in order and not waited for. Waiting for each key was why typing f
 
 Beside a chat, the person can pick a part of the page or record what they do. Both end as parts of the message they're writing, never sent on their own.
 
-- **Picking** gives a picture with the thing marked, and words: what it is, what it says, how to find it on the page. The page holds still for it and isn't told, so nothing on it is clicked. Boxes for the parts come from the page once (`page-items.ts`), and pointing is worked out in the view.
+- **Picking** gives a picture with the thing marked, and words: what it is, what it says, how to find it on the page. The page holds still for it and isn't told, so nothing on it is clicked. Boxes for the parts come from the page once (`page-items.ts`), and pointing is worked out in the view. While they pick, one bar takes the place of the address row, so the page never moves and nothing covers it.
+- **Drawing** is the same, with lines. They're drawn in the view over the still page and painted onto the picture when it's added, white under blue so they show on any page. The words name what the lines pass over, because a model reads words more surely than a circle.
 - **Recording** gives the video for people, and for the agent a picture of each click as it was made with words beside it. From a longer recording it gets nine, spread evenly over it. It's made on the device they're on (`page-recorder.ts`).
 
 Both work on an agent's page while it works, since they only look.
@@ -152,9 +211,57 @@ A picture has no text to search, so `page-find.ts` finds them in the page. It ma
 
 Some sites, like a staging site or a router, ask who you are before they send a page (HTTP authentication). A browser without a window can't ask, and shows an empty page. So the Home notices the answer that asks (`site-password.ts`) and the view shows the box. What they type goes to that site's own question, once. A wrong one brings the box back, and the browser remembers a right one until it closes. An agent is told what's asked, and a name and password it puts in an address are taken out before the page opens, so they don't show there.
 
+## Passkeys
+
+They don't work yet. A browser without a window has nowhere to ask, and macOS keeps them from an app until Apple allows it. Left alone a request waits for good, with nothing on the screen. So `passkeys.ts` runs in every page before the page's own code, on the Home and in the desktop app on a Mac or Linux (`desktop/page-preload.ts`), since a sign-in page can ask as it opens:
+
+- The page is told there are no passkeys, which makes most sites offer a password first.
+- A request only a passkey could answer fails at once, so the site goes on to its other ways. The view says so once, also to someone an agent asked to sign in, with **Import** where that's possible: signing in with a passkey in another browser and importing it works today.
+- A request a security key could answer waits 30 seconds for one. Unless it's for a key alone, the view says passkeys don't work meanwhile, since many sites don't say which kind they mean. Electron and Chromium read those from a USB port. One that needs a PIN fails, since neither has a box for it.
+
+On Windows the desktop app leaves it to Windows, which asks by itself.
+
+### What Apple needs
+
+A browser needs the entitlement `com.apple.developer.web-browser.public-key-credential` (macOS 13.3), which [Apple grants on request](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.web-browser.public-key-credential). The Account Holder of an organization's developer account asks for it [with a form](https://developer.apple.com/contact/request/macos-browsers-passkeys/). Apple's conditions, and how Ri stands:
+
+| Apple asks for | Ri |
+| --- | --- |
+| `http` and `https` in the app's `Info.plist` | Yes (`PROTOCOLS`) |
+| Opening a web address goes straight to that page, as the site made it | Yes, as the default browser too |
+| "On launch", a place to type an address, search or a list of bookmarks | Browser has all of it, but Ri opens on a chat. The likeliest reason for a no |
+
+After a yes:
+
+1. Add the capability to the App ID `app.ri.desktop` and make a Developer ID provisioning profile with it. Put the profile in CI as a secret.
+2. Put it in the app at `Contents/embedded.provisionprofile` and add the entitlement to the app alone, not to the Node runtime (`runtime-entitlements.plist`). macOS refuses to open an app that claims an entitlement its profile doesn't have, so a build without the profile must leave both out.
+3. In the desktop app, answer a page's request with macOS's own passkey window. Electron's `platformPasskeys` (45) can't: it's for an app's own site, needs a file on every site, and tells the site the wrong address (`https://` and the passkey's domain, not the page's). It takes `ASAuthorizationController` with `ASPublicKeyCredentialClientData`, as the npm package `electron-webauthn` does.
+4. The first time, macOS asks the person whether Ri may use their passkeys.
+
+This is for pages in the desktop app. One that runs on the Home still has nobody in front of it to ask.
+
 ## Where they've been
 
 `ri-history.json` beside each profile holds its last 500 pages, never an address with a name and password in it. Tabs aren't there: Chromium reopens its own with their Back history (`--restore-last-session`), and the desktop app keeps its own. **Clear browsing history** forgets the pages and leaves sign-ins and open tabs. The desktop app forgets its own list first, so it can't hand the Home back what was just cleared. The desktop app adds to the person's list and reads it, so it's one list on every device.
+
+## Apps on the Home's computer
+
+`localhost:3000` is wherever you're standing, so a server an agent starts on the Home is out of reach from a phone or a laptop. The browser on the Home is already standing there, so nothing is tunneled: what runs there opens in it.
+
+A new tab lists them (`src/lib/local-apps/`). The Home asks the system which ports this account's programs listen on (`lsof` on a Mac, `/proc` on Linux, `netstat` on Windows), then asks each for its front page. One rule decides what's listed: a program chose the port and answers with a page. Ports the system hands out (49152 and up, or the Linux setting) are what tests and tools talking to each other use, so those stay out, unless it's a chat's preview, whose port Ri got that way itself. This Ri isn't listed. Another Home on the same computer is, like any other app.
+
+- **Names.** The page's title, else its folder's name, else the program's. The program's folder also says which chat it's for, or which agent.
+- **Cost.** It looks only while a new tab is on screen, every four seconds, and a look takes under a tenth of a second. A page is asked for again after a minute, since a page a dev server builds on request isn't free. A slow one never holds up the list: it's there the next time.
+- **A stuck drive.** `lsof` can hang for as long as a drive that stopped answering is attached. It's told not to look at drives, and after one gets stuck Ri leaves it for ten minutes.
+- **The desktop app with a Home elsewhere.** Its own pages are on this computer, so an app opens in the Home's browser instead, in the profile it was picked from ("Main chat" in the switcher for their own, "Chats in Work" for one called Work). A `localhost` page that won't open here offers that too, when the Home has something at that port.
+- **Links.** On another device, a click on a `localhost` link anywhere in Ri opens in the person's browser on the Home if anything is listening at that port. It needn't be on the list: its front page may be missing, or still being built. Otherwise it may be on the computer they're at, so it opens the usual way. A phone runs nothing, so there Ri says it isn't running. A chat on another computer means that computer (`data-runs-on`), whatever the Home has at the same port. A team has no browser, so a handoff there still says where such a link opens.
+- **Tools waiting for a sign-in.** `gcloud auth login` and `firebase login` open a port and take the first thing they hear as the answer, so the scan leaves a program started with `auth` or `login` alone. It learns that before it asks a program anything, and one it can't learn it about waits for the next look. On Windows PowerShell says it, which takes about a second, so there an app turns up a look later. Checking a link's port sends nothing at all. A script that signs in without saying so in its arguments can still lose its answer to the scan, on a new tab.
+
+## Phone size
+
+**Phone size** in the menu gives the page a space 390 by 844 (or as tall as there is) in the middle of the panel. Only that space changes. The streamed page is always as big as its space, as it is on a real phone, and the desktop app puts its page wherever the space is, so neither the Home nor the app knows about it. It's set on whole pixels, since half a pixel blurs a page.
+
+It's a width and nothing more: the page isn't told it's on a phone or given a finger, because a site that checks would have to be loaded again. An agent that needs that asks for a phone itself (its `emulate` action), and while an agent has the page it's at the agent's size. It isn't offered for a new tab or where the panel is that narrow already. Each browser keeps it until Ri is loaded again.
 
 ## Files, downloads and sound
 
@@ -162,7 +269,7 @@ A page on the Home can't see the person's device, so these three are carried for
 
 - **Choosing a file.** The page's file chooser is caught and shown as a box in the view. The file goes to the Home in pieces, so a big one is never held in memory and a cut line can carry on, and is handed to that chooser under its own name. 2 GB each. They stay a day, because a page may read one long after it was chosen. The box is only for the person: an agent uploads an attachment, and while an agent has the page its own chooser is its own.
 - **Downloads.** Followed over DevTools, since Playwright says only that one started and ended. Chromium writes the file, and a finished one moves into Ri's attachments. The list says what's running and offers to save it to the device they're on. Its button joins the toolbar with the first one.
-- **Sound.** A hidden browser starts with its output off, so nobody near the Home hears it. The page's tab is captured from inside, in a world of its own the page can't reach, and sent as Opus. It listens only to a page someone has clicked, which is when browsers let one play. `getDisplayMedia` is taken away from pages, since the switch that lets Ri capture a tab without asking would let them too.
+- **Sound.** A hidden browser starts with its output off, so nobody near the Home hears it. The page's tab is captured from inside, in a world of its own the page can't reach, and sent as Opus. It listens only to a page someone has clicked, which is when browsers let one play. `getDisplayMedia` is taken away from pages, since the switch that lets Ri capture a tab without asking would let them too. Chromium's "sharing this tab" bars are off: with two tabs captured, going to another page in one crashed the whole browser over a bar that wasn't there.
 
 ## Pages in the desktop app
 
@@ -175,7 +282,7 @@ A page on the Home can't see the person's device, so these three are carried for
 - **Asking.** A site's request for the camera, microphone or clipboard, a server's password box and a link to another app are asked in Ri, over the page. A yes lasts until they take it back under More. A no lasts for that page. Location and site notifications are off.
 - **Downloads** go to the computer's Downloads folder, marked as coming from the web, so the system checks them like any browser's. Quitting Ri, or updating the app, asks first while one is running, and a stopped one leaves no half file behind.
 - **Unsaved work.** Quitting, updating the app and connecting to another Home close every page, so Ri first asks the pages they've used whether they hold changes, the way a browser does when a tab is closed. **Keep open** brings that tab to the front.
-- **Not in Electron:** passkeys and Touch ID, password managers and other extensions, and `window.prompt`.
+- **Not in Electron:** password managers and other extensions, and `window.prompt`. Passkeys have a section of their own above.
 
 A Home older than the app, or an app older than the Home, has the pictures. `hasNativeBrowser` asks the bridge, never the version.
 
@@ -239,7 +346,7 @@ No name or value of a shared sign-in is written anywhere but the record.
 
 `viewer-service.browser.test.ts` runs the service against a real Chromium and the pages that break one: boxes, pages that never finish, pages that stop answering, crashes. `browser-view.browser.test.ts` runs the real screen in one browser showing another, through the real socket with a network's delay on it, at desktop and phone size. `browser-actions.browser.test.ts` covers agents and the person taking turns. They need a Chromium (`src/test/fixtures/test-chromium.ts`).
 
-The desktop half is `desktop/browser-pane.electron.test.ts`, which drives real pages in a real Electron window, and `desktop/browser-sign-ins.electron.test.ts`, which signs in on one side and looks on the other, with Electron and Chromium. `sign-ins/sign-ins.test.ts` covers who wins. `shared-browser.browser.test.ts` has the person and several agents in one real browser: signed in together, working at once, crashing, going idle, and one of them moving to its own.
+The desktop half is `desktop/browser-pane.electron.test.ts`, which drives real pages in a real Electron window, and `desktop/browser-sign-ins.electron.test.ts`, which signs in on one side and looks on the other, with Electron and Chromium. `sign-ins/sign-ins.test.ts` covers who wins. `import/read.test.ts` makes up a browser of each kind, locked the way the real one locks it, and never opens one that's really there. `shared-browser.browser.test.ts` has the person and several agents in one real browser: signed in together, working at once, crashing, going idle, and one of them moving to its own.
 
 ## What it can't do
 

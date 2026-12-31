@@ -7,9 +7,7 @@ import { ChipButton } from "@/components/system/chip-button";
 import { SegmentedRoot, SegmentedList, SegmentedPanel } from "@/components/system/segmented-control";
 
 import { Button } from '@/components/system/button';
-import {
-  GitPullRequest, Layers, ChevronDown, Users, SquareTerminal, Maximize2, Minimize2, Globe,
-} from 'lucide-react';
+import { ChevronDown, Maximize2, Minimize2 } from 'lucide-react';
 import { ReviewTool } from '@/components/code-review/review-tool';
 import { addPartsToChat } from '@/lib/client/add-to-chat';
 import type { AppDraftPart } from '@/lib/client/app-chat-intent';
@@ -38,28 +36,7 @@ import { useElementWidth } from '@/hooks/use-element-width';
 import { useBesidePreview, useBesideRegion } from '@/components/chat-ui/artifacts/artifact-preview-provider';
 import { PREVIEW_HOST_ATTRIBUTE } from '@/components/chat-ui/artifacts/artifact-preview-store';
 import { BesideFileTab, BesideFileView } from '@/components/chat-ui/artifacts/artifact-beside';
-
-// ─── Tab definitions ───────────────────────────────────────────
-
-// Chat leads: it's the coordinator, the front door to everything else. The
-// home opens with it on the left and the deck on the right (dashboard-context
-// DEFAULT_PANEL_*_TAB).
-const CORE_TABS: { id: PanelTab; label: string }[] = [
-  { id: 'chat', label: 'Chat' },
-  { id: 'deck', label: 'Deck' },
-  { id: 'stream', label: 'Stream' },
-  { id: 'tasks', label: 'Tasks' },
-  { id: 'notes', label: 'Notes' },
-];
-
-const MORE_TABS: { id: MorePanelTab; label: string; icon: typeof Users }[] = [
-  { id: 'review', label: 'Code review', icon: GitPullRequest },
-  { id: 'areas', label: 'Areas', icon: Layers },
-  { id: 'people', label: 'Contacts', icon: Users },
-  // Shells on the box the home runs on, opening in its home folder.
-  { id: 'terminal', label: 'Terminal', icon: SquareTerminal },
-  { id: 'browser', label: 'Browser', icon: Globe },
-];
+import { CORE_TABS, MORE_TABS } from './panel-tabs';
 
 const MORE_TAB_IDS = new Set<string>(MORE_TABS.map(t => t.id));
 
@@ -110,12 +87,11 @@ export function ContentPanel({ panelId, mobileTab, besideOf, only }: ContentPane
   const home = useHomeContext();
   const {
     panelATab, panelBTab,
-    setPanelTab, setMobileTab, setFocusedPanel, theme,
+    setPanelTab, setMobileTab, setFocusedPanel,
     openAreasList, openTask, openNote,
     filesInFront, setFileInFront,
     expandedPanel, setExpandedPanel,
   } = useDashboard();
-  const isDark = theme === 'dark';
   const team = home.home.kind === 'team';
   const moreTabs = team ? MORE_TABS.filter(tab => tab.id === 'areas') : MORE_TABS;
 
@@ -181,10 +157,7 @@ export function ContentPanel({ panelId, mobileTab, besideOf, only }: ContentPane
         {stripShown && (
           <div
             data-slot="pane-tabs"
-            className={cn(
-              "flex items-center border-b border-border shrink-0",
-              isDark ? "bg-card/30" : "bg-muted/30",
-            )}
+            className="flex items-center border-b border-border shrink-0 bg-muted/30 dark:bg-card/30"
           >
             <SegmentedList
               ariaLabel="Pane views"

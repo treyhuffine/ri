@@ -3,6 +3,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { readDocumentBinding } from '@/lib/home/document-binding';
 import { homeStorageIdentity } from '@/lib/home/document-scope';
+import { readWindowChoice, writeWindowChoice } from './window-state';
 
 /**
  * Which list the rail shows under its tabs.
@@ -12,7 +13,7 @@ import { homeStorageIdentity } from '@/lib/home/document-scope';
  *   - `history` (Recent): every execution, active and archived, newest first
  *     in date groups. The only list that shows archived work.
  *
- * Per-browser in localStorage, shared by the wide rail and the collapsed
+ * Each window's own (window-state.ts), shared by its wide rail and collapsed
  * rail's Agents flyout so both open on the list you left. A `status` value
  * from before the Status tab was removed (its buckets live on as the header's
  * pills) reads as the default.
@@ -39,23 +40,12 @@ export function parseRailTab(raw: unknown): RailTab {
 
 function read(): RailTab {
   if (typeof window === 'undefined') return DEFAULT_RAIL_TAB;
-  try {
-    return parseRailTab(window.localStorage.getItem(storageKey()));
-  } catch {
-    return DEFAULT_RAIL_TAB;
-  }
+  return parseRailTab(readWindowChoice(storageKey()));
 }
 
 function subscribe(onChange: () => void): () => void {
-  const onStorage = (e: StorageEvent) => {
-    if (e.key === storageKey() || e.key === null) onChange();
-  };
-  window.addEventListener('storage', onStorage);
   window.addEventListener(CHANGE_EVENT, onChange);
-  return () => {
-    window.removeEventListener('storage', onStorage);
-    window.removeEventListener(CHANGE_EVENT, onChange);
-  };
+  return () => window.removeEventListener(CHANGE_EVENT, onChange);
 }
 
 function getServerSnapshot(): RailTab {
@@ -64,11 +54,7 @@ function getServerSnapshot(): RailTab {
 
 export function setRailTab(next: RailTab): void {
   if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(storageKey(), next);
-  } catch {
-    /* localStorage can throw in private mode, non-fatal */
-  }
+  writeWindowChoice(storageKey(), next);
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 

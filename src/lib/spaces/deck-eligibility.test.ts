@@ -41,7 +41,7 @@ describe('the Deck and shared work', () => {
     const snoozed = q.saveTaskProjection({ teamId: 'team-1', sourceTaskId: 'e', fields: fields('Snoozed'), source: source(), state: 'active' });
     q.updateTask(snoozed.id, { resurfaceAfter: new Date(Date.now() + 86_400_000).toISOString() }, { source: 'human' });
 
-    const { readyDeckCandidates } = await import('@/lib/ai/generate-deck');
+    const { readyDeckCandidates } = await import('@/lib/deck/candidates');
     const ids = readyDeckCandidates(new Date()).map((t) => t.id);
     expect(ids).toEqual(expect.arrayContaining([personal.id, assigned.id, added.id]));
     expect(ids).not.toContain(released.id);

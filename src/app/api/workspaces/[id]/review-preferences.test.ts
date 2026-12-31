@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { getDb, resetDb } from '@/lib/db';
+import { createNamedBrowserProfile } from '@/lib/db/browser-profile-queries';
 import { createChatSession, createWorkspace, getWorkspace, getUserState } from '@/lib/db/queries';
 import { writeAuthConfig } from '@/lib/auth/config-file';
 import { sessionCredential } from '@/lib/actions/session-credential';
@@ -67,19 +68,23 @@ describe('explicit agent review preference settings', () => {
     expect(reconcile).not.toHaveBeenCalled();
   });
 
-  it('gives an agent sign-ins of its own only for the person, and tells its browser only when that changed', async () => {
+  it('puts an agent on another browser profile only for the person, and tells its browser only when that changed', async () => {
     const ws = createWorkspace({ name: 'Research', cwd: root, isGit: false });
+    const work = createNamedBrowserProfile({ name: 'Work' }).id;
     const chat = createChatSession({ harness: 'claude', type: 'execution', workspaceId: ws.id, userId: 'local' });
-    expect((await patch(ws.id, { ownSignIns: true }, sessionCredential(chat.id))).status).toBe(403);
-    expect(getWorkspace(ws.id)!.ownSignIns).toBeNull();
-    await patch(ws.id, { ownSignIns: false });
+    expect((await patch(ws.id, { browserProfileId: work }, sessionCredential(chat.id))).status).toBe(403);
+    expect(getWorkspace(ws.id)!.browserProfileId).toBeNull();
+    await patch(ws.id, { browserProfileId: null });
     await patch(ws.id, { name: 'Renamed' });
+    // One that was deleted meanwhile, on another device.
+    expect((await patch(ws.id, { browserProfileId: 'p-gone', name: 'Not this' })).status).toBe(404);
+    expect(getWorkspace(ws.id)).toMatchObject({ name: 'Renamed', browserProfileId: null });
     expect(leaveOtherBrowser).not.toHaveBeenCalled();
-    expect((await patch(ws.id, { ownSignIns: true })).status).toBe(200);
-    expect(getWorkspace(ws.id)!.ownSignIns).toBe(true);
-    await patch(ws.id, { ownSignIns: true });
+    expect((await patch(ws.id, { browserProfileId: work })).status).toBe(200);
+    expect(getWorkspace(ws.id)!.browserProfileId).toBe(work);
+    await patch(ws.id, { browserProfileId: work });
     expect(leaveOtherBrowser).toHaveBeenCalledExactlyOnceWith(`ws-${ws.id}`);
-    await patch(ws.id, { ownSignIns: false });
+    await patch(ws.id, { browserProfileId: null });
     expect(leaveOtherBrowser).toHaveBeenCalledTimes(2);
   });
 

@@ -54,7 +54,9 @@ model, the microphone in a message box and Quick Capture's Speak open a card
 with two choices, English and 25 languages. Picking one downloads the model and
 chooses it, and the microphone takes the card's place when it's in. Settings
 has the same downloads, and the first one is chosen there too, unless the
-person speaks to Groq or their browser.
+person speaks to Groq or their browser. The first-run setup card offers the same
+two on its Voice line, with the same words and rules (`voice-models.ts`,
+docs/main-chat-onboarding.md).
 
 - **Ready is said once, when it's true.** How far a download is comes in the
   same answer as whether the model can be used (`setup` in
@@ -173,7 +175,10 @@ A page has one microphone, and one box it belongs to (`speaking` in
 `use-voice-input.ts`). Starting in a second box ends the first, at once and
 without Stop's quarter second for a last word, and its words are kept there to
 be read. Without that, a note spoken into Quick
-Capture would also go to the chat behind it.
+Capture would also go to the chat behind it. An app's screen can ask Ri to
+listen too (`ri/dictate`, [connected apps](connected-mcp-apps.md)). Its panel is
+one more box, except that closing it discards what was said, since the words
+have nowhere else to go.
 
 A box moves between chats, and closes with its view. That ends a recording
 still going, as Stop does, so a microphone is never on out of sight and

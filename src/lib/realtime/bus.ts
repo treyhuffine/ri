@@ -17,6 +17,9 @@
 import type { ChatEventRecord } from '@/db/types';
 import type { PendingInput } from '@/lib/runner/pending';
 
+/** A record people see in more than one window at once (docs/multi-window.md). */
+export type LiveEntity = 'task' | 'note' | 'area' | 'stream' | 'deck' | 'scratchpad' | 'execution_scratchpad';
+
 /**
  * Lightweight cross-session signal for rail-facing state. The detailed
  * payload stays on the per-session channel. Dashboard listeners only need to
@@ -34,6 +37,12 @@ export type GlobalSessionStreamMessage =
    * asleep, stopped): what executions there say about it changes (P3.2).
    */
   | { kind: 'device_updated'; deviceId: string }
+  /**
+   * A record was written or deleted, by anyone: another window, an agent, the
+   * CLI. It names the record and carries none of it, so each window reads
+   * again only what it shows. Never sent to a team's pages.
+   */
+  | { kind: 'entity_updated'; entity: LiveEntity; id: string }
   | { kind: 'rate_limits_updated' }
   | { kind: 'model_favorites_updated' }
   | { kind: 'harness_models_updated'; harness: import('@/lib/harness/registry').HarnessId };
@@ -134,6 +143,10 @@ function publishGlobal(message: GlobalSessionStreamMessage): void {
 
 export function publishDeviceUpdated(deviceId: string): void {
   publishGlobal({ kind: 'device_updated', deviceId });
+}
+
+export function publishEntityUpdated(entity: LiveEntity, id: string): void {
+  publishGlobal({ kind: 'entity_updated', entity, id });
 }
 
 /** A transfer moved on (P4.2): each of its chats hears it, and every screen refreshes where the work is. */

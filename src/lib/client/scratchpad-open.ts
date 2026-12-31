@@ -1,12 +1,14 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
+import { readWindowChoice, writeWindowChoice } from './window-state';
 
 /**
  * Whether the scratchpad is showing (docs/scratchpad.md). On a wide window
  * it's a column beside every screen and stays open across navigation and
- * reloads, the way a notepad stays on the desk, so that choice is kept per
- * browser in localStorage. On a phone or tablet it's a sheet over the page,
+ * reloads, the way a notepad stays on the desk. Each window keeps its own
+ * (window-state.ts), so the pad can stay open in one and closed in another.
+ * On a phone or tablet it's a sheet over the page,
  * which never reopens on its own.
  *
  * ⌘⇧J (`HOTKEYS.scratchpad`) gets you to the caret and back
@@ -20,23 +22,17 @@ const CHANGE_EVENT = 'ri:scratchpad-open-changed';
 export const SCRATCHPAD_FOCUS_EVENT = 'ri:scratchpad-focus';
 
 function readColumn(): boolean {
-  if (typeof window === 'undefined') return false;
-  try { return window.localStorage.getItem(SCRATCHPAD_OPEN_KEY) === '1'; } catch { return false; }
+  return readWindowChoice(SCRATCHPAD_OPEN_KEY) === '1';
 }
 
 function subscribeColumn(onChange: () => void): () => void {
-  const onStorage = (e: StorageEvent) => { if (e.key === SCRATCHPAD_OPEN_KEY || e.key === null) onChange(); };
-  window.addEventListener('storage', onStorage);
   window.addEventListener(CHANGE_EVENT, onChange);
-  return () => {
-    window.removeEventListener('storage', onStorage);
-    window.removeEventListener(CHANGE_EVENT, onChange);
-  };
+  return () => window.removeEventListener(CHANGE_EVENT, onChange);
 }
 
 export function setScratchpadColumnOpen(open: boolean): void {
   if (typeof window === 'undefined') return;
-  try { window.localStorage.setItem(SCRATCHPAD_OPEN_KEY, open ? '1' : '0'); } catch { /* private mode, non-fatal */ }
+  writeWindowChoice(SCRATCHPAD_OPEN_KEY, open ? '1' : '0');
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
@@ -52,29 +48,18 @@ export function useScratchpadColumnOpen(): boolean {
 /**
  * What the column beside every screen shows (docs/scratchpad.md, "The deck
  * beside"): the pad, or the deck, so the deck can stay in view from a chat
- * or an agent without going Home. Kept per browser with the open choice.
+ * or an agent without going Home. Kept per window with the open choice.
  */
 export type BesideView = 'scratchpad' | 'deck';
 export const BESIDE_VIEW_KEY = 'ri.client.besideView';
 
 function readBesideView(): BesideView {
-  if (typeof window === 'undefined') return 'scratchpad';
-  try { return window.localStorage.getItem(BESIDE_VIEW_KEY) === 'deck' ? 'deck' : 'scratchpad'; } catch { return 'scratchpad'; }
-}
-
-function subscribeBesideView(onChange: () => void): () => void {
-  const onStorage = (e: StorageEvent) => { if (e.key === BESIDE_VIEW_KEY || e.key === null) onChange(); };
-  window.addEventListener('storage', onStorage);
-  window.addEventListener(CHANGE_EVENT, onChange);
-  return () => {
-    window.removeEventListener('storage', onStorage);
-    window.removeEventListener(CHANGE_EVENT, onChange);
-  };
+  return readWindowChoice(BESIDE_VIEW_KEY) === 'deck' ? 'deck' : 'scratchpad';
 }
 
 export function setBesideView(view: BesideView): void {
   if (typeof window === 'undefined') return;
-  try { window.localStorage.setItem(BESIDE_VIEW_KEY, view); } catch { /* private mode, non-fatal */ }
+  writeWindowChoice(BESIDE_VIEW_KEY, view);
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
@@ -83,7 +68,7 @@ export function getBesideView(): BesideView {
 }
 
 export function useBesideView(): BesideView {
-  return useSyncExternalStore(subscribeBesideView, readBesideView, () => 'scratchpad');
+  return useSyncExternalStore(subscribeColumn, readBesideView, () => 'scratchpad');
 }
 
 /** Whether the column is open on the pad, the only state ⌘⇧J counts as open. */

@@ -11,8 +11,8 @@
  * Profiles: a `profile` says whose tabs. Every action takes an optional
  * `profile`. A chat's calls default to its own agent's, the ones the person
  * sees beside it, and a terminal's to "agent", the person's. Those are all in
- * one browser, signed in to the same sites. An agent given sign-ins of its own
- * and any other name each have a separate one (`browserOf`).
+ * one browser, signed in to the same sites. Each profile the person made, and
+ * any other name, is a separate one (`browserOf`).
  * `browser_profiles` lists them.
  *
  * Trust is the login scope (proposal §6): every act, `evaluate` included, runs
@@ -61,7 +61,7 @@ import {
 import { isBrowserOpen, isRunningHidden } from '@/lib/browser/session';
 import { passwordBoxOf, signedInto, withoutPassword } from '@/lib/browser/site-password';
 import { assertAgentMayRead, askPerson, endAgentTurns, inChatLine, personIsAt, untilTaken, usedByAnotherChat, withAgentTurn, type AgentTurn, type BrowserCaller } from '@/lib/browser/control';
-import { browserIdentity, browserOf, chatBrowserProfile, sharesSignIns } from '@/lib/browser/profiles';
+import { browserIdentity, browserOf, chatBrowserProfile, listBrowserIdentities, sharesSignIns, theirProfileCalled } from '@/lib/browser/profiles';
 import { flushBrowserHistory } from '@/lib/browser/history';
 import { agentName, showBrowserRequest } from '@/lib/browser/hand-back';
 import { asksToSignIn } from '@/lib/browser/request-events';
@@ -72,7 +72,8 @@ import { performAct, performBatch, type ActInput, type ActOptions } from '@/lib/
 import { assertNavigable } from '@/lib/browser/confine';
 import { ownAddresses } from '@/lib/browser/own-addresses';
 import { PAGE_APPEARANCES, PAGE_DEVICES, looksOf } from '@/lib/browser/looks';
-import { importCookies } from '@/lib/browser/cookie-import';
+import { importCookies } from '@/lib/browser/import/home';
+import { SOURCE_KINDS } from '@/lib/browser/import/sources';
 import { appendAudit, readAuditTail, storeScript } from '@/lib/browser/audit';
 
 const readMode = z.enum(['snapshot', 'text', 'screenshot', 'pdf']);
@@ -147,7 +148,7 @@ function chatOf(ctx: ActionContext): string | undefined {
 /** The browser a call means: the one it names, else its chat's own. */
 function profileFor(ctx: ActionContext, name: string | undefined): string {
   const chat = chatOf(ctx);
-  return resolveProfile(name ?? (chat ? chatBrowserProfile(chat) : null));
+  return resolveProfile(name ? theirProfileCalled(name) ?? name : chat ? chatBrowserProfile(chat) : null);
 }
 
 /** Who is asking for the page: the chat's agent, by the name the person knows it by. */
@@ -494,35 +495,40 @@ function siteOf(url: string): string | null {
 export const browser_profiles_action = defineAction({
   name: 'browser_profiles',
   description:
-    'List the browser profiles. A profile has its own tabs, and nobody else\'s calls touch them. The default is this chat\'s own, or "agent" from a terminal. The person\'s profile ("agent") and their agents\' are open in one browser, so they\'re signed in to the same sites (shares_sign_ins). An agent they gave sign-ins of its own has a separate browser. Pass profile=<name> to any browser action to use a different one: a name of your own opens a separate browser that starts signed out. "agent" has the person\'s own tabs, so use it from an agent\'s chat only when they ask you to.',
+    'List the browser profiles. A profile has its own tabs, and nobody else\'s calls touch them. The default is this chat\'s own, or "agent" from a terminal. The person\'s profile ("agent") and their agents\' are open in one browser, so they\'re signed in to the same sites (shares_sign_ins). The person can make other profiles, each a separate browser with accounts of its own, and put agents on one (signed_in_as). called is the name they know a profile by. Pass profile=<name> to any browser action to use a different one, by either name: a name of your own opens a separate browser that starts signed out. "agent" and the profiles they made have the person\'s own tabs, so use one from an agent\'s chat only when they ask you to.',
   params: {},
   handler: (ctx) => {
     const profile = profileFor(ctx, undefined);
-    return { default: profile, shares_sign_ins: sharesSignIns(profile), profiles: listBrowserProfiles().map((known) => ({ ...known, shares_sign_ins: sharesSignIns(known.name) })) };
+    const mine = browserIdentity(profile);
+    return {
+      default: profile, shares_sign_ins: sharesSignIns(profile), signed_in_as: mine.signedInAs,
+      profiles: listBrowserIdentities().map((known) => ({ name: known.profile, called: known.name, isDefault: known.kind === 'default', shares_sign_ins: sharesSignIns(known.profile), signed_in_as: known.signedInAs })),
+    };
   },
 });
 
 export const browser_import_cookies_action = defineAction({
   name: 'browser_import_cookies',
   description:
-    'macOS only, trusted local callers only. Copy a domain\'s cookies from your everyday Chrome or Brave into a profile\'s browser, so everyone who uses that browser is signed in without a manual login. Triggers a one-time Keychain prompt. source defaults to chrome, chrome_profile to Default, profile (the browser to copy into) to this chat\'s own, or "agent" from a terminal.',
+    'Only when the user asks for it, and only from the computer Ri runs on. Copy one site\'s sign-in from another browser on this computer into a profile\'s browser, so everyone who uses that browser is signed in without a manual login. What was there for the site is replaced, unless the other browser isn\'t signed in to it. domain is any address of the site, such as github.com. source defaults to chrome. On a Mac, macOS asks the user first, in a window on that computer, and this waits up to three minutes for each answer. Safari needs Full Disk Access instead. On Windows only Firefox and Zen can be read. chrome_profile is which profile of that browser, by its folder or its name (its default one if left out). profile (the browser to copy into) defaults to this chat\'s own, or "agent" from a terminal. The user can do the same for every site at once with Import sign-ins in the Browser.',
   mutating: true,
   params: {
     domain: z.string().min(1),
-    source: z.enum(['chrome', 'brave']).optional(),
+    source: z.enum(SOURCE_KINDS).optional(),
     chrome_profile: z.string().optional(),
     profile: profileParam,
   },
   handler: async (ctx, input) => {
     requireBrowser();
-    if (ctx.remote ?? true) {
-      throw new ActionError('unsupported', 'Cookie import is restricted to trusted local callers.');
+    // A command here goes through the running Home, which has the browser. A key of this computer can read these files without Ri.
+    if (ctx.remote !== false && ctx.caller?.location !== 'home') {
+      throw new ActionError('unsupported', 'Sign-ins can only be copied by a command on the computer Ri runs on.');
     }
     const profile = profileFor(ctx, input.profile);
     const result = await importCookies({
       domain: input.domain,
       source: input.source,
-      chromeProfile: input.chrome_profile,
+      from: input.chrome_profile,
       profile,
     });
     appendAudit({

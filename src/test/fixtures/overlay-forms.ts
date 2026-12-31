@@ -50,7 +50,7 @@ export function overlayFormsFixture(
             '@/contexts/dashboard-context': `export const useOptionalDashboard=()=>null;export const useDashboard=()=>({});`,
             '@/hooks/use-plugin-setup-help': `export const usePluginSetupHelp=()=>({available:true,isPending:false,ask:async()=>null});`,
             '@/hooks/use-triggers': `export const useTriggers=()=>({data:[]});export const useTrigger=()=>({data:null});export const useRuns=()=>({data:[]});export const useRunTrigger=()=>({});export const useDeleteTrigger=()=>({});export const useResetTriggerFailures=()=>({});export const useUpdateTrigger=()=>({isPending:false,error:null,mutate:input=>window.fixtureCalls.push(input)});export const useCreateTrigger=()=>({isPending:false,error:null,mutate:(input,options)=>{window.fixtureCalls.push(input);options?.onSuccess?.({trigger:{id:'created',...input}})}});`,
-            '@/hooks/use-user-state': `export const useUserState=()=>({data:{defaultHarness:'codex',defaultModel:'gpt-5.5'}});`,
+            '@/hooks/use-user-state': `export const useUserState=()=>({data:{defaultHarness:'codex',defaultModel:'gpt-5.5'}});export const useUpdateUserState=()=>({isPending:false,mutate(){}});`,
             '@/hooks/use-harness-models': `export const useHarnessModels=()=>({models:[{id:'gpt-5.5',label:'GPT-5.5'}]});`,
             '@/hooks/use-devices': `export const useLaptopHome=()=>null;`,
             '@/hooks/use-execution': `export const invalidateWorktree=()=>{};export const worktreeFileKey=()=>[];export const useWorktreeScope=()=>null;export const useSessionBaseFile=()=>({});export const useSessionFile=()=>({});export const useSessionTree=()=>({data:[]});export const useSession=()=>({data:{label:'Builder chat'}});`,

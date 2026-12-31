@@ -6,7 +6,7 @@
 import type { CDPSession, Page } from 'playwright-core';
 import { isBlankPage } from './address';
 import { isOpen, watchWork, workOf } from './runtime';
-import type { BrowserPeek } from './viewer-contract';
+import type { BrowserPeek, BrowserPeekInput } from './viewer-contract';
 
 /** An agent that did something this lately is still at it, for a chat that's opened in the middle. */
 const RECENT_MS = 2 * 60_000;
@@ -17,11 +17,13 @@ const MOST_QUIET_MS = 8_000;
 interface Pictures { /** At least this long between two. */ everyMs: number; quality: number; maxWidth: number; maxHeight: number }
 /** For a corner of the chat: enough to follow along, twice the size it's shown at. */
 const SMALL: Pictures = { everyMs: 250, quality: 60, maxWidth: 576, maxHeight: 400 };
+/** For a window of its own, where they'd want to read it. */
+const LARGE: Pictures = { ...SMALL, maxWidth: 1280, maxHeight: 1280 };
 
 export interface ChatPicture extends BrowserPeek { /** Of the page, in its own pixels. */ width: number }
 interface Look { page: Page; cdp: CDPSession; next: { data: string; width: number } | null; left: boolean; again: ReturnType<typeof setTimeout> | undefined }
 
-export const peekAtChat = (chat: string, authorize: () => void, signal?: AbortSignal) => picturesOf(chat, SMALL, authorize, signal);
+export const peekAtChat = ({ chat, large }: BrowserPeekInput, authorize: () => void, signal?: AbortSignal) => picturesOf(chat, large ? LARGE : SMALL, authorize, signal);
 
 /** Null when there's nothing to see: the agent hasn't browsed, or the browser closed. */
 export async function* picturesOf(chat: string, { everyMs, ...size }: Pictures, authorize: () => void, signal?: AbortSignal): AsyncGenerator<ChatPicture | null> {

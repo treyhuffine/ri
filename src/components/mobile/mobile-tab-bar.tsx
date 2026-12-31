@@ -11,7 +11,7 @@ import { useOptionalHomeContext } from '@/components/home/home-context';
 import { HOME_VIEW } from '@/lib/client/active-view';
 import { useDeadlineBadge } from '@/hooks/use-deadline-badge';
 import { deadlineBadgeSummary } from '@/lib/deck/deadline-badge';
-import { HOME_TAB_LABELS, useNeedsYouCount } from '@/components/dashboard/home-tabs-nav';
+import { HOME_TAB_LABELS, useNeedsYouCount } from '@/components/dashboard/home-bar';
 
 const TABS: { id: MobileTab; label: string; icon: typeof MessageSquare }[] = [
   { id: 'chat', label: 'Chat', icon: MessageSquare },
@@ -52,7 +52,7 @@ function HomeBar() {
     { id: 'tasks' as const, label: 'Tasks', icon: ListTodo },
     { id: 'notes' as const, label: 'Notes', icon: FileText },
   ] : TABS;
-  const { mobileTab, setMobileTab, setActiveView, setMobileCreateOpen } = useDashboard();
+  const { mobileTab, setMobileTab, activeView, setActiveView, setMobileCreateOpen } = useDashboard();
   // The Agents tab's own counts (docs/chat-lenses.md), so the badge always
   // matches its Unread and Working tabs. Blocked on you outranks working,
   // which outranks unread, as on the header's pills.
@@ -65,8 +65,14 @@ function HomeBar() {
   // Deck button (lib/deck/deadline-badge.ts). A team has no deck.
   const { badge: deadlines } = useDeadlineBadge({ enabled: !team });
 
-  return <HomePhoneBar tabs={tabs.map(tab => ({ ...tab, active: tab.id === mobileTab || (tab.id === 'more' && mobileTab === 'review'),
-    onClick: () => { if (tab.id === 'create') setMobileCreateOpen(true); else if (team) { nav.show(tab.id === 'tasks' ? 'board' : tab.id === 'notes' ? 'notes' : tab.id === 'agents' ? 'agents' : 'chat'); } else { setMobileTab(tab.id); if (tab.id === 'agents') setActiveView(HOME_VIEW); } },
+  // The list of notes has no tab of its own. It's a page of More.
+  const here = mobileTab === 'review' || (!team && activeView.kind === 'documents') ? 'more' : mobileTab;
+  return <HomePhoneBar tabs={tabs.map(tab => ({ ...tab, active: tab.id === here,
+    onClick: () => { if (tab.id === 'create') setMobileCreateOpen(true); else if (team) { nav.show(tab.id === 'tasks' ? 'board' : tab.id === 'notes' ? 'notes' : tab.id === 'agents' ? 'agents' : 'chat'); } else {
+      setMobileTab(tab.id);
+      // An app and the list of notes cover every tab, so any tab leaves them.
+      if (tab.id === 'agents' || activeView.kind === 'apps' || activeView.kind === 'documents') setActiveView(HOME_VIEW);
+    } },
     ...(tab.id === 'agents' && badgeKind ? { badge: { count: badgeCount, kind: badgeKind } } : {}),
     ...(tab.id === 'deck' && deadlines.count > 0 ? {
       badge: { count: deadlines.count, kind: deadlines.tone === 'late' ? 'late' as const : 'due' as const },

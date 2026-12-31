@@ -39,10 +39,13 @@ The Deck answers four questions (orient, monitor, decide, focus), and a command 
 
 Without a deck on screen (intake, generating, or generation unavailable), `CurrentWorkSection` renders standalone under the deadlines, so what is actually underway stays visible.
 
+**Before the first deck.** A new Ri with no tasks shows `DeckEmpty`: "Your day goes here" and a field to add one. The first few tasks (up to 3) start today's deck as they are, with no model planning them (`src/lib/deck/first-deck.ts`): planning one task takes a minute and says nothing its owner doesn't know. From the next day, or on Generate New Deck, it's planned like any other.
+
 ## Code map
 
 - `src/components/deck/deck-container.tsx` — state, handlers, the fixed header, and the body.
 - `src/components/deck/deck-today.tsx` — the Today section: header, framing, status row, stack.
+- `src/components/deck/deck-empty.tsx`: the Deck of a Ri with no tasks yet.
 - `src/components/deck/deck-add-bar.tsx` — the create-or-pull field.
 - `src/components/deck/deck-versions.tsx` — the revert list behind "Versions".
 - `src/components/deck/deck-day-bar.tsx` — day strip plus habits row.

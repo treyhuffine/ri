@@ -14,6 +14,7 @@ Open **Apps** in the rail, then **Open your library**. **Recommended apps** list
 | Bookmarks | Save a link from anywhere, then find it by what the page said. |
 | CRM | Your relationships, conversations, and follow-ups in one place. |
 | Job Search | Opportunities, interviews, correspondence, and materials together. |
+| Learning | What you learn from books, podcasts, articles, and videos, kept where you can find it again. |
 | Travel | Plans, reservations, and changes turned into one trip you can look at and talk about. |
 
 Each shows what it can reach, like your email, before you add it. Click **Add** and Ri downloads the app's code, checks it, builds it, and runs it on your computer. Ri brings what the app needs to run, but the computer needs git installed.
@@ -29,6 +30,16 @@ An app is an ordinary MCP server in its own git repository, so you can read, cha
 ## Add an app you already run
 
 If an app is already running, on this computer or online, use **Add app** and paste the MCP address it shows, like `http://127.0.0.1:4310/mcp`.
+
+## Talk and take photos in an app
+
+An app can take your voice and your photos, if it was built to.
+
+When you tap an app's button to talk, Ri opens its own panel at the bottom of the app and listens there. You see the microphone is on, and with some speech models you see your words as you say them. Tap **Done** and the app gets the words. Tap **Cancel** and it gets nothing. The app never gets the microphone or the recording. If an app asks to listen and you didn't tap anything, Ri asks you first. It's the same voice you use in chats, so [set it up once](/docs/guides/voice) and every app has it.
+
+Add a photo with the app's own photo button, from your camera or your library. An app can also ask Ri to read a photo, so a picture of a page becomes text you can search. That uses your own model through Ri, works with Claude or Codex as your default harness, and only for an app you allowed to do it.
+
+If an app you built doesn't do this yet, use **Change app** and ask for it.
 
 ## Update an app
 

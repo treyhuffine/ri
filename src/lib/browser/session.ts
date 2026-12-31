@@ -19,16 +19,18 @@ import path from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { ensureBrowserProfileDir, getBrowserProfileDir, ensureBrowserWorkDir } from '@/lib/config/paths';
 import { ActionError } from '@/lib/actions/types';
-import { resolveChromium } from './chromium';
+import { ordinaryUserAgent, resolveChromium } from './chromium';
+import { INCOGNITO } from './agent-profile';
 import { getConfiguredChromiumPath, getHeadlessDefault } from './config';
 import { findProfileBrowserPids, isProfileBrowserPid } from './profile-processes';
-import { HIDDEN_PAGE } from './sign-ins/jar';
+import { HIDDEN_PAGE, type CookieAccess } from './sign-ins/jar';
 import { SOUND_ARGS } from './sound';
 import { holdWaitingTabs, openDevtools } from './waiting-tabs';
 import { untraced } from '@/lib/utils/untraced';
 
 /** Chromium writes the active DevTools port here inside the user-data-dir. */
 const DEVTOOLS_PORT_FILE = 'DevToolsActivePort';
+const HIDDEN_FILE = 'ri-hidden';
 const LAUNCH_TIMEOUT_MS = 20_000;
 const PROBE_TIMEOUT_MS = 1_500;
 /**
@@ -213,7 +215,27 @@ export async function getRunningEndpoint(profile?: string): Promise<string | nul
 /** Whether the browser running on this profile has no window on the computer. Null when none is. */
 export async function isRunningHidden(profile?: string): Promise<boolean | null> {
   const version = await devtools<{ 'User-Agent'?: string }>(profile, 'version');
-  return version ? /HeadlessChrome/.test(version['User-Agent'] ?? '') : null;
+  if (!version) return null;
+  const profileDir = getBrowserProfileDir(profile);
+  // One whose version Ri couldn't tell, or that a Ri from before this started, says so itself.
+  return readPortFile(profileDir)?.wsPath === hiddenBrowser(profileDir) || /HeadlessChrome/.test(version['User-Agent'] ?? '');
+}
+
+/** Which run of the browser Ri started without a window, by its own address. It can outlive Ri, and nothing it answers tells. */
+function hiddenBrowser(profileDir: string): string | null {
+  try {
+    return fs.readFileSync(path.join(/* turbopackIgnore: true */ profileDir, HIDDEN_FILE), 'utf8') || null;
+  } catch { return null; }
+}
+
+function noteHidden(profileDir: string): void {
+  const address = readPortFile(profileDir)?.wsPath;
+  if (!address) return;
+  try {
+    fs.writeFileSync(path.join(/* turbopackIgnore: true */ profileDir, HIDDEN_FILE), address, { mode: 0o600 });
+  } catch {
+    // It's taken for one with a window, which works without its sound.
+  }
 }
 
 /** Tabs by DevTools id, the one last in front first, so reconnecting lands on the page someone was using. */
@@ -303,6 +325,8 @@ async function launch(opts: OpenOptions): Promise<string> {
   // Checked again right before it starts, so what closes it always finds it.
   if (opts.closed?.()) throw browserClosed();
   await recoverProfile(opts, profileDir, resolved.executablePath);
+  // Ri or the computer can stop before it had closed.
+  if (opts.profile === INCOGNITO) { forgetIncognito(); ensureBrowserProfileDir(INCOGNITO); }
   if (opts.closed?.()) throw browserClosed();
 
   const args = [
@@ -318,13 +342,18 @@ async function launch(opts: OpenOptions): Promise<string> {
   ];
   // Reopen the tabs from last time. This also keeps sign-ins a site ties to the
   // session, which would otherwise end each time an idle browser closes.
-  args.push('--restore-last-session');
+  if (opts.profile !== INCOGNITO) args.push('--restore-last-session');
   if (opts.startWindowless) args.push('--no-startup-window');
   // Each new profile fetches about 25 MB of these, which one run of the tests leaves behind many times over.
   // A Mac also asks for its keychain password, on screen, when a test uses a browser it hasn't let in.
   if (process.env.VITEST) args.push('--disable-component-update', '--use-mock-keychain');
   // Hidden, Chromium's own window is 756 by 419, which sites lay out as a phone.
-  if (opts.headless) args.push('--headless=new', '--window-size=1280,960', ...SOUND_ARGS);
+  if (opts.headless) {
+    args.push('--headless=new', '--window-size=1280,960', ...SOUND_ARGS);
+    const userAgent = await ordinaryUserAgent(resolved.executablePath);
+    if (userAgent) args.push(`--user-agent=${userAgent}`);
+    if (opts.closed?.()) throw browserClosed();
+  }
 
   const child = spawn(untraced(resolved.executablePath), args, {
     detached: true,
@@ -341,6 +370,7 @@ async function launch(opts: OpenOptions): Promise<string> {
   if (child.pid) writePidfile(opts.profile, child.pid);
 
   const endpoint = await waitForPortFile(profileDir, () => !exited);
+  if (opts.headless) noteHidden(profileDir);
   if (!opts.startWindowless) await firstTab(opts.profile);
   return endpoint;
 }
@@ -413,13 +443,18 @@ export async function openOrConnect(opts: OpenOptions = {}): Promise<AgentBrowse
 }
 
 /**
- * Put cookies in a browser, opening it first if it isn't. No tab of it is used:
- * whose they are is known only where Ri runs, and a command can be asking.
+ * Read and write a browser's cookies, opening it first if it isn't. No tab of it
+ * is used: whose they are is known only where Ri runs, and a command can be asking.
  */
-export async function giveCookies(profile: string, cookies: object[]): Promise<void> {
+export async function withCookies<T>(profile: string, work: (cookies: CookieAccess) => Promise<T>): Promise<T> {
   const endpoint = (await getRunningEndpoint(profile)) ?? (await launch({ profile, headless: getHeadlessDefault() }));
   const browser = await openDevtools(endpoint);
-  try { await browser.send('Storage.setCookies', { cookies }); } finally { browser.close(); }
+  try {
+    return await work({
+      read: async () => ((await browser.send('Storage.getCookies')) as { cookies: Awaited<ReturnType<CookieAccess['read']>> }).cookies,
+      write: cookies => browser.send('Storage.setCookies', { cookies }),
+    });
+  } finally { browser.close(); }
 }
 
 /**
@@ -466,5 +501,19 @@ export async function closeBrowser(profile?: string): Promise<{ closed: boolean 
   clearPidfile(profile);
   clearPortFile(profileDir);
   clearSingletonLocks(profileDir);
+  if (profile === INCOGNITO) forgetIncognito();
   return { closed };
+}
+
+/** Everything Incognito left on the disk. Only once it has closed. */
+function forgetIncognito(): void {
+  fs.rmSync(/* turbopackIgnore: true */ getBrowserProfileDir(INCOGNITO), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+}
+
+/** What it left if Ri or the computer stopped while it was open. Whether it still is. */
+export async function forgetClosedIncognito(): Promise<boolean> {
+  if (!fs.existsSync(/* turbopackIgnore: true */ getBrowserProfileDir(INCOGNITO))) return false;
+  if (await isBrowserOpen(INCOGNITO)) return true;
+  forgetIncognito();
+  return false;
 }

@@ -6,11 +6,10 @@ import { Button } from '@/components/system/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/system/menu';
 import { Field } from '@/components/system/field';
 import type { BrowserViewHandle } from '@/hooks/use-browser-view';
-import type { BrowserViewDialog, BrowserViewFrame, BrowserViewList, BrowserViewPicture, BrowserViewPoint, BrowserViewPointer, BrowserViewSpot } from '@/lib/browser/viewer-contract';
+import type { BrowserViewDialog, BrowserViewFrame, BrowserViewList, BrowserViewPicture, BrowserViewPoint, BrowserViewPointer, BrowserViewSpot, BrowserViewVideo } from '@/lib/browser/viewer-contract';
 import { cn } from '@/lib/utils';
-import type { AppDraftPart } from '@/lib/client/app-chat-intent';
 import { FileRequest, SendingFiles, useSendFiles } from './browser-files';
-import { BrowserPicker, type PageStill } from './browser-picker';
+import { BrowserPicker, type PageStill, type Picking } from './browser-picker';
 import { PageBox, PasswordBox } from './page-box';
 import type { PageRecording } from './page-recording';
 import { fit } from './page-input';
@@ -19,16 +18,13 @@ import { usePageKeyboard } from './use-page-keyboard';
 import { usePagePointer } from './use-page-pointer';
 
 export interface BrowserPageHandle {
-  draw: (frame: BrowserViewFrame) => Promise<void>;
+  draw: (frame: BrowserViewFrame | BrowserViewVideo) => Promise<void>;
   /** Give the page the keyboard, from a click or tap. */
   focus: () => void;
 }
 
 /** Where an agent is on the page. Each time it goes somewhere is a step. */
 export interface AgentPointerAt extends BrowserViewPointer { step: number }
-
-/** Picking something on the page for the chat. */
-export interface Picking { hint: boolean; onPick: (parts: AppDraftPart[]) => void; onCancel: () => void }
 
 /** How long to wait for a sharp picture to pick from. The ordinary one is there meanwhile. */
 const SHARP_MS = 1_200;
@@ -60,8 +56,8 @@ export function BrowserPage({ view, space, zoom, touch, blank, pointer, picking,
   const look = useRef<ReturnType<typeof setTimeout> | null>(null);
   const looking = useRef(false);
   const reread = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** The picture stands still while they pick from it. What it would show now is kept for after. */
-  const held = useRef<{ next: BrowserViewFrame | null } | null>(null);
+  /** The picture stands still while they pick from it. What comes meanwhile waits until this resolves, and the Home sends no more than a few. */
+  const held = useRef<{ over: Promise<void>; end: () => void } | null>(null);
   const picksNow = useRef(false);
   /** Whatever a recording needs told once there's a new picture. */
   const drawn = useRef(() => {});
@@ -83,12 +79,13 @@ export function BrowserPage({ view, space, zoom, touch, blank, pointer, picking,
       look.current = null;
       looking.current = true;
       painter.current?.settling.taken();
-      void capture().then(async (shot) => {
-        if (!shot || held.current) return;
+      const soft = painter.current?.takeSoft();
+      void capture(soft?.area).then(async (shot) => {
+        if (!shot || held.current) return soft?.keep();
         if (reread.current) clearTimeout(reread.current);
         reread.current = null;
         spots.current = shot.spots;
-        await painter.current?.sharpen(shot);
+        if (!await painter.current?.sharpen(shot)) soft?.keep();
       }).catch(() => { /* the ordinary picture is still there */ }).finally(() => { looking.current = false; settle(); });
     }, Math.max(0, at - performance.now()));
   }, [capture]);
@@ -102,9 +99,11 @@ export function BrowserPage({ view, space, zoom, touch, blank, pointer, picking,
   }, [readSpots]);
   useEffect(() => () => { for (const timer of [look, reread]) { if (timer.current) clearTimeout(timer.current); timer.current = null; } }, []);
 
-  const draw = useCallback(async (frame: BrowserViewFrame) => {
+  useEffect(() => () => { painter.current?.close(); painter.current = null; }, []);
+
+  const draw = useCallback(async (frame: BrowserViewFrame | BrowserViewVideo) => {
+    while (held.current) await held.current.over;
     if (!canvas.current) return;
-    if (held.current) { held.current.next = frame; return; }
     painter.current ??= new PagePainter(canvas.current);
     await painter.current.draw(frame);
     drawn.current();
@@ -113,15 +112,17 @@ export function BrowserPage({ view, space, zoom, touch, blank, pointer, picking,
     keepSpots();
   }, [settle, keepSpots]);
   const hold = useCallback(async (): Promise<PageStill | null> => {
-    if (painter.current?.settling.at != null) {
-      const sharp = capture().then(shot => { if (shot && !held.current) return painter.current?.sharpen(shot); }, () => {});
+    // Also while a closer look is on its way, since that one won't be drawn once the page stands still. What's here may be from before the page loaded.
+    if (painter.current?.settling.at != null || looking.current) {
+      const sharp = capture().then(async shot => { if (shot && !held.current) await painter.current?.sharpen(shot); }, () => {});
       await Promise.race([sharp, new Promise(resolve => setTimeout(resolve, SHARP_MS))]);
     }
     if (!canvas.current || !painter.current) return null;
     await painter.current.drawn();
     // They changed their mind before it stood still.
     if (!picksNow.current) return null;
-    held.current = { next: null };
+    let end = () => {};
+    held.current = { over: new Promise(resolve => { end = resolve; }), end };
     return { source: canvas.current, width: canvas.current.width, height: canvas.current.height };
   }, [capture]);
   const isPicking = !!picking;
@@ -130,11 +131,11 @@ export function BrowserPage({ view, space, zoom, touch, blank, pointer, picking,
     picksNow.current = true;
     return () => {
       picksNow.current = false;
-      const next = held.current?.next;
+      const was = held.current;
       held.current = null;
-      if (next) void draw(next);
+      was?.end();
     };
-  }, [isPicking, draw]);
+  }, [isPicking]);
   useImperativeHandle(ref, () => ({ draw, focus: () => keys.current?.focus({ preventScroll: true }) }), [draw]);
   useEffect(() => {
     const sharp = Math.min(2, window.devicePixelRatio);
@@ -170,6 +171,15 @@ export function BrowserPage({ view, space, zoom, touch, blank, pointer, picking,
   usePageKeyboard(keys, { view: { ...view, send: act }, touch, onAddress, onFind });
   usePagePointer(surface, { send: act, picture: page, scale, left, spots: () => spots.current, touch, onKeyboard: placeKeyboard, onList: openList });
 
+  const wanted = state?.chooser && state.chooser.id !== files.answered ? state.chooser : null;
+  const giving = !!files.sending || !!wanted;
+  // Once they've picked, or changed their mind, what they type goes to the page again. Not if they've moved on to something else.
+  useEffect(() => {
+    const typing = keys.current;
+    if (!giving || touch) return;
+    return () => { if (document.activeElement === document.body) typing?.focus({ preventScroll: true }); };
+  }, [giving, touch]);
+
   const front = state?.tabs.find(tab => tab.id === tabId);
   const name = front?.title;
   return (
@@ -199,7 +209,7 @@ export function BrowserPage({ view, space, zoom, touch, blank, pointer, picking,
       {picking && page && <BrowserPicker key={page.tabId} view={view} url={front?.url ?? ''} title={front?.title ?? ''} page={page} scale={scale} left={left} still={hold} {...picking} />}
       {over && <div className="ri-browser-drop" aria-hidden />}
       {files.sending ? <SendingFiles sending={files.sending} />
-        : state?.chooser && state.chooser.id !== files.answered && <FileRequest key={state.chooser.id} chooser={state.chooser} onFiles={picked => files.give(state.chooser!.id, picked)} onCancel={() => files.refuse(state.chooser!.id)} />}
+        : wanted && <FileRequest key={wanted.id} chooser={wanted} onFiles={picked => files.give(wanted.id, picked)} onCancel={() => files.refuse(wanted.id)} />}
       {state?.signIn && !watching && <PasswordBox key={state.signIn.id} site={state.signIn.site} realm={state.signIn.realm} onSignIn={as => { void view.run({ kind: 'sign-in', box: state.signIn!.id, ...as }); if (!touch) keys.current?.focus({ preventScroll: true }); }} />}
       {state?.dialog && <PageDialog key={state.dialog.id} dialog={state.dialog} onAnswer={(accept, text) => { void view.run({ kind: 'answer', dialog: state.dialog!.id, accept, text }); if (!touch) keys.current?.focus({ preventScroll: true }); }} />}
     </div>

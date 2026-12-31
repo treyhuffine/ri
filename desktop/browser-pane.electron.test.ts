@@ -24,6 +24,7 @@ const PAGES: Record<string, string> = {
   '/popup': '<title>Popup</title><script>opener.postMessage("Sam", "*"); setTimeout(() => close(), 300)</script>',
   '/pushy': '<title>Pushy</title><script>window.open("/child"); document.title = "Pushy done"</script>',
   '/camera': '<title>Camera</title><button style="position:absolute;inset:0" onclick="navigator.mediaDevices.getUserMedia({video:true}).then(() => document.title = \'got it\', error => document.title = error.name)">Camera</button>',
+  '/passkey': '<title>Passkey</title><button style="position:absolute;inset:0" onclick="navigator.credentials.get({publicKey:{challenge:new Uint8Array(32)}}).catch(error => document.title = error.name)">Sign in with a passkey</button>',
   '/writes': '<title>Writes</title><button style="position:absolute;inset:0 0 50% 0" onclick="const other = window.open(\'\'); other.document.write(\'<title>Receipt</title>Paid\'); other.document.close()">Write one</button><button style="position:absolute;inset:50% 0 0 0" onclick="window.open(window.URL.createObjectURL(new Blob([\'<title>Made here</title>\'], { type: \'text/html\' })))">Make one</button>',
   '/slowly': '<title>Slowly</title><a target="_blank" href="/waits" style="position:absolute;inset:0">Open</a>',
   '/empties': '<title>Empties</title><a target="_blank" href="/file" style="position:absolute;inset:0">Download</a>',
@@ -31,6 +32,9 @@ const PAGES: Record<string, string> = {
   '/draft': '<title>Draft</title><textarea id="note" style="position:absolute;inset:0;width:100%;height:100%" oninput="window.changed = true"></textarea><script>addEventListener("beforeunload", event => { if (window.changed) event.preventDefault() })</script>',
   '/older': '<textarea id="note" style="position:absolute;inset:0;width:100%;height:100%" oninput="window.changed = true"></textarea><script>onbeforeunload = () => window.changed ? "Leave?" : undefined</script>',
   '/framed': '<title>Framed</title><iframe style="position:absolute;inset:0;width:100%;height:100%;border:0"></iframe><script>document.querySelector("iframe").src = location.origin.replace("127.0.0.1", "localhost") + "/older"</script>',
+  // Asked for while the page is still being read, as one that opens on its sign-in does.
+  '/passkey-first': '<title>First</title><script>navigator.credentials.get({publicKey:{challenge:new Uint8Array(32),allowCredentials:[{type:"public-key",id:new Uint8Array(8),transports:["internal"]}]}}).catch(error => document.title = "First said " + error.name)</script>',
+  '/passkey-framed': '<title>Around it</title><iframe allow="publickey-credentials-get" onload="document.title = \'Framed one read\'"></iframe><script>document.querySelector("iframe").src = location.origin.replace("127.0.0.1", "localhost") + "/passkey-first"</script>',
   '/env': '<title>env</title><script>document.title = [typeof require, typeof window.riDesktop, /Electron|Ri\\//.test(navigator.userAgent), navigator.webdriver].join()</script>',
 };
 
@@ -59,6 +63,7 @@ it.skipIf(!enabled)('browses in real pages: tabs, sign-in popups, downloads, ask
   const closed = `http://127.0.0.1:${(spare.address() as { port: number }).port}/`;
   await new Promise(resolve => spare.close(resolve));
   try {
+    await build({ entryPoints: ['desktop/page-preload.ts'], outfile: path.join(root, 'page-preload.cjs'), bundle: true, platform: 'node', format: 'cjs', external: ['electron'], tsconfig: 'tsconfig.json' });
     await build({ entryPoints: ['desktop/browser-pane.ts'], outfile: path.join(root, 'pane.cjs'), bundle: true, platform: 'node', format: 'cjs', external: ['electron'], tsconfig: 'tsconfig.json' });
     fs.writeFileSync(path.join(root, 'main.cjs'), driver(root, origin, closed));
     const env: NodeJS.ProcessEnv = { ...process.env, RI_ROOT: root };
@@ -99,6 +104,11 @@ it.skipIf(!enabled)('browses in real pages: tabs, sign-in popups, downloads, ask
         "CHECK opens a page with a camera button",
         "CHECK asks before a site gets the camera",
         "CHECK tells the site no",
+        "CHECK says a site can't have a passkey, and tells the site",
+        "CHECK says so to a page that asks as it opens",
+        "CHECK forgets that on the next page",
+        "CHECK says so for a sign-in inside a page",
+        "CHECK gives a page nothing of its own",
         "CHECK asks for a name and password",
         "CHECK signs in with them",
         "CHECK asks again, and puts the box away with its page",
@@ -264,6 +274,19 @@ app.whenReady().then(async () => {
   await until('asks before a site gets the camera', () => state.ask && state.ask.kind === 'permission' && state.ask.wants === 'camera');
   await pane.handle({ type: 'answer', ask: state.ask.id, allow: false });
   await until('tells the site no', () => front().title === 'NotAllowedError' && !state.ask);
+
+  await run({ kind: 'go', address: SITE + '/passkey' });
+  while (front().title !== 'Passkey' || state.loading) await pause(25);
+  await click(200, 200);
+  await until('says a site can\\'t have a passkey, and tells the site', () => state.passkey && front().title === 'NotAllowedError');
+  await run({ kind: 'go', address: SITE + '/passkey-first' });
+  await until('says so to a page that asks as it opens', () => state.passkey && front().title === 'First said NotAllowedError');
+  await run({ kind: 'go', address: SITE + '/next' });
+  await until('forgets that on the next page', () => front().title === 'Next page' && !state.passkey);
+  await run({ kind: 'go', address: SITE + '/passkey-framed' });
+  await until('says so for a sign-in inside a page', () => state.passkey && front().title === 'Framed one read');
+  await run({ kind: 'go', address: SITE + '/env' });
+  await until('gives a page nothing of its own', () => front().title === 'undefined,undefined,false,false');
 
   await run({ kind: 'go', address: SITE + '/locked' });
   await until('asks for a name and password', () => state.ask && state.ask.kind === 'password' && state.ask.realm === 'Staff');

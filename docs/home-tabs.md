@@ -14,9 +14,11 @@ So Home answers three questions, one per tab, and nothing else is on screen whil
 | **Board** | What do my agents need from me? | Chats that need you, have finished, or are working |
 | **My work** | What am I doing myself? | Tasks, with notes or the stream beside them |
 
-The tabs sit in the middle of the top bar on every screen, so Home is one click from any chat. Board's tab has the count of chats that need you, and it's the only place that count shows: the top bar's status pills, the rail's Board row, and the folded rail's badge step aside. The rail starts folded on all three, as it does in a chat.
+The tabs are in a bar across the top of the page (`home-bar.tsx`), with the tab's own choices at its right: **More** on Today (Code review, Areas, Terminal, and Browser, which the panels' own strips have without the trial), Notes or Stream on My work, and nothing on Board yet. So the panels under it have no strips of their own. The tabs were in the middle of the top bar at first. That bar is on every screen and has no room to spare, and the tabs only mean something on Home.
 
-A phone has the same three in its tab bar. Agents moves under **More**. Today is the chat or the deck, My work is one list, and Board is one column at a time. A tablet shows the whole Board, and one thing at a time on the other two.
+The count of chats that need you is in one place at a time: on Board's tab while you're on Home, and on the rail's Board everywhere else, which is also the one click to it from a chat. The top bar's status pills and the folded rail's Agents badge step aside. The rail starts folded on all three tabs, as it does in a chat.
+
+A phone has the same three in its tab bar. Agents moves under **More**. Today is the chat or the deck, My work is one list, and Board is one column at a time. A tablet shows the whole Board, and one thing at a time on the other two, picked in the bar.
 
 ## The Board
 
@@ -49,6 +51,15 @@ Once you answer the open chat, the next one in its column comes up, and after th
 
 Esc puts away the chat, or the reply, and never takes typed words with it. **Full view** opens the chat's own page, and Back returns to the board with the chat still open.
 
+### Cards that move
+
+A card that changes column travels there, and the cards around it close the gap and make room (`board-motion.tsx`). Where a chat went is the answer to "did that work?", so it's shown instead of left to find. The same goes for an agent that finishes by itself. A card new to the board fades in where it is, and one that leaves the board fades out.
+
+- **An answered card waits for its agent.** Between your answer and its agent starting, a chat is neither asking nor working, so its card would leave and come back somewhere else a moment later. It stays where you answered it, saying it was sent, until it's somewhere to go to (`holdAnswered`), for up to eight seconds.
+- **Only what you can follow.** Nothing travels while the board loads, or when more than four cards change at once, as they do after time away. A card headed for a part of its column that's out of sight fades at the edge. With the system's reduced motion on, nothing moves at all.
+- **What travels is a copy.** Each column scrolls, which would clip the real card at its edge. The card itself is already where it's going, so nothing about the board waits on the motion.
+- **One change, one move.** The chats and which of them are running come in one reply but were drawn a frame apart, which put an answered chat in a third column on its way. `useRailContextHydrate` is a layout effect for that reason, and the motion plays once per frame, from the last one drawn.
+
 ### Asks that are already done
 
 **Done** takes a chat off Needs you without sending anything, with Undo. When everything an ask names is merged or closed, its why line says so and Done shows without pointing. An ask that only wanted a merge leaves by itself ([chat-status-lines.md](chat-status-lines.md#asks-that-are-already-done)).
@@ -73,10 +84,10 @@ If cards are answered in place, keep Reply. If they're mostly opened, drop it an
 
 ## Removing it
 
-Turn it off in Settings. To take it out: `src/components/dashboard/home-tabs*.tsx`, `src/components/board/work-*.tsx`, `board-chat.tsx`, `src/lib/sessions/work-board.ts`, `src/lib/client/home-tabs.ts` and what reads `homeTabs`. No migration came with it.
+Turn it off in Settings. To take it out: `src/components/dashboard/home-tabs.tsx` and `home-bar.tsx`, `src/components/board/work-*.tsx`, `board-chat.tsx`, `board-motion.tsx`, `src/lib/sessions/work-board.ts`, `src/lib/client/home-tabs.ts` and what reads `homeTabs`. No migration came with it.
 
 ## Tests
 
-- `src/components/board/work-board.browser.test.tsx`: the tabs and the Board in a real browser: what a card shows, answering on a card and over the board, the next chat, Undo, Esc, Back, reload, archiving, older chats, long names at phone and desktop width, a phone, and Home with the trial off
-- `src/lib/sessions/work-board.test.ts`: which column a chat lands in, the order of asks, and going through a column
+- `src/components/board/work-board.browser.test.tsx`: the tabs and the Board in a real browser: what a card shows, answering on a card and over the board, the next chat, Undo, Esc, Back, reload, archiving, older chats, cards that travel, wait and stay put, long names at phone and desktop width, a phone, and Home with the trial off
+- `src/lib/sessions/work-board.test.ts`: which column a chat lands in, the order of asks, going through a column, and a card just answered
 - `src/lib/client/active-view.test.ts`: the tabs' addresses

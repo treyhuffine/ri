@@ -6,6 +6,8 @@
  * owns the pages. They run in a session of their own, sandboxed, with no Ri
  * bridge and no way to reach Ri's page or its sign-in.
  *
+ * Each of their profiles has one of these to itself (browser-panes.ts).
+ *
  * Agents' browsers aren't here. Those run on the Home and are watched as a
  * picture, since they have to go on when this computer sleeps.
  */
@@ -14,9 +16,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { browserAddress, searchAddress } from '../src/lib/browser/address';
+import { INCOGNITO } from '../src/lib/browser/agent-profile';
 import { describeItem, FIND_ITEMS } from '../src/lib/browser/page-items';
+import { NO_PASSKEYS } from '../src/lib/browser/passkeys';
 import type { BrowserViewCommand, BrowserViewDownload } from '../src/lib/browser/viewer-contract';
 import { desktopBrowserActionSchema, type DesktopBrowserAsk, type DesktopBrowserEvent, type DesktopBrowserState } from '../src/lib/client/desktop-browser';
+import { HOLDS_CHANGES } from './close-guard';
 import { appLink, pageFailure } from './browser-failure';
 import { freeName, markFromWeb } from './browser-files';
 import { browserKey, type BrowserKey } from './browser-keys';
@@ -30,17 +35,6 @@ const MAX_ICON_BYTES = 64 * 1024;
 const MAX_DOWNLOADS = 30;
 /** A page that takes longer than this to say whether it holds something isn't asked again. */
 const ASKED_MS = 1_000;
-/**
- * Whether a page has something unsaved, asked the way a browser asks as it
- * closes one, without closing it. Like Chrome, only a page they've used counts.
- */
-const HOLDS_CHANGES = `(() => {
-  if (!navigator.userActivation?.hasBeenActive) return false;
-  const event = document.createEvent('BeforeUnloadEvent');
-  event.initEvent('beforeunload', false, true);
-  dispatchEvent(event);
-  return event.defaultPrevented || !!event.returnValue;
-})()`;
 /** How long a click lets a page open something, as in Chrome. */
 const CLICKED_MS = 5_000;
 const ZOOMS = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2];
@@ -69,12 +63,16 @@ interface Tab {
   cleared: boolean;
   /** What this page was told it can't have. Forgotten when it goes, unlike a yes. */
   refused: Set<string>;
+  /** This page asked for a passkey. */
+  passkey: boolean;
   fullscreen: boolean;
 }
 
 type Answer = { allow: boolean; username?: string; password?: string };
 
 export interface BrowserPaneOptions {
+  /** One they made, or Incognito, which leaves nothing on the disk. Null is their own. */
+  profile: string | null;
   window: () => BrowserWindow | undefined;
   /** Where this computer keeps the tabs and what each site was allowed, one file per Home. */
   directory: string;
@@ -120,6 +118,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
   let telling: ReturnType<typeof setTimeout> | null = null;
   let saving: ReturnType<typeof setTimeout> | null = null;
 
+  const incognito = options.profile === INCOGNITO;
   const file = () => path.join(options.directory, `${home}.json`);
   /** A page that closed itself leaves a view without one. */
   const alive = (view: WebContentsView | null | undefined): WebContents | null => {
@@ -144,6 +143,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
       page: active?.page ?? 'ready',
       failure: active?.failure ?? null,
       ask: asks.find(({ tab }) => tab === active)?.ask ?? null,
+      passkey: active?.passkey ?? false,
       downloads: downloads.map(({ shown }) => ({ ...shown })),
       playing: tabs.some(tab => contentsOf(tab)?.isCurrentlyAudible()),
       muted,
@@ -171,7 +171,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
   function save(): void {
     if (saving) clearTimeout(saving);
     saving = null;
-    if (!home) return;
+    if (!home || incognito) return;
     const kept = tabs.flatMap(tab => { const saved = remember(tab); return saved ? [{ tab, saved }] : []; });
     try {
       fs.mkdirSync(options.directory, { recursive: true, mode: 0o700 });
@@ -181,7 +181,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
   }
 
   function restore(): void {
-    try {
+    if (!incognito) try {
       const saved = JSON.parse(fs.readFileSync(file(), 'utf8')) as { tabs?: Saved[]; active?: number; allowed?: typeof allowed; muted?: boolean };
       allowed = saved.allowed && typeof saved.allowed === 'object' ? saved.allowed : {};
       muted = saved.muted === true;
@@ -195,7 +195,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
   // ── Tabs ────────────────────────────────────────────────────────────────
 
   function blank(opener: Tab | null = null): Tab {
-    return { id: randomUUID(), view: null, url: '', title: '', icon: null, saved: null, opener, loading: false, reached: false, page: 'ready', failure: null, last: null, clickedAt: 0, cleared: false, refused: new Set(), fullscreen: false };
+    return { id: randomUUID(), view: null, url: '', title: '', icon: null, saved: null, opener, loading: false, reached: false, page: 'ready', failure: null, last: null, clickedAt: 0, cleared: false, refused: new Set(), passkey: false, fullscreen: false };
   }
 
   function add(tab: Tab, front: boolean): Tab {
@@ -229,7 +229,8 @@ export function createBrowserPane(options: BrowserPaneOptions) {
   }
 
   function preferences() {
-    return { session: ses!, nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false, plugins: true, autoplayPolicy: 'document-user-activation-required' as const };
+    // In frames only so the preload runs there too: a page and its frames still get no Node.
+    return { session: ses!, preload: path.join(__dirname, 'page-preload.cjs'), nodeIntegrationInSubFrames: true, nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false, plugins: true, autoplayPolicy: 'document-user-activation-required' as const };
   }
 
   function load(tab: Tab, url: string, how?: Electron.LoadURLOptions): void {
@@ -260,9 +261,30 @@ export function createBrowserPane(options: BrowserPaneOptions) {
     }
     if (active === tab) {
       active = null;
-      if (!tabs.length) tabs.push(blank());
+      if (!tabs.length) { tabs.push(blank()); if (incognito) forgetEverything(); }
       show(tab.opener && tabs.includes(tab.opener) ? tab.opener : tabs[Math.min(at, tabs.length - 1)]);
     } else changed();
+  }
+
+  /** The last tab closed, which is how someone says they're done in Incognito. The next page starts from nothing. */
+  function forgetEverything(): void {
+    closed = []; allowed = {};
+    downloads = downloads.filter(({ shown }) => shown.state === 'running');
+    hold(Promise.all([ses!.clearStorageData(), ses!.clearCache(), ses!.clearAuthCache()]).then(() => {}));
+  }
+
+  /** Make no page until this is over. */
+  function hold(until: Promise<void>): void {
+    const holding = home;
+    if (!holding || held || tabs.some(({ view }) => view)) return;
+    held = true;
+    void until.catch(() => {}).then(() => {
+      if (home !== holding) return;
+      held = false;
+      if (active && (place || arrived)) wake(active);
+      layout();
+      changed();
+    });
   }
 
   /** Ask the page first, since it may hold something unsaved (`will-prevent-unload`). */
@@ -310,6 +332,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
       tab.failure = null;
       tab.page = 'ready';
       tab.refused.clear();
+      tab.passkey = false;
       for (const waiting of asks.filter(ask => ask.tab === tab)) settle(waiting.ask.id, { allow: false });
       changed();
       layout();
@@ -328,6 +351,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
       changed();
       layout();
     });
+    contents.on('console-message', ({ message }) => { if (message === NO_PASSKEYS) { tab.passkey = true; changed(); } });
     contents.on('unresponsive', () => { tab.page = 'busy'; changed(); });
     contents.on('responsive', () => { tab.page = 'ready'; changed(); });
     contents.on('render-process-gone', (_event, { reason }) => { if (reason !== 'clean-exit') { tab.page = 'crashed'; tab.loading = false; changed(); layout(); } });
@@ -612,7 +636,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
     }
   }
 
-  const folderOf = (homeId: string) => createHash('sha256').update(homeId).digest('hex').slice(0, 24);
+  const nameOf = (homeId: string) => folderOf(homeId) + (options.profile ? `-${options.profile}` : '');
 
   function bringUp(): void {
     arrived = focusNext = true;
@@ -636,36 +660,25 @@ export function createBrowserPane(options: BrowserPaneOptions) {
 
   return {
     /** Whether connecting to this Home keeps the pages that are open. */
-    keepsPages: (homeId: string) => !home || home === folderOf(homeId),
+    keepsPages: (homeId: string) => !home || home === nameOf(homeId),
     /** Start on a Home's own set of tabs and sign-ins. The same Home again changes nothing. */
     connect(homeId: string): { id: string; session: Session } {
-      const next = folderOf(homeId);
+      const next = nameOf(homeId);
       if (next === home) return { id: home, session: ses! };
       // The new Home's page can be up already, and only says where this goes once.
       const here = place;
       this.close();
       place = here;
       home = next;
-      const first = !session.fromPartition(`persist:ri-browser-${home}`).listenerCount('will-download');
-      ses = session.fromPartition(`persist:ri-browser-${home}`);
+      ses = session.fromPartition(incognito ? `ri-browser-${home}` : partitionOf(home));
+      const first = !ses.listenerCount('will-download');
       if (first) configure(ses);
       restore();
       changed();
       return { id: home, session: ses };
     },
-    /** Make no page until this is over. A site would answer one without its sign-in by starting a new one. */
-    holdPages(until: Promise<void>): void {
-      const holding = home;
-      if (!holding || held || tabs.some(({ view }) => view)) return;
-      held = true;
-      void until.catch(() => {}).then(() => {
-        if (home !== holding) return;
-        held = false;
-        if (active && (place || arrived)) wake(active);
-        layout();
-        changed();
-      });
-    },
+    /** Until it has its sign-ins. A site would answer a page without them by starting a new one. */
+    holdPages: hold,
     /** What Ri's page asked for, already known to come from Ri's page. */
     async handle(raw: unknown): Promise<unknown> {
       const action = desktopBrowserActionSchema.parse(raw);
@@ -725,6 +738,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
       }));
       return asked.flat();
     },
+    has: (id: string) => tabs.some(tab => tab.id === id),
     /** Take them to one of their tabs, wherever they are in Ri. */
     bringUp(id: string): void {
       const tab = tabs.find(tab => tab.id === id);
@@ -769,6 +783,10 @@ export function createBrowserPane(options: BrowserPaneOptions) {
     },
   };
 }
+
+/** What this computer calls a Home, in the names of its files and sessions. */
+export const folderOf = (homeId: string) => createHash('sha256').update(homeId).digest('hex').slice(0, 24);
+export const partitionOf = (name: string) => `persist:ri-browser-${name}`;
 
 function webPage(url: unknown): string | null {
   if (typeof url !== 'string') return null;
