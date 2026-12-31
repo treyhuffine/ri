@@ -180,6 +180,27 @@ it('lists your areas once they are read, not an empty list before', async () => 
   await closed(page);
 });
 
+it('keeps an area where you drop it, before the Home has answered', async () => {
+  const page = await open();
+  await pick(page, 'a', 'Areas');
+  await panel(page, 'a').getByText('Coffee shop').waitFor();
+  const names = async () => (await panel(page, 'a').getByText(/^(Coffee shop|Garden club)$/).allInnerTexts());
+  expect(await names()).toEqual(['Coffee shop', 'Garden club']);
+  // Neither the save nor another read of the list comes back.
+  await page.route(/areas\./, () => {});
+  const handle = panel(page, 'a').locator('[aria-roledescription="sortable"]').first();
+  const [from, to] = [(await handle.boundingBox())!, (await panel(page, 'a').getByText('Garden club').boundingBox())!];
+  await page.mouse.move(from.x + 4, from.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 4, to.y, { steps: 6 });
+  await page.mouse.move(from.x + 4, to.y + to.height, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(names).toEqual(['Garden club', 'Coffee shop']);
+  await page.waitForTimeout(400);
+  expect(await names()).toEqual(['Garden club', 'Coffee shop']);
+  await closed(page);
+});
+
 it('shows a list you ask for where it is, else beside your tasks, whatever fills the page', async () => {
   const page = await open('/');
   await panel(page, 'a').getByText('Main chat').waitFor();
