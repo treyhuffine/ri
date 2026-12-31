@@ -38,7 +38,7 @@ async function start() {
   // Before Next reads BUILD_ID, so /version names the build actually served.
   pinServedRelease();
   await application.prepare();
-  const answerInterface = createInterfaceHandler(runtimeRepository());
+  const interfaces = createInterfaceHandler(runtimeRepository());
   const server = http.createServer((request, response) => {
     let pathname: string;
     try { pathname = new URL(request.url ?? '/', 'http://localhost').pathname; }
@@ -131,7 +131,7 @@ async function start() {
       return result;
     };
     void perf.run(() => {
-      const answered = answerInterface(request, response, pathname);
+      const answered = interfaces.answer(request, response, pathname);
       return answered ? answered.then(done => done ? undefined : handle(request, response)) : handle(request, response);
     }).then(() => { handlerDone = true; finish(); }).catch(error => {
       handlerDone = true; finish();
@@ -150,6 +150,7 @@ async function start() {
       return;
     }
     if (readMaintenance()) { socket.destroy(); return; }
+    if (interfaces.connect(request, socket, head, pathname)) return;
     if (process.env.RI_DESKTOP_MODE === 'development' && pathname === '/_next/webpack-hmr' && nextUpgrades.listenerCount('upgrade') > 0) {
       nextUpgrades.emit('upgrade', request, socket, head);
     } else socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');

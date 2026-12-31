@@ -35,6 +35,7 @@ import { usePullLinks, setPullLinks } from '@/lib/client/pull-navigation';
 import { useAgentChatPlace, type AgentChatPlace } from '@/lib/client/agent-chat-place';
 import { useRailStyle, type RailStyle } from '@/lib/client/rail-style';
 import { ChatStatusLinesSetting } from '../chat-status-lines-setting';
+import { InterfaceSetting } from '../interface-setting';
 import { TopBarWorkSetting } from '../top-bar-work-setting';
 import { HomeTabsSetting } from '../home-tabs-setting';
 import { useInactivity, useSetInactiveAfterDays } from '@/hooks/use-inactivity';
@@ -151,6 +152,7 @@ export function GeneralSection() {
       <ThemeSettings />
       <HomeTabsSetting />
       <TopBarWorkSetting />
+      <InterfaceSetting />
 
       {/* Timezone */}
       <section className="space-y-2">

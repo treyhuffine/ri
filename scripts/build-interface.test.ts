@@ -20,6 +20,7 @@ beforeEach(() => {
   fs.symlinkSync(path.resolve('node_modules'), path.join(root, 'node_modules'));
   write('src/interface/main.tsx', `import './base.css';import {here} from '@/lib/navigation';document.title=here;void import('./pages/runs');`);
   write('src/interface/base.css', 'body{color:red}');
+  write('src/interface/contract.ts', 'export const INTERFACE_CONTRACT = 7;');
   write('src/interface/pages/runs.tsx', `import '@/components/runs.css';export default function Runs(){return null;}`);
   write('src/components/runs.css', 'main{color:blue}');
   write('src/lib/navigation/browser.tsx', `export const here='the browser’s own';`);
@@ -36,6 +37,8 @@ it('leaves a build the Home can serve, with what each page loads', async () => {
   expect(build.css).toHaveLength(1);
   expect(build.pages.runs).toMatchObject({ js: [expect.stringMatching(/\.js$/)], css: [expect.stringMatching(/\.css$/)] });
   expect(build.loading).toBe('<p>Opening</p>');
+  // What a Home checks before it shows a build from another checkout.
+  expect(build.contract).toBe(7);
   for (const file of [...build.js, ...build.css, ...build.pages.runs!.js, ...build.pages.runs!.css]) {
     expect(fs.existsSync(path.join(root, 'dist/interface', id, file)), file).toBe(true);
   }

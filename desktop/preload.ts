@@ -12,6 +12,14 @@ if (process.isMainFrame) {
   // Ri's other windows are plain views. What there can be only one of stays with the main one (docs/multi-window.md).
   const main = windowId === undefined || windowId === 'main';
   const viewerDocument = typeof binding?.document === 'string' ? binding.document : undefined;
+  // What the page does before it closes. One that has nothing here has nothing to save: a plain page with
+  // no script (docs/vite-interface.md), or one that never started. It lets go at once.
+  let prepare: () => Promise<boolean | string> = async () => true;
+  ipcRenderer.on('desktop:prepare-close', (_event, nonce: string) => {
+    void Promise.resolve().then(() => prepare()).then(result => {
+      ipcRenderer.send('desktop:prepared', { nonce, ok: result === true, ...(typeof result === 'string' ? { waitingFor: result } : {}) });
+    }, () => ipcRenderer.send('desktop:prepared', { nonce, ok: false }));
+  });
   contextBridge.exposeInMainWorld('riDesktop', Object.freeze({
     platform: process.platform,
     ...(windowId ? { windowId, openWindow: (href: string): Promise<void> => ipcRenderer.invoke('desktop:open-window', href) } : {}),
@@ -76,14 +84,9 @@ if (process.isMainFrame) {
     // True once nothing would be lost. Otherwise the page names what would be
     // (a page from before it could says false), and the app shows that name.
     onPrepareClose: (callback: () => Promise<boolean | string>) => {
-      const listener = (_event: Electron.IpcRendererEvent, nonce: string) => {
-        void Promise.resolve().then(callback).then(result => {
-          ipcRenderer.send('desktop:prepared', { nonce, ok: result === true, ...(typeof result === 'string' ? { waitingFor: result } : {}) });
-        }, () => ipcRenderer.send('desktop:prepared', { nonce, ok: false }));
-      };
-      ipcRenderer.on('desktop:prepare-close', listener);
+      prepare = callback;
       ipcRenderer.send('desktop:saves');
-      return () => ipcRenderer.removeListener('desktop:prepare-close', listener);
+      return () => { if (prepare === callback) prepare = async () => true; };
     },
   }));
 }

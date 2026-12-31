@@ -97,7 +97,7 @@ export const SECTIONS: readonly SettingsSectionDef[] = [
     icon: SlidersHorizontal,
     title: 'General',
     description: 'Theme, timezone, working hours, and display preferences.',
-    keywords: 'home three tabs board coordinator',
+    keywords: 'home three tabs board coordinator interface own version custom frontend',
   },
   {
     id: 'heartbeat',

@@ -1,9 +1,9 @@
 # The Vite interface
 
-Ri's screens are built twice for now: by Next.js, which every browser gets, and by Vite, which a browser gets only after someone chooses it there. Both draw the same React components from `src/components`. This is the first of four steps off Next.js:
+Ri's screens are built twice for now: by Next.js, which every browser gets, and by Vite, which a browser gets only after someone chooses it there. Both draw the same React components from `src/components`. It takes four steps to leave Next.js:
 
-1. **This one.** The Vite interface beside the standard one, off by default.
-2. Let the owner of a Home use an interface of their own.
+1. Done: the Vite interface beside the standard one, off by default.
+2. Done: the owner of a Home can use an interface of their own ("Your own version" below).
 3. Vite becomes the default, and the standard one stays a choice away.
 4. Next.js goes, and with it the second build.
 
@@ -11,9 +11,46 @@ The API, the database, agents and the desktop app don't change with the interfac
 
 ## Choosing it
 
-`/interface` is a plain page the Home's server writes. It has no script and needs no build, so it still works when an interface draws nothing. It sets one cookie, `ri_interface`, for that browser. Search (⌘K) has it as **Choose interface**, which is how the desktop app gets there without an address bar.
+`/interface` is a plain page the Home's server writes. It has no script and needs no build, so it still works when an interface draws nothing. It sets one cookie, `ri_interface`, for that browser. Search (⌘K) and **Settings**, **General** have it as **Choose interface**, which is how the desktop app gets there without an address bar.
 
 With the cookie set, the server answers a page request with the Vite document. Everything else is still Next's: `/api`, `/_next`, public files, `/connect`, `/oauth/authorize`, and any address that isn't a page. A Home with no Vite build answers every page with Next, whatever the cookie says.
+
+## Your own version
+
+The owner of a Home can use an interface from another folder on the Home's computer, usually a checkout of Ri that an agent works in. They add the folder once on `/interface`. After that every browser signed in as them can choose it there. The cookie then holds that version's id instead of `vite`.
+
+The Home still writes every page, checks every sign-in and answers every request. The folder only supplies the scripts and styles. It shows, in this order:
+
+1. **The live server**, while `pnpm interface:dev` runs in the folder. A save shows at once, with the page's state kept.
+2. **The folder's last build**, from `pnpm interface:build`. A new build shows on the next page load.
+3. **Neither.** The Home opens its own Vite build with a bar that says why. An installation with no Vite build opens the standard interface.
+
+A blue label at the top names the version and leads to `/interface`. The Home writes the label and the bar into the page, outside React, so they're there whatever the folder's code does.
+
+### Live editing
+
+`pnpm interface:dev` runs Vite's dev server for the interface alone, on 127.0.0.1 and any free port. It writes the port to `dist/interface/live.json` and removes the file when it stops. The Home reads that file, asks the server whose it is (`__ri`), and passes the browser's requests on under `/_interface/<id>/live/`, the connection that announces changes included. So a phone, the desktop app and an HTTPS address all work with no address of their own for Vite, and nothing on the network can reach Vite directly.
+
+- The id comes from the folder's path. `ownId` in `own-interface.ts` and in `dev-interface.mjs` have to agree, and `dev-interface.test.ts` checks that.
+- Vite sends source files as they are, about 75 MB for the first page. The Home compresses them to about 24 MB. Later loads ask only for what changed.
+- Vite's full-screen error page is off, because someone is using Ri while the code changes. A file that doesn't compile leaves the screen as it was, and the error is in the server's log.
+
+### What it can and can't do
+
+An interface's code runs as the owner in their browser, so it can do whatever they can. That is why:
+
+- Only the owner's own sign-in can add, choose, remove or load one. The list is `interfaces.json` in the config folder.
+- `/interface` runs no script, can't be shown in a frame, and takes changes only from a page of this Home.
+- A team's pages never use it, on a team's Home or in a personal one.
+- The Home doesn't pass cookies or sign-in headers on to the live server.
+
+### When it no longer fits
+
+`src/interface/contract.ts` holds one number. It goes into every build and into the live server's answer, and the Home opens only an interface with its own number. Raise it when an interface made before would stop working: a change to `page-context.ts`, to the shape of `build.json`, or to an API the screens can't do without. A procedure that's only added doesn't need it.
+
+### The desktop app
+
+The app asks each page whether anything is unsaved before it closes or leaves it. `/interface` has no script to answer, so `desktop/preload.ts` answers for a page that never set up a check. A desktop app from before that waits 15 seconds and then asks.
 
 ## The parts
 
@@ -25,7 +62,10 @@ With the cookie set, the server answers a page request with the Vite document. E
 | `src/lib/navigation/` | Links and the address. `index.ts` and `link.ts` are Next's. The Vite build swaps both for `browser.tsx`, which does the same on the browser's History API. |
 | `src/lib/home/document-context.ts` | What the Home already knows when it answers a page: whose data it is and who is looking. Both interfaces get it from here. |
 | `src/service/interface.ts` | Serves `/interface`, the build's files and the page documents, in front of Next. |
+| `src/service/own-interface.ts` | The owner's own versions: the list, what each has to show, and the way through to a live server. |
+| `src/interface/contract.ts` | The number an interface and a Home have to share. |
 | `scripts/build-interface.mjs` | The build. |
+| `scripts/dev-interface.mjs` | The live server. |
 
 ## Writing components for both
 
@@ -37,7 +77,7 @@ With the cookie set, the server answers a page request with the Vite document. E
 
 `pnpm interface:build` takes a few seconds. `pnpm build` and `pnpm desktop:build` run it too, so every release has it. A build goes in `dist/interface/<hash of its files>/`, and `dist/interface/current` names the newest. The server reads that once when it starts, as Next reads its own build, so restart it to serve a new one. Two earlier builds stay in a checkout for tabs still open on them. A release ships only the current one.
 
-`pnpm dev` still runs Next's dev server. There, the Vite interface is whatever `pnpm interface:build` last made.
+`pnpm dev` still runs Next's dev server. There, the Vite interface is whatever `pnpm interface:build` last made. To edit it live, add the checkout as a version of your own and run `pnpm interface:dev` in it.
 
 ## Two differences to know about
 
