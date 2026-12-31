@@ -6,9 +6,6 @@
  * It works from where the pull request stands now, not from a queue of things
  * that happened. So a restart, a missed read or events in any order all end in
  * the same place, and what is owed is owed until it's true.
- *
- * The rules for required checks, late checks and approval holds are borrowed
- * from T3 Code's pull request watch (MIT), rewritten for this shape.
  */
 import { createHash } from 'node:crypto';
 import type { Pull } from '../review/types';
