@@ -73,8 +73,6 @@ This keeps an agent from putting words in the person's mouth. It doesn't stop an
 - **Ri reads the first 100 checks of a commit.** With more than that, it only calls the pull request ready if GitHub says every check passed. If one of the others failed, the person only hears after two hours that it's still waiting. Big public projects get there, and reading the other pages is the fix if it ever matters here.
 - **Left out on purpose:** review comments, merge queues, news about optional checks, stacked pull requests, a screen for managing watches and hosts other than GitHub.
 
-The rules for required checks, late checks and approval holds come from the pull request watch in T3 Code (MIT). The code is Ri's own.
-
 ## Tests
 
 `decide.test.ts` covers the rules one by one and in 400 random orders. `service.test.ts` runs the whole path on a real database and delivery with a pretend GitHub and agent, also in random orders of pushes, results, stops, restarts and busy chats.

@@ -277,29 +277,25 @@ lost words. Silence, noise, hum, music and typing still give no text.
 Files use V3 when it's there, then the model the person chose. Having chosen
 anything but Groq, a file never goes to Groq either (`pickProvider`).
 
-## Compared with T3 Code
+## What it promises, on purpose
 
-Reviewed 2026-12-28 against T3 Code at `49ade3db`, whose voice input uses the
-same engine and English model. From it: the killable helper with half the
-cores, the audio thread and a bounded live connection, loading ahead and idle
-release, and one owner for the microphone. Where Ri differs, on purpose:
-
-- **A lost connection or microphone keeps the recording.** T3 discards it
-  (`interruptRecording`), and has no retry for a live one.
+- **A lost connection or microphone keeps the recording,** to finish or try
+  again.
 - **A recording that starts or stops mid-word is checked for skipped speech.**
-  T3's worker, with its silence filter, lost a fifth or more of the words in
-  11 of the 140 cut recordings below. Ri loses none.
-- **Two people can speak at once.** T3 answers that it's busy.
-- **Leaving a chat ends the recording and keeps the words.** T3 goes on
-  recording in the background, with an indicator.
-- **Words can be corrected while they're coming.** Ri follows each word by its place in
-  the draft, where T3 compares texts.
+  Of the 140 cut recordings above, none lost words. Leaving out silence
+  before reading them, with no such check, lost a fifth or more of the words
+  in 11.
+- **Two people can speak at once.**
+- **Leaving a chat ends the recording and keeps the words,** so nothing is
+  recorded out of sight.
+- **Words can be corrected while they're coming.** Ri follows each word by its
+  place in the draft, not by comparing texts.
 
-T3 also has a choice of microphone and a retry on the processor when a graphics
-chip fails. Ri has neither yet. And its catalog has two models that stream many
-languages: Nemotron Streaming 3.5 (28, with more errors) and Nemotron Labs
-Unified (25, with listed error rates near V3's). The second could one day be the
-only model Ri needs. It hasn't been tried here.
+Not there yet: a choice of microphone, and a retry on the processor when a
+graphics chip fails. Two models stream many languages: Nemotron Streaming 3.5
+(28, with more errors) and Nemotron Labs Unified (25, with listed error rates
+near V3's). The second could one day be the only model Ri needs. It hasn't been
+tried here.
 
 ## Models
 
