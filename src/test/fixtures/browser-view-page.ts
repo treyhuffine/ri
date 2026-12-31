@@ -14,6 +14,7 @@ import { chromium, type BrowserContextOptions, type Page } from 'playwright-core
 import { nodeHTTPRequestHandler } from '@trpc/server/adapters/node-http';
 import { vi } from 'vitest';
 import { z } from 'zod/v4';
+import { APP_SHORT_ID } from '@/constants/app';
 import type { Attachment } from '@/db/types';
 import { writeAuthConfig } from '@/lib/auth/config-file';
 import { SESSION_COOKIE_NAME } from '@/lib/auth/session';
@@ -142,6 +143,11 @@ export async function startBrowserViewPage(executablePath: string, { delayMs = 0
   const uploads: File[] = [];
   const server = http.createServer((req, res) => {
     const url = new URL(req.url!, `http://${req.headers.host}`);
+    // Slow socket startup asks whether the Home is still reachable. Answer
+    // that probe like the real server, including during clipboard tests.
+    if (url.pathname === '/api/health') {
+      return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, app: APP_SHORT_ID, port: (server.address() as AddressInfo).port }));
+    }
     if (url.pathname === '/api/attachments') {
       return void new Response(Readable.toWeb(req) as ReadableStream, { headers: { 'content-type': req.headers['content-type']! } }).formData().then(form => {
         const file = form.get('file') as File;

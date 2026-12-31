@@ -256,6 +256,22 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     expect(usedByOthers('agent', 'agent')).toBe(true);
   }, 60_000);
 
+  it('restores saved personal tabs when Chromium lost its own session in a crash', async () => {
+    await at('agent', '/first');
+    await openTab(await start('agent'));
+    await at('agent', '/last');
+    await vi.waitFor(() => expect(readTabs('agent').tabs.agent?.map(({ url }) => url.replace(origin, '')))
+      .toEqual(['/first', '/last']), { timeout: 5_000 });
+    const before = await start('agent');
+    const pid = Number(fs.readFileSync(path.join(home.root, '.work', 'browser', 'agent.pid'), 'utf8'));
+    process.kill(pid, 'SIGKILL');
+    await vi.waitFor(() => expect(before.agent.browser.isConnected()).toBe(false));
+    fs.rmSync(path.join(getBrowserProfileDir('agent'), 'Default', 'Sessions'), { recursive: true, force: true });
+    const back = await start('agent');
+    await vi.waitFor(() => expect(paths(back)).toEqual(['/first', '/last']), { timeout: 5_000 });
+    expect(back.front.url()).toBe(`${origin}/last`);
+  }, 60_000);
+
   it('gives each chat of an agent its own tab, and the same one after a crash and after Ri starts again', async () => {
     const planning = makeAgent('Planning');
     const chats = ['chat-1', 'chat-2'];

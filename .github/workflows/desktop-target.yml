@@ -27,10 +27,16 @@ env:
   RI_SEARCH_MODEL_DOWNLOAD: 'off'
 jobs:
   tests:
-    name: Tests
+    name: Tests ${{ matrix.shard }}/2
     if: inputs.wanted
     runs-on: ${{ inputs.os }}
     timeout-minutes: ${{ inputs.timeout }}
+    # The complete suite exceeded Intel's 150-minute job budget while still
+    # making progress. Keep every test and the budget, split across two jobs.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -42,7 +48,8 @@ jobs:
           EXPECTED_PLATFORM: ${{ inputs.platform }}
           EXPECTED_ARCH: ${{ inputs.arch }}
         run: node -e 'const assert = require("node:assert/strict"); assert.equal(process.platform, process.env.EXPECTED_PLATFORM); assert.equal(process.arch, process.env.EXPECTED_ARCH); console.info(process.platform, process.arch, process.versions.node)'
-      - run: pnpm ts
+      - if: matrix.shard == 1
+        run: pnpm ts
         # The full app type graph exceeds Node's 2 GiB default on macOS runners.
         env:
           NODE_OPTIONS: --max-old-space-size=6144
@@ -50,23 +57,25 @@ jobs:
       # slower, and each run timed out a different browser test (a 5 s wait, a 30 s test) on a
       # different platform, which skipped every desktop step after it. A real failure fails all
       # three tries.
-      # Intel's browser fixtures share limited CPU and memory. Keep every test,
-      # with two file workers so cold compilation does not crowd out interactions.
+      # Mac browser fixtures share limited CPU and memory. Each shard runs
+      # one file at a time so cold compilation does not starve live interactions.
       # Opening one page can take 7 seconds there, so a test that opens four needs more than the
       # usual 30 seconds.
-      - run: pnpm test --retry=2 ${{ inputs.platform == 'darwin' && '--testTimeout=90000' || '' }} ${{ inputs.platform == 'darwin' && inputs.arch == 'x64' && '--maxWorkers=2' || '' }}
+      - run: pnpm test --shard=${{ matrix.shard }}/2 --retry=2 ${{ inputs.platform == 'darwin' && '--testTimeout=90000' || '' }} ${{ inputs.platform == 'darwin' && '--maxWorkers=1' || '' }}
       # The desktop suite's browser tests have the same short waits (a 5 s notification test timed
       # out on the Intel Mac runner).
-      - run: pnpm desktop:test --retry=2
+      - if: matrix.shard == 2
+        run: pnpm desktop:test --retry=2
       - name: Save local-page render checks
-        if: always()
+        if: always() && matrix.shard == 2
         uses: actions/upload-artifact@v4
         with:
           name: ri-local-pages-${{ inputs.platform }}-${{ inputs.arch }}
           path: ${{ runner.temp }}/ri-native-system/*.png
           if-no-files-found: ignore
           retention-days: 14
-      - run: pnpm --filter @integrations/engine test
+      - if: matrix.shard == 2
+        run: pnpm --filter @integrations/engine test
 
   package:
     name: Build the app

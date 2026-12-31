@@ -583,10 +583,17 @@ async function giveTabs(browser: OpenBrowser): Promise<void> {
   }
   for (const { page, tab } of open) if (tab) browser.sentTo.set(page, tab.url);
   browser.away = new Map(Object.entries(kept));
+  // Chromium can lose its session file in a crash and open only a new tab.
+  // That placeholder must not replace the person's saved tabs.
+  const startsEmpty = agent.launched && open.every(({ page, tab }) => !tab && isBlankPage(page.url()))
+    && kept[profile]?.some(({ url }) => !isBlankPage(url));
+  const placeholders = startsEmpty ? new Set(pages) : new Set<Page>();
+  for (const page of placeholders) browser.untabbed.add(page);
   // The one its owner was on comes first, or else the one last in front.
   const lastUsed = ({ id, tab }: typeof open[number]) => { const at = used.indexOf(id ?? ''); return tab?.front ? -1 : at < 0 ? used.length : at; };
   const seen = new Set<BrowserSession>();
   for (const { page, id, tab } of [...open].sort((a, b) => lastUsed(a) - lastUsed(b))) {
+    if (placeholders.has(page)) continue;
     const session = giveTab(browser, page, id, tab ?? { owner: profile });
     if (!session) continue;
     if (!seen.has(session)) session.front = page;
@@ -604,6 +611,10 @@ async function giveTabs(browser: OpenBrowser): Promise<void> {
   if (agent.launched && browser.hidden) {
     const starts = pages.filter((page) => isBlankPage(page.url()) && !page.url().startsWith('about:'));
     await Promise.all(starts.map((page) => withTimeout(page.goto('about:blank', { waitUntil: 'commit' }), LIVENESS_PING_MS).catch(() => {})));
+  }
+  if (placeholders.size) {
+    await comeBack(browser, profile);
+    await Promise.all([...placeholders].map((page) => page.close().catch(() => {})));
   }
   keepTabs(browser);
 }
