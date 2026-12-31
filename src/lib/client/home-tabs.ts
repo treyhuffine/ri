@@ -26,6 +26,15 @@ export function lastHomeTab(): HomeTab {
 }
 export const rememberHomeTab = (tab: HomeTab): void => { if (lastHomeTab() !== tab) writeWindowChoice(LAST_TAB_KEY, tab); };
 
+/**
+ * On the history entry that a chat opened over Board added, right after
+ * Board's own, so closing the chat can go back over it. What else writes the
+ * address there (the task board, the calendar) passes `boardStep()` on.
+ */
+const BOARD_STEP = 'riBoardChat';
+export const onBoardStep = (): boolean => window.history.state?.[BOARD_STEP] === true;
+export const boardStep = (on = onBoardStep()): Record<string, true> | null => (on ? { [BOARD_STEP]: true } : null);
+
 /** What's yours, each a tab in both of My stuff's panels. */
 export const MY_LISTS = ['tasks', 'notes', 'stream', 'areas'] as const;
 export type MyList = (typeof MY_LISTS)[number];

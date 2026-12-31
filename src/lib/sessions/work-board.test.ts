@@ -4,7 +4,7 @@ import type { RailSession } from '@/lib/api/sessions';
 import { combineActivityBuckets } from './activity-buckets';
 import { bucketChats } from './chat-rollup';
 import type { ChatTurnStatus } from './turn-status';
-import { agentsOnBoard, answeredCard, askSize, boardColumns, finishInRun, hasMovedOn, holdAnswered, holdOpenCard, ofAgent, runPlace, startRun, visitRun, workColumns, type WorkColumnId, type WorkColumns, type WorkItem } from './work-board';
+import { agentsOnBoard, answeredCard, askSize, boardColumns, finishInRun, hasMovedOn, holdAnswered, holdOpenCard, lineOf, ofAgent, runPlace, startRun, visitRun, workColumns, type WorkColumnId, type WorkColumns, type WorkItem } from './work-board';
 
 const READ = '2026-12-01T10:00:00Z';
 const LATER = '2026-12-01T11:00:00Z';
@@ -60,6 +60,8 @@ describe('the columns', () => {
     expect(columns.needsYou.map(({ key, chatId }) => [key, chatId])).toEqual([['work-launch', 'art'], ['work-busy', 'review']]);
     expect(columns.finished).toEqual([]);
     expect(columns.working).toEqual([]);
+    // With another of its tabs open, the line is that one's.
+    expect(['launch', 'art', 'elsewhere'].map((id) => lineOf(columns.needsYou[0], id))).toEqual(['Copy is drafted', 'Choose a cover', null]);
   });
 
   it("doesn't bring back a chat whose answer went to the chat that asked", () => {

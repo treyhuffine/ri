@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from 'react';
 import type { BucketId } from '@/lib/sessions/classification';
+import { boardStep } from './home-tabs';
 
 export type BoardView = 'activity' | 'tasks';
 export const BOARD_VIEW_KEY = 'ri.board.view';
@@ -39,7 +40,7 @@ function writeUrl() {
   else url.searchParams.delete('boardFocus');
   if (state.open && state.view === 'activity' && state.showOlder) url.searchParams.set('boardOlder', '1');
   else url.searchParams.delete('boardOlder');
-  window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+  window.history.replaceState(boardStep(), '', url.pathname + url.search + url.hash);
 }
 
 /** The rail remembers the last view. The palette and the Board keys name one, and HUD expansion selects a bucket. */

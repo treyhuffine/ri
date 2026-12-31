@@ -3,16 +3,17 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ConfirmOptions } from '@/components/ui/confirm-dialog';
+import { AnswerPlaceProvider } from '@/contexts/answered-context';
 import { WorkContext, type WorkActivity, type WorkNavigation } from '@/contexts/work-context';
 import type { ChatSessionWithExecution } from '@/lib/api/dto/records';
 import { ApiError } from '@/lib/api/client';
 import { useArchiveExecution, type ArchiveExecutionArgs } from './use-archive-execution';
 
-const mocks = vi.hoisted(() => ({ archive: vi.fn(), confirm: vi.fn(), error: vi.fn(), requestView: vi.fn() }));
-vi.mock('@/lib/api/sessions', () => ({ sessionsApi: { archive: mocks.archive } }));
+const mocks = vi.hoisted(() => ({ archive: vi.fn(), continueWork: vi.fn(), pin: vi.fn(), confirm: vi.fn(), said: vi.fn(), loading: vi.fn(() => 'notice'), dismiss: vi.fn(), error: vi.fn(), requestView: vi.fn() }));
+vi.mock('@/lib/api/sessions', () => ({ sessionsApi: { archive: mocks.archive, continueWork: mocks.continueWork, pin: mocks.pin } }));
 vi.mock('@/components/ui/confirm-dialog', () => ({ useConfirm: () => mocks.confirm }));
 vi.mock('@/components/executions/workbench/view-request', () => ({ requestWorkbenchView: mocks.requestView }));
-vi.mock('sonner', () => ({ toast: { error: mocks.error } }));
+vi.mock('sonner', () => ({ toast: Object.assign(mocks.said, { error: mocks.error, loading: mocks.loading, dismiss: mocks.dismiss }) }));
 vi.mock('@/lib/file-icons', () => ({ fileIconUrl: () => '', folderIconUrl: () => '', iconForFile: () => '', iconForFolder: () => '' }));
 
 const RAIL_KEY = ['sessions', 'rail'];
@@ -34,7 +35,7 @@ beforeEach(() => {
 });
 afterEach(() => client.clear());
 
-function archiveHook(activity: Partial<WorkActivity> = {}) {
+function archiveHook(activity: Partial<WorkActivity> = {}, { overBoard = false } = {}) {
   const capture = vi.fn<(hook: ReturnType<typeof useArchiveExecution>) => void>();
   function Harness() { capture(useArchiveExecution()); return null; }
   renderToStaticMarkup(createElement(QueryClientProvider, { client },
@@ -42,7 +43,7 @@ function archiveHook(activity: Partial<WorkActivity> = {}) {
       activeSessionId: 'chat', activeExecutionId: 'execution', streamingSessionIds: new Set<string>(),
       backgroundSessionIds: new Set<string>(), pendingInputSessionIds: new Set<string>(),
       setActiveExecutionId: vi.fn(), setSessionStreaming: vi.fn(), ...activity,
-    } }, createElement(Harness)),
+    } }, overBoard ? <AnswerPlaceProvider value={{ sentFrom: 'board_chat', onAnswered: vi.fn() }}><Harness /></AnswerPlaceProvider> : createElement(Harness)),
   ));
   return capture.mock.calls[0][0];
 }
@@ -188,4 +189,30 @@ it('a failure after leaving the open execution makes no second move', async () =
   expect(await archiveHook().archive({ ...chat, label: null })).toBe(false);
   expect(mocks.error).toHaveBeenCalledExactlyOnceWith("Couldn't archive the chat", { description: 'Archive failed' });
   expect(navigations()).toEqual(LEFT_FOR_AGENT);
+});
+
+it('says it is archiving in a chat open over Board, then offers the way back, with the pin it had', async () => {
+  client.setQueryData(RAIL_KEY, { sessions: [{ id: 'chat', execution: { pinnedAt: '2026-12-01T10:00:00Z' } }] });
+  mocks.continueWork.mockResolvedValue({ worktreePath: null });
+  const request = heldRequest();
+  const result = archiveHook({}, { overBoard: true }).archive(chat);
+  expect(mocks.loading).toHaveBeenCalledExactlyOnceWith('Archiving…', { description: 'Chat' });
+  expect(mocks.said).not.toHaveBeenCalled();
+  request.finish();
+  expect(await result).toBe(true);
+  expect(mocks.said).toHaveBeenCalledExactlyOnceWith('Archived', expect.objectContaining({ id: 'notice', description: 'Chat' }));
+  mocks.said.mock.calls[0][1].action.onClick();
+  await vi.waitFor(() => expect(mocks.pin).toHaveBeenCalledExactlyOnceWith('chat'));
+  expect(mocks.continueWork).toHaveBeenCalledExactlyOnceWith('chat');
+});
+
+it('takes the notice away when the chat was kept, and says nothing anywhere else', async () => {
+  mocks.archive.mockRejectedValueOnce(dirty);
+  expect(await archiveHook({}, { overBoard: true }).archive(chat)).toBe(false);
+  expect(mocks.dismiss).toHaveBeenCalledExactlyOnceWith('notice');
+  expect(mocks.said).not.toHaveBeenCalled();
+
+  expect(await archiveHook().archive(chat)).toBe(true);
+  expect(mocks.loading).toHaveBeenCalledOnce();
+  expect(mocks.said).not.toHaveBeenCalled();
 });

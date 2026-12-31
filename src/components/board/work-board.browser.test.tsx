@@ -65,6 +65,8 @@ beforeAll(async () => {
     import { HomeTabScreen } from '@/components/dashboard/home-tabs';
     import { MobileTabBar } from '@/components/mobile/mobile-tab-bar';
     import { PanelLayout } from '@/components/dashboard/panel-layout';
+    import { closeTaskBoard, openTaskBoard } from '@/lib/client/task-board';
+    window.taskBoard = { open: openTaskBoard, close: closeTaskBoard };
     function Page() {
       useRailContextHydrate();
       const home = useDashboard();
@@ -566,6 +568,21 @@ it('puts the open chat away with Back as with Close, and leaves nothing behind i
   await page.getByRole('button', { name: 'Close chat' }).click();
   await chat(page, 'page').waitFor({ state: 'detached' });
   await expect.poll(() => address(page, 'chat')).toBeNull();
+
+  // One closed and another opened before the first is gone from the address: the second is there, a step of its own.
+  await card(page, 'Fix the sync').locator('[data-board-open]').click();
+  await chat(page, 'sync').waitFor();
+  await page.evaluate(() => { const { home } = window as unknown as { home: { showBoardChat: (id: string | null) => void } }; home.showBoardChat(null); home.showBoardChat('plan'); });
+  await expect.poll(() => address(page, 'chat')).toBe('plan');
+  await chat(page, 'plan').waitFor();
+  // The task board over it writes the address too, and it's still that step after.
+  await page.evaluate(() => (window as unknown as { taskBoard: { open: () => void } }).taskBoard.open());
+  expect(await address(page, 'board')).not.toBeNull();
+  await page.evaluate(() => (window as unknown as { taskBoard: { close: () => void } }).taskBoard.close());
+  expect(await address(page, 'board')).toBeNull();
+  await page.getByRole('button', { name: 'Close chat' }).click();
+  await chat(page, 'plan').waitFor({ state: 'detached' });
+  await expect.poll(() => address(page, 'chat')).toBeNull();
   await page.goBack();
   await page.getByText('Chat and deck').waitFor();
   await closed(page);
@@ -614,6 +631,23 @@ it('keeps the keyboard on the board: the card first, then what you can do to it,
   await page.keyboard.press('Enter');
   await page.getByText('Taken off Needs you').waitFor();
   await expect.poll(focused).toBe('Price tiers: Read the plan and pick the prices');
+
+  // Once you've clicked somewhere, it's yours to put back: a card leaving doesn't take it, or move the column.
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await card(page, 'Price tiers').getByRole('textbox').fill('The middle ones');
+  await page.keyboard.press('Enter');
+  await card(page, 'Price tiers').getByText("Sent. It's on it.").waitFor();
+  await expect.poll(focused).toBe('Price tiers: Read the plan and pick the prices');
+  // Beside the tabs, where nothing takes the keyboard.
+  const tabs = (await page.getByRole('group', { name: 'Home' }).boundingBox())!;
+  await page.mouse.click(tabs.x + tabs.width + 80, tabs.y + tabs.height / 2);
+  await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  running.add('plan');
+  await changed(page);
+  await column(page, 'Working').getByRole('article', { name: 'Coffee shop: Price tiers' }).waitFor();
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
   await closed(page);
 });
 
@@ -633,6 +667,14 @@ it('keeps replies gone quiet for a week behind one line, and never an ask', asyn
   await card(page, 'Old reply').waitFor();
   await column(page, 'Finished').getByRole('button', { name: 'Hide older' }).click();
   await card(page, 'Old reply').waitFor({ state: 'detached' });
+  // Still open after a look at one on its own page.
+  await column(page, 'Finished').getByRole('button', { name: 'Show 1 older' }).click();
+  await card(page, 'Old reply').locator('[data-board-open]').click();
+  await page.getByRole('button', { name: 'Full view' }).click();
+  await page.getByText('Page: gone').waitFor();
+  await page.goBack();
+  await card(page, 'Old reply').waitFor();
+  await column(page, 'Finished').getByRole('button', { name: 'Hide older' }).waitFor();
   await closed(page);
 });
 
@@ -665,6 +707,18 @@ it('sends an answer to the chat you opened it for, even once its card is about a
   const other = await reply(page, 'Two asks');
   expect(await other.inputValue()).toBe('');
   expect(await card(page, 'Two asks').getByRole('button', { name: 'Send it', exact: true }).count()).toBe(0);
+  await closed(page);
+});
+
+it("shows what the open tab asks, even once its card is about another of the chat's tabs", async () => {
+  rows = [withTab('duo', 'Two asks', { ...ask('Send the invoice?', 1), ...unread(1) }, { ...ask('Delete the old list?', 2), ...unread(2) })];
+  const page = await open();
+  await card(page, 'Two asks').getByRole('button', { name: 'Send the invoice?' }).click();
+  await chat(page, 'duo').waitFor();
+  find('duo').lastViewedAt = day(0);
+  await changed(page);
+  await card(page, 'Two asks').getByText('Delete the old list?').waitFor();
+  expect(await page.locator('[data-board-line]').innerText()).toBe('Send the invoice?');
   await closed(page);
 });
 

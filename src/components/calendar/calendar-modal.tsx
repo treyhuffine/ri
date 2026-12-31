@@ -63,6 +63,7 @@ import {
   useCalendarModal,
   type CalendarView,
 } from '@/lib/client/calendar-modal';
+import { boardStep } from '@/lib/client/home-tabs';
 import { closeTaskBoard } from '@/lib/client/task-board';
 import { addDaysLocal, formatDayLabel, formatWeekLabel, mondayOf } from '@/lib/calendar/dates';
 import { toDateOnly } from '@/lib/dates';
@@ -114,7 +115,7 @@ export function CalendarModal() {
   }, []);
 
   // Reflect the open state in the URL without a router round-trip, as the
-  // board does (see `TaskBoardModal` for why the state is null).
+  // board does. Next fills in the rest of the state, given none of its own.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (open === params.has(CALENDAR_PARAM)) return;
@@ -122,7 +123,7 @@ export function CalendarModal() {
     else params.delete(CALENDAR_PARAM);
     const qs = params.toString();
     const url = window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash;
-    window.history.replaceState(null, '', url);
+    window.history.replaceState(boardStep(), '', url);
   }, [open]);
 
   // Going somewhere else closes it.

@@ -9,7 +9,7 @@ import { useQuickCaptureOpen, setQuickCaptureOpen, toggleQuickCapture } from '@/
 import type { Theme, ThemePreference, WorkMode, ActiveView, AnyPanelTab, DocumentRef, HomeTab, PanelId, MobileTab, Task, StreamEvent } from '@/types/dashboard';
 import { hot } from '@/lib/_debug/hot-path';
 import { DEFAULT_HOME_PANELS, panelForTab } from '@/lib/client/home-panels';
-import { homeTabFor, isMyList, lastHomeTab, lastMyView, rememberHomeTab, rememberMyView, useHomeTabs, useMyLists, type MyLists, type MyView } from '@/lib/client/home-tabs';
+import { boardStep, homeTabFor, isMyList, lastHomeTab, lastMyView, onBoardStep, rememberHomeTab, rememberMyView, useHomeTabs, useMyLists, type MyLists, type MyView } from '@/lib/client/home-tabs';
 import {
   HOME_VIEW,
   activeSessionIdOf,
@@ -251,8 +251,6 @@ const MOCK_STREAM_EVENTS: StreamEvent[] = [
 const DEFAULT_PANEL_A_TAB: AnyPanelTab = DEFAULT_HOME_PANELS.a;
 /** Where a Home tab opens: My stuff on the view, and the note, you left. */
 const asLeft = (tab: HomeTab): ActiveView => (tab === 'mine' && lastMyView() === 'editor' ? documentsView(documentTabs().last ?? undefined) : homeView(tab));
-/** On the history entry a chat opened over Board added, whose own entry is right before it. */
-const BOARD_CHAT_STEP = 'riBoardChat';
 const NO_FILES_IN_FRONT: Readonly<Record<PanelId, boolean>> = { a: false, b: false };
 const DEFAULT_PANEL_B_TAB: AnyPanelTab = DEFAULT_HOME_PANELS.b;
 
@@ -555,29 +553,37 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   // (?task=, ?note=) can compose. Switching tabs within one agent replaces
   // the history entry rather than pushing one, so Back leaves the agent
   // instead of stepping through every tab visited. A chat over Home's Board is
-  // one step (`BOARD_CHAT_STEP`): opening it adds an entry, going from chat to
+  // one step (`boardStep`): opening it adds an entry, going from chat to
   // chat stays in it, and closing the chat goes back over it, so Back does what
   // Close does and no entry is left behind.
   // `activeExecutionId` is intentionally NOT touched here — ExecutionView
   // owns it (set from the loaded session, cleared on unmount), which keeps
   // click-nav and Back/Forward symmetric (the latter never calls this).
-  const setActiveView = useCallback((view: ActiveView, opts: { replace?: boolean } = {}) => {
+  const goingBack = useRef(false);
+  const setActiveView = useCallback(function go(view: ActiveView, opts: { replace?: boolean } = {}) {
     setActiveViewLocal(view);
     if (typeof window === 'undefined') return;
+    // The address is still the one being left. Written there, this would be gone a moment later.
+    if (goingBack.current) { window.addEventListener('popstate', () => go(view, opts), { once: true }); return; }
     const params = new URLSearchParams(window.location.search);
     const current = team ? teamDashboardView(params) : viewFromSearchParams(params, window.location.pathname);
     if (team) { params.delete('view'); params.delete('agentTab'); params.delete('panel'); params.delete('settings'); }
     const onBoard = current.kind === 'home' && view.kind === 'home' && current.tab === 'board' && view.tab === 'board';
     const opensChat = onBoard && !current.chat && !!view.chat;
-    const inStep = onBoard && window.history.state?.[BOARD_CHAT_STEP] === true;
-    if (inStep && current.chat && !view.chat) { window.history.back(); return; }
+    const inStep = onBoard && onBoardStep();
+    if (inStep && current.chat && !view.chat) {
+      goingBack.current = true;
+      window.addEventListener('popstate', () => { goingBack.current = false; }, { once: true });
+      window.history.back();
+      return;
+    }
     const tabOnly = (current.kind === 'agent' && view.kind === 'agent' && current.id === view.id)
       || (current.kind === 'home' && view.kind === 'home' && !!view.tab && current.tab === view.tab && !opensChat);
     const qs = applyViewToSearchParams(params, view, current).toString();
     const space = currentSpaceId();
     const targetPath = space ? spacePath(space) : viewPath(view);
     const url = qs ? `${targetPath}?${qs}` : targetPath;
-    const state = opensChat || inStep ? { [BOARD_CHAT_STEP]: true } : null;
+    const state = boardStep(opensChat || inStep);
     if (tabOnly || opts.replace) window.history.replaceState(state, '', url);
     else window.history.pushState(state, '', url);
   }, [team]);

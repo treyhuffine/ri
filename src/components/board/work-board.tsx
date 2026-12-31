@@ -13,13 +13,13 @@ import { HOTKEYS, matchesHotkey } from '@/constants/commands';
 import type { AnswerPlace } from '@/contexts/answered-context';
 import { useWorkNavigation } from '@/contexts/work-context';
 import { useActivityBuckets } from '@/hooks/use-activity-buckets';
-import { useArchiveExecution } from '@/hooks/use-archive-execution';
-import { stillWaiting, useUndoArchive } from '@/hooks/use-execution';
+import { TAKE_BACK_MS, useArchiveExecution } from '@/hooks/use-archive-execution';
+import { stillWaiting } from '@/hooks/use-execution';
 import { useMarkSessionRead, useMarkSessionUnread, useRailSessions, useSettleAsk, useWorkspaces } from '@/hooks/use-workspaces';
 import { startedByOfActivity } from '@/lib/sessions/activity-buckets';
 import { stackStartedChats, type StartedBy } from '@/lib/sessions/started-by';
 import {
-  BOARD_COLUMNS, WORK_COLUMNS, answeredCard, boardColumns, finishInRun, hasMovedOn, holdAnswered, holdOpenCard, ofAgent, runPlace, startRun, visitRun, workColumns,
+  BOARD_COLUMNS, WORK_COLUMNS, answeredCard, boardColumns, finishInRun, hasMovedOn, holdAnswered, holdOpenCard, lineOf, ofAgent, runPlace, startRun, visitRun, workColumns,
   type AnsweredCard, type BoardColumnId, type BoardRun, type WorkColumnId, type WorkColumns, type WorkItem,
 } from '@/lib/sessions/work-board';
 import { isSessionUnread } from '@/lib/utils/session-sort';
@@ -34,8 +34,6 @@ const COLUMN: Record<WorkColumnId, { label: string; dot: string; empty: string }
   working: { label: 'Working', dot: 'bg-emerald-500', empty: 'No agent is working' },
   quiet: { label: 'Quiet', dot: 'bg-muted-foreground', empty: '' },
 };
-/** Long enough to see what was sent or taken off, and take it back. */
-const TAKE_BACK_MS = 8_000;
 /** As long as an answered card waits for its agent to start before it's taken at its word. */
 const ANSWERED_MS = 8_000;
 /** A card's height before it has ever been drawn. */
@@ -59,8 +57,9 @@ export function WorkBoard({ chatId, agent, onShowChat }: {
   const agents = useWorkspaces({ status: 'active' });
   const recentColumns = useMemo(() => boardColumns(recent, all), [recent, all]);
   const allColumns = useMemo(() => workColumns(all), [all]);
-  /** Columns showing their older chats too, for this visit. */
-  const [older, setOlder] = useState<readonly BoardColumnId[]>([]);
+  /** Columns showing their older chats too, until the page is loaded again. */
+  const [older, setOlder] = useState<readonly BoardColumnId[]>(leftAt.older);
+  useEffect(() => { leftAt.older = older; }, [older]);
   const shown = useMemo<WorkColumns>(() => ({ ...recentColumns, ...Object.fromEntries(older.map((id) => [id, allColumns[id]])) }), [recentColumns, allColumns, older]);
   /** The card whose answer is open, as it was: the answer goes to the chat you opened it for. */
   const [replying, setReplying] = useState<WorkItem | null>(null);
@@ -148,31 +147,32 @@ export function WorkBoard({ chatId, agent, onShowChat }: {
       })}
     </div>
     </BoardMotion>
-    {chatId && <BoardChat chatId={chatId} columnLabel={column ? COLUMN[column].label : 'Chat'} line={run.visible?.turnStatus?.line ?? null} place={run.place}
+    {chatId && <BoardChat chatId={chatId} columnLabel={column ? COLUMN[column].label : 'Chat'} line={run.visible && lineOf(run.visible, chatId)} place={run.place}
       answerPlace={run.answerPlace} onGo={go} onShow={onShowChat} onClose={closeChat} onFull={run.full}
       onSettle={run.visible?.turnStatus?.needsYou && run.visible.chatId === chatId ? () => actions.settle(run.visible!) : null}
       onArchive={run.visible && actions.archiver(run.visible)} onLeft={run.left} />}
   </div>;
 }
 
-/** How far down each column was, for the next time the board is on screen. A chat's own page takes its place, and coming back finds yours. */
-const scrolledTo = new Map<string, number>();
+/** How the board was left, for the next time it's on screen: a chat's own page takes its place, and coming back finds yours. */
+const leftAt: { older: readonly BoardColumnId[]; scroll: Map<string, number> } = { older: [], scroll: new Map() };
 function useKeptScroll(board: RefObject<HTMLElement | null>, loading: boolean) {
   const restored = useRef(false);
   useLayoutEffect(() => {
     if (loading || restored.current) return;
     restored.current = true;
-    for (const list of board.current?.querySelectorAll<HTMLElement>('[data-board-list]') ?? []) list.scrollTop = scrolledTo.get(list.dataset.boardList!) ?? 0;
+    for (const list of board.current?.querySelectorAll<HTMLElement>('[data-board-list]') ?? []) list.scrollTop = leftAt.scroll.get(list.dataset.boardList!) ?? 0;
   }, [board, loading]);
   return useCallback(({ currentTarget: list }: { currentTarget: HTMLElement }) => {
-    if (restored.current) scrolledTo.set(list.dataset.boardList!, list.scrollTop);
+    if (restored.current) leftAt.scroll.set(list.dataset.boardList!, list.scrollTop);
   }, []);
 }
 
 /**
  * The keyboard's place, when what it was on goes away: the box a reply was
  * sent from, or a whole card that was taken off. It goes to the card, else to
- * the one now where that was, else to the column.
+ * the one now where that was, else to the column. It never scrolls, and a click
+ * anywhere since means the pointer has taken over.
  */
 function useKeptFocus(board: RefObject<HTMLElement | null>) {
   const kept = useRef<{ key: string; column: HTMLElement; at: number } | null>(null);
@@ -183,9 +183,14 @@ function useKeptFocus(board: RefObject<HTMLElement | null>) {
     const cards = cardsOf(from.column);
     const own = cards.find((card) => card.dataset.boardCard === from.key);
     const card = own ?? cards[Math.min(from.at, cards.length - 1)];
-    (card?.querySelector<HTMLElement>('[data-board-open]') ?? from.column).focus();
+    (card?.querySelector<HTMLElement>('[data-board-open]') ?? from.column).focus({ preventScroll: true });
     if (!own) kept.current = null;
   });
+  useEffect(() => {
+    const onPointer = () => { kept.current = null; };
+    window.addEventListener('pointerdown', onPointer, true);
+    return () => window.removeEventListener('pointerdown', onPointer, true);
+  }, []);
   return useCallback((key: string) => {
     const focused = document.activeElement;
     const card = focused?.closest<HTMLElement>('[data-board-card]');
@@ -267,8 +272,7 @@ function useWorkActions(finish: (key: string, answered?: string) => void) {
   const markRead = useMarkSessionRead();
   const markUnread = useMarkSessionUnread();
   const settleAsk = useSettleAsk();
-  const { archive } = useArchiveExecution();
-  const undoArchive = useUndoArchive();
+  const { archive } = useArchiveExecution({ undo: true });
   const read = (item: WorkItem) => { for (const id of unreadTabs(item)) markRead.mutate(id); };
   return {
     read,
@@ -297,15 +301,9 @@ function useWorkActions(finish: (key: string, answered?: string) => void) {
     archiver: (item: WorkItem) => {
       if (item.row.kind === 'agent') return null;
       const { session } = item.row;
-      const { title } = workItemIdentity(item);
       return () => {
         finish(item.key);
-        // Clearing its folder away can take a while, and its card is already gone.
-        const said = toast.loading('Archiving…', { description: title });
-        void archive({ id: session.id, executionId: session.executionId, workspaceId: session.workspaceId, label: title }).then((archived) => {
-          if (archived) toast('Archived', { id: said, description: title, duration: TAKE_BACK_MS, action: { label: 'Undo', onClick: () => undoArchive.mutate(session.id) } });
-          else toast.dismiss(said);
-        });
+        void archive({ id: session.id, executionId: session.executionId, workspaceId: session.workspaceId, label: workItemIdentity(item).title });
       };
     },
   };

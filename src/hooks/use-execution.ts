@@ -530,12 +530,20 @@ export function useContinueSession(id: string) {
   });
 }
 
-/** Undo on an Archive, for any chat by its ID: {@link useContinueSession}, from a list. */
+/**
+ * Undo on an Archive, for any chat by its ID: {@link useContinueSession}, from
+ * a list. Archiving took its pin away, so `pinned` puts that back. The tabs it
+ * had closed come back open with it, as they do from History.
+ */
 export function useUndoArchive() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => sessionsApi.continueWork(id),
-    onSuccess: (row, id) => continued(qc, id, row),
+    mutationFn: async ({ id, pinned }: { id: string; pinned: boolean }) => {
+      const row = await sessionsApi.continueWork(id);
+      if (pinned) await sessionsApi.pin(id);
+      return row;
+    },
+    onSuccess: (row, { id }) => continued(qc, id, row),
     onError: (error) => { toast.error("Couldn't bring the chat back", { description: apiErrorText(error) }); },
   });
 }

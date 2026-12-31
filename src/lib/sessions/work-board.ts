@@ -64,6 +64,12 @@ function workItem(row: ActivityItem, bucket: BucketId): { column: WorkColumnId; 
   return { column: COLUMN_OF_BUCKET[bucket], item: { key, row, chatId, turnStatus: row.turnStatus, pending } };
 }
 
+/** What one of an item's tabs said when it stopped. The card shows the tab that asks, and another can be the one that's open. */
+export function lineOf({ row }: WorkItem, chatId: string): string | null {
+  if (row.kind === 'agent') return null;
+  return [row.session, ...(row.session.otherTabs ?? [])].find((tab) => tab.id === chatId)?.turnStatus?.line ?? null;
+}
+
 export type AskSize = 'blocked' | TurnStatusEffort | 'unsized';
 
 /**
