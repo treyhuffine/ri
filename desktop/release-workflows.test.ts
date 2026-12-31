@@ -7,7 +7,7 @@ import { REPOSITORIES } from './aur-package.mjs';
 // The two workflows that publish (docs/publishing.md, docs/alpha-builds.md). They hold the
 // signing keys, so what they may run and write is pinned here.
 type Step = { id?: string, name?: string, uses?: string, run?: string, if?: string, with?: Record<string, string>, env?: Record<string, string> };
-type Job = { uses?: string, permissions?: Record<string, string>, environment?: string, needs?: string | string[], if?: string, 'runs-on'?: string, steps: Step[], strategy?: { 'fail-fast'?: boolean, matrix: { include?: Record<string, string>[] } } };
+type Job = { 'timeout-minutes'?: string | number, uses?: string, permissions?: Record<string, string>, environment?: string, needs?: string | string[], if?: string, 'runs-on'?: string, steps: Step[], strategy?: { 'fail-fast'?: boolean, matrix: { include?: Record<string, string>[] } } };
 type Workflow = { on: { workflow_dispatch?: { inputs: Record<string, { type: string, default: unknown }> } }, permissions: Record<string, string>, env?: Record<string, string>, jobs: Record<string, Job> };
 
 const read = (name: string) => fs.readFileSync(path.resolve(__dirname, '../.github/workflows', name), 'utf8');
@@ -174,7 +174,7 @@ describe('release.yml', () => {
     expect(source).toBeLessThan(publish.findIndex(step => step.run?.includes('gh release create "v$VERSION"')));
     const rolling = steps(alpha, 'publish');
     expect(rolling.find(step => step.uses?.startsWith('actions/checkout@'))!.with!['sparse-checkout']).toContain('assets/audio-decoder/build.sh');
-    expect(runs(alpha, 'publish')).toContain('gh release upload alpha "$RUNNER_TEMP"/source/* --clobber');
+    expect(runs(alpha, 'publish')).toContain('gh release upload nightly "$RUNNER_TEMP"/source/* --clobber');
   });
 
   it('checksums, attests, then publishes each version with its downloads list', () => {
@@ -297,14 +297,18 @@ describe('alpha.yml', () => {
     expect(planner).toMatchObject({ run: 'node desktop/alpha-plan.mjs', env: { GH_TOKEN: '${{ github.token }}' } });
     expect(alpha.jobs.build.if).toBe("needs.targets.outputs.needed == 'true'");
     expect(alpha.jobs.publish.needs).toEqual(['targets', 'build']);
-    expect(alpha.jobs.publish.if).toContain("github.event_name != 'schedule' || needs.build.result == 'success'");
+    expect(alpha.jobs.publish.if).toContain("github.event_name == 'schedule' && needs.build.result == 'success'");
     expect(alpha.jobs.publish.if).toContain("needs.targets.outputs.needed == 'true'");
     expect(alpha.jobs.publish.if).toContain("github.ref == 'refs/heads/main'");
+    expect(alpha.jobs.build['timeout-minutes']).toBe("${{ needs.targets.outputs.installer_checks == 'true' && 240 || 150 }}");
+    const versionStep = steps(alpha, 'build').find(step => step.name === 'Set the nightly version')!;
+    expect(versionStep.if).toBe("needs.targets.outputs.nightly_version != ''");
+    expect(versionStep.env!.RI_NIGHTLY_VERSION).toBe('${{ needs.targets.outputs.nightly_version }}');
     const build = steps(alpha, 'build');
     for (const name of ['Exercise Windows install, chat, quit, reopen, upgrade and uninstall', 'Exercise macOS install and persistence', 'Exercise Linux install, persistence, AppImage and uninstall']) {
       expect(build.find(step => step.name === name)!.if).toContain("needs.targets.outputs.installer_checks == 'true'");
     }
-    expect(build.find(step => step.name === 'Build alpha installers')!.env!.UPGRADE_TEST).toContain("needs.targets.outputs.installer_checks == 'true' && '--upgrade-test'");
+    expect(build.find(step => step.name === 'Build desktop installers')!.env!.UPGRADE_TEST).toContain("needs.targets.outputs.installer_checks == 'true' && '--upgrade-test'");
     expect(steps(alpha, 'publish').find(step => step.id === 'publish')!.env!.RI_ALPHA_INSTALLER_CHECKS).toBe('${{ needs.targets.outputs.installer_checks }}');
   });
   it('writes and attests only from the publish job', () => {

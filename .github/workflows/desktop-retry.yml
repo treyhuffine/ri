@@ -8,7 +8,7 @@ name: Retry a desktop run that got no Mac
 # ever repeats one.
 on:
   workflow_run:
-    workflows: [Desktop and headless runtime, Alpha desktop builds]
+    workflows: [Desktop and headless runtime, Ri Nightly]
     types: [completed]
 permissions:
   # To start the jobs again, and to read why GitHub ended them. This runs main's

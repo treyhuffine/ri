@@ -67,7 +67,7 @@ if(process.env.API_ERROR){console.error(process.env.API_ERROR);process.exit(1)}
 if(args[0]!=='api')process.exit(2);
 if(args[1].includes('/checks.yml/runs?'))console.log(process.env.CHECKS_RESPONSE);
 else if(args[1].endsWith('/actions/runs/7'))console.log(process.env.PUBLICATION_RESPONSE);
-else if(args[1].endsWith('/releases/tags/alpha')){if(process.env.RELEASE_RESPONSE)console.log(process.env.RELEASE_RESPONSE);else{console.error('gh: Not Found (HTTP 404)');process.exit(1)}}
+else if(args[1].endsWith('/releases/tags/nightly')){if(process.env.RELEASE_RESPONSE)console.log(process.env.RELEASE_RESPONSE);else{console.error('gh: Not Found (HTTP 404)');process.exit(1)}}
 else process.exit(3);
 `;
     fs.writeFileSync(path.join(root, 'gh'), mock, { mode: 0o700 });
@@ -75,7 +75,7 @@ else process.exit(3);
   afterEach(() => { fs.rmSync(root, { recursive: true, force: true }); });
   const run = (env: Record<string, string> = {}) => {
     const result = spawnSync(process.execPath, [path.resolve(__dirname, 'alpha-plan.mjs')], {
-      encoding: 'utf8', env: { ...process.env, PATH: `${root}${path.delimiter}${process.env.PATH}`, GH_TOKEN: 'test', GITHUB_EVENT_NAME: 'schedule', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'example/ri', GITHUB_SHA: COMMIT,
+      encoding: 'utf8', env: { ...process.env, PATH: `${root}${path.delimiter}${process.env.PATH}`, GH_TOKEN: 'test', GITHUB_EVENT_NAME: 'schedule', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'example/ri', GITHUB_SHA: COMMIT, GITHUB_RUN_NUMBER: '9',
         GITHUB_OUTPUT: path.join(root, 'output'), GITHUB_STEP_SUMMARY: path.join(root, 'summary'), API_LOG: path.join(root, 'api'),
         CHECKS_RESPONSE: JSON.stringify({ workflow_runs: [{ head_sha: COMMIT, head_branch: 'main', event: 'push', status: 'completed', conclusion: 'success' }] }),
         PUBLICATION_RESPONSE: JSON.stringify({ head_sha: COMMIT, head_branch: 'main', path: '.github/workflows/alpha.yml', status: 'completed', conclusion: 'success' }),
@@ -92,7 +92,7 @@ else process.exit(3);
     expect(result.output).toContain('needed=true\ninstaller_checks=true\n');
     expect(result.calls).toEqual([
       ['api', `repos/example/ri/actions/workflows/checks.yml/runs?head_sha=${COMMIT}&event=push&status=success&per_page=1`],
-      ['api', 'repos/example/ri/releases/tags/alpha'],
+      ['api', 'repos/example/ri/releases/tags/nightly'],
     ]);
   });
 
@@ -106,14 +106,14 @@ else process.exit(3);
   });
 
   it('skips already qualified unchanged installers, preserving their existing downloads', () => {
-    const result = run({ RELEASE_RESPONSE: JSON.stringify({ body: `<!-- alpha-builds ${JSON.stringify(qualified())} -->`, assets: published() }) });
+    const result = run({ RELEASE_RESPONSE: JSON.stringify({ body: `<!-- nightly-builds ${JSON.stringify(qualified())} -->`, assets: published() }) });
     expect(result.status, result.stderr).toBe(0);
     expect(result.output).toContain('needed=false');
     expect(fs.readFileSync(path.join(root, 'summary'), 'utf8')).toContain('already passed');
   });
 
   it('retries if the earlier publication failed after recording its installer results', () => {
-    const result = run({ RELEASE_RESPONSE: JSON.stringify({ body: `<!-- alpha-builds ${JSON.stringify(qualified())} -->`, assets: published() }),
+    const result = run({ RELEASE_RESPONSE: JSON.stringify({ body: `<!-- nightly-builds ${JSON.stringify(qualified())} -->`, assets: published() }),
       PUBLICATION_RESPONSE: JSON.stringify({ head_sha: COMMIT, head_branch: 'main', path: '.github/workflows/alpha.yml', status: 'completed', conclusion: 'failure' }) });
     expect(result.status, result.stderr).toBe(0);
     expect(result.output).toContain('needed=true');

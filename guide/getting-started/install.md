@@ -62,6 +62,8 @@ See [Updates and channels](/docs/guides/updates) and [Keep Ri running on a compu
 
 ## Preview builds
 
-Try Ri's newest changes with [nightly alpha builds](https://github.com/treyhuffine/ri/releases/tag/alpha) for Mac, Windows, and Linux. A new preview is published after its checks pass. If nothing changed, or a check failed, the previous preview stays available.
+Try Ri's newest changes with [Ri Nightly](https://github.com/treyhuffine/ri/releases/tag/nightly) for Mac, Windows, and Linux. A new preview is published after Checks and installer tests pass on all five targets. If nothing changed, or a check failed, the previous preview stays available.
 
-Previews are for testing, can be broken, and don't update themselves. Install a newer one by hand when you want it. See [Updates and channels](/docs/guides/updates).
+Ri Nightly replaces your normal Ri and uses your real data, including chats, agents, and sign-ins. [Back up first](/docs/guides/backups). An older version may not open data a newer one has changed.
+
+Nightly is for testing and can be broken. Install newer nightlies by hand. It is not a channel in Settings. See [Updates and channels](/docs/guides/updates).

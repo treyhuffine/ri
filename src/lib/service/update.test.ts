@@ -348,6 +348,23 @@ describe('what a check of the feed leaves alone', () => {
     await updater.check();
     expect(updater.status().phase).toBe('idle');
   });
+  it('keeps a nightly ahead of the current release and offers its later stable release', async () => {
+    // An actual staged runtime, so check() reads its installed package version.
+    const resources = path.join(root, 'resources');
+    fs.writeFileSync(path.join(resources, 'server/package.json'), '{"version":"0.1.12-nightly.20270101.9"}');
+    const nightly = createRuntimeManifest(resources).id;
+    stageRuntime(resources);
+    fs.writeFileSync(path.join(directory, 'active-release'), `${nightly}\n`);
+    fs.rmSync(path.join(directory, 'update.json'), { force: true });
+    mocked.check.mockResolvedValue({ ...release, version: '0.1.11' });
+    const updater = coordinator();
+    await updater.check();
+    expect(updater.status().phase).toBe('idle');
+    expect(backend.stop).not.toHaveBeenCalled();
+    mocked.check.mockResolvedValue({ ...release, version: '0.1.12' });
+    await updater.check();
+    expect(updater.status()).toMatchObject({ phase: 'available', release: { version: '0.1.12' } });
+  });
   it('leaves a rolled back release where it is, and says why it stayed', async () => {
     save({ phase: 'idle', release: undefined, rejected: candidate, reason: 'Rolled back from 0.2.0.' });
     fs.writeFileSync(path.join(directory, 'active-release'), `${prior}\n`);

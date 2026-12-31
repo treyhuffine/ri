@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { PLATFORMS, readBuilds } from './alpha-release.mjs';
+import { nightlyVersion } from './nightly-version.mjs';
 
 function currentPreview(commit, builds, assets) {
   const names = [...PLATFORMS.flatMap(platform => platform.files.map(([, name]) => name)), 'SHA256SUMS', 'downloads.json'];
@@ -48,7 +49,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(proces
     const runs = github(`repos/${repo}/actions/workflows/checks.yml/runs?head_sha=${commit}&event=push&status=success&per_page=1`);
     checksPassed = runs.workflow_runs.some(run => run.head_sha === commit && run.head_branch === 'main' && run.event === 'push' && run.status === 'completed' && run.conclusion === 'success');
     if (checksPassed) {
-      const release = github(`repos/${repo}/releases/tags/alpha`, true);
+      const release = github(`repos/${repo}/releases/tags/nightly`, true);
       builds = readBuilds(release?.body);
       assets = release?.assets ?? [];
       const runs = [...new Set(PLATFORMS.map(platform => builds[platform.target]?.run))];
@@ -60,7 +61,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(proces
   }
   const plan = planAlpha({ nightly, commit, builds, assets, checksPassed, publicationPassed, target: process.env.TARGET, installerRun: process.env.INSTALLER_RUN, installerChecks: process.env.INSTALLER_CHECKS === 'true' });
   if (!process.env.GITHUB_OUTPUT) throw new Error('Run this from the alpha workflow');
-  fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify(plan.matrix)}\nneeded=${plan.needed}\ninstaller_checks=${plan.installerChecks}\n`);
+  const version = nightly ? nightlyVersion(JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version, new Date().toISOString().slice(0, 10), process.env.GITHUB_RUN_NUMBER) : '';
+  fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify(plan.matrix)}\nneeded=${plan.needed}\ninstaller_checks=${plan.installerChecks}\nnightly_version=${version}\n`);
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Nightly previews\n\n${plan.reason}\n`);
   console.info(plan.reason);
 }
