@@ -59,7 +59,7 @@ One page for writing: the list on the left, what's open as tabs across the top, 
 
 `desktop/main.ts` owns the main window, and `desktop/ri-windows.ts` the others. They share a session, so another window is already signed in, and it loads the same pages.
 
-**Opening one.** Window > New Window (⌘N) and the Dock's menu open your Home. ⌘-click, or right-click and **Open in new window**, opens an agent, chat, note, task or link. A row says what it opens with `opensInWindow` (`src/lib/client/open-window.ts`), and `WindowLinks`, mounted once, does the rest for every row. A button or link inside a row keeps its own ⌘-click, and one that opens the row says so with `opensInWindow` too. Right-click anywhere on a row but a link or a text field is the row's. Only Ri's own pages open this way, so ⌘-click on a file opens it as a click does. The page asks through `riDesktop.openWindow`, and an app from before New Window doesn't have it, so there the menu isn't offered.
+**Opening one.** File > New Window (⌘N) and the Dock's menu open your Home. ⌘-click, or right-click and **Open in new window**, opens an agent, chat, note, task or link. A row says what it opens with `opensInWindow` (`src/lib/client/open-window.ts`), and `WindowLinks`, mounted once, does the rest for every row. A button or link inside a row keeps its own ⌘-click, and one that opens the row says so with `opensInWindow` too. Right-click anywhere on a row but a link or a text field is the row's. Only Ri's own pages open this way, so ⌘-click on a file opens it as a click does. The page asks through `riDesktop.openWindow`, and an app from before New Window doesn't have it, so there the menu isn't offered.
 
 A new window opens a little down and right of the one it came from, at the same size.
 

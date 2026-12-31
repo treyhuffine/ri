@@ -1485,10 +1485,22 @@ async function start() {
   refreshApplicationMenu = () => Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: APP_NAME, submenu: [
       ...(process.platform === 'darwin' ? [
-        { role: 'about' as const }, commands.update, { type: 'separator' as const }, { role: 'services' as const },
-        { type: 'separator' as const }, { role: 'hide' as const }, { role: 'hideOthers' as const }, { role: 'unhide' as const }, { type: 'separator' as const },
+        { role: 'about' as const }, commands.update, { type: 'separator' as const },
+      ] : []),
+      { ...commands.preferences, accelerator: 'CmdOrCtrl+,' }, { type: 'separator' },
+      ...(process.platform === 'darwin' ? [
+        { role: 'services' as const }, { type: 'separator' as const },
+        { role: 'hide' as const }, { role: 'hideOthers' as const }, { role: 'unhide' as const }, { type: 'separator' as const },
       ] : []),
       { ...commands.quit, accelerator: 'CmdOrCtrl+Q' },
+    ] },
+    { label: 'File', submenu: [
+      newWindow, { type: 'separator' },
+      { ...commands.hide, accelerator: 'CmdOrCtrl+W', click: (_item, focused, event) => {
+        const front = focused ?? BrowserWindow.getFocusedWindow() ?? window;
+        // While they're in the browser the keys close the tab, as in any browser. Choosing Close Window closes the window.
+        if (event.triggeredByAccelerator && front === window && browserPanes.engaged()) browserPanes.act('close-tab'); else front?.close();
+      } },
     ] },
     editMenu(process.platform, {
       find: focused => { const win = findWindow(focused); if (win) void findBars.open(win); },
@@ -1499,19 +1511,13 @@ async function start() {
       if (focused === window && browserPanes.engaged()) browserPanes.act('reload'); else (focused as BrowserWindow | undefined)?.webContents?.reload();
     } }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
     { label: 'Window', role: 'windowMenu', submenu: [
-      newWindow, { type: 'separator' },
       { role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, commands.show,
       // Teams open in windows of their own (desktop/team-window.ts).
       ...teamMenuItems(),
-      { ...commands.hide, accelerator: 'CmdOrCtrl+W', click: (_item, focused) => {
-        const front = focused ?? BrowserWindow.getFocusedWindow() ?? window;
-        // While they're in the browser it closes the tab, as it does in any browser.
-        if (front === window && browserPanes.engaged()) browserPanes.act('close-tab'); else front?.close();
-      } },
       ...(process.platform === 'darwin' ? [{ type: 'separator' as const }, { role: 'front' as const }] : []),
     ] },
     { label: 'Tools', submenu: [
-      commands.capture, { id: 'ri-activity-menu', label: 'Activity', submenu: activityMenuItems(activityState, openActivity) }, commands.preferences,
+      commands.capture, { id: 'ri-activity-menu', label: 'Activity', submenu: activityMenuItems(activityState, openActivity) },
       commands.notifications, ...(['darwin', 'win32'].includes(process.platform) ? [] : [commands.update]), commands.status, commands.recovery,
       ...(localService?.role === 'worker' ? [{ label: localService.worker?.enabled === false ? 'Resume Local Execution' : 'Stop Local Execution', click: () => void localWorkerCommand(localService?.worker?.enabled === false ? 'resume' : 'stop').catch(error => dialog.showErrorBox('Local execution', error.message)) }] : []),
       ...(process.platform === 'win32' ? [] : [
