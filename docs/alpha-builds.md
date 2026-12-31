@@ -40,6 +40,9 @@ pre-release, is never marked latest, and carries no automatic update feed.
 Stable and Latest are managed by the separate release workflow.
 
 Runs on the same branch are serialized without cancelling a running build.
+If GitHub could not assign a Mac, the existing capacity-retry workflow asks
+again, up to three times, for the failed jobs only. Test or signing failures
+on their own do not trigger these retries.
 The publisher retains the existing fixed `alpha` links, checksums, source
 archive, provenance attestations, and per-platform commit and build dates.
 The notes also record which files passed installer lifecycle checks.
