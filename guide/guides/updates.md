@@ -58,7 +58,9 @@ In **Settings**, under **Updates**:
 
 Change it in **Settings**, or from a terminal with `ri update --channel latest` or `ri update --channel stable`.
 
-**Alpha** builds are previews made from every change to Ri, for testing. They're sometimes broken, they don't update themselves, and they aren't a channel you can switch to. Install a newer alpha by hand when you want one.
+**Alpha** builds are nightly previews for trying Ri's newest changes. Download the [newest preview](https://github.com/treyhuffine/ri/releases/tag/alpha) for Mac, Windows, or Linux. A new preview is published after its checks pass. If nothing changed, or a check failed, the previous preview stays available.
+
+Previews are sometimes broken, they don't update themselves, and they aren't a channel you can switch to. Install a newer preview by hand when you want one. The download page shows its commit and build date.
 
 ## From a terminal
 

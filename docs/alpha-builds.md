@@ -1,6 +1,6 @@
-# Alpha installers
+# Nightly alpha installers
 
-The newest alpha installers built from `main` are on the
+The newest nightly previews built from `main` are on the
 [`alpha` pre-release](https://github.com/treyhuffine/ri/releases/tag/alpha).
 These links never change, and they download without a GitHub account:
 
@@ -12,7 +12,7 @@ These links never change, and they download without a GitHub account:
 | Linux x64 | [Ri-linux-x64.AppImage](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-linux-x64.AppImage), [Ri-linux-x64.deb](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-linux-x64.deb) |
 | Linux arm64 | [Ri-linux-arm64.AppImage](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-linux-arm64.AppImage), [Ri-linux-arm64.deb](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-linux-arm64.deb) |
 
-The release notes give the commit, date and run each file came from, and how to
+The release notes give the commit, date, and run each file came from, and how to
 open Ri on each platform. Send people these links rather than run artifacts.
 The release also carries
 [`SHA256SUMS`](https://github.com/treyhuffine/ri/releases/download/alpha/SHA256SUMS)
@@ -20,7 +20,30 @@ for checking a download, and
 [`downloads.json`](https://github.com/treyhuffine/ri/releases/download/alpha/downloads.json),
 the list the website reads (docs/publishing.md, "Downloads for the website").
 
-## Building
+## Nightly builds
+
+**Alpha desktop builds** runs every day at **03:47 UTC**, away from the top of
+an hour and ahead of the separate 07:23 UTC packaged desktop check. GitHub may
+delay scheduled runs. The schedule takes effect only after this workflow is
+on the default branch.
+
+The planner requires a successful **Checks** push run for the exact `main`
+commit. It skips native runners when every published installer for that
+commit already passed lifecycle checks. Missing, older, and unchecked files
+are tried again on the next night. A manual run can still rebuild a commit.
+
+Every scheduled run builds all five targets and enables the real installer
+checks below. It publishes only if all five jobs pass. If an installer job fails or is
+cancelled, publishing does not start and the previous preview stays in place. The release stays a GitHub
+pre-release, is never marked latest, and carries no automatic update feed.
+Stable and Latest are managed by the separate release workflow.
+
+Runs on the same branch are serialized without cancelling a running build.
+The publisher retains the existing fixed `alpha` links, checksums, source
+archive, provenance attestations, and per-platform commit and build dates.
+The notes also record which files passed installer lifecycle checks.
+
+## Manual builds
 
 Run **Alpha desktop builds** (`.github/workflows/alpha.yml`) manually from the
 branch to share. `target: all` builds native installers for all five targets:
@@ -68,13 +91,13 @@ A stuck run can be looked up with `xcrun notarytool info <id>`.
 
 ## The rolling alpha release
 
-A run from `main` ends with **Publish the alpha release**
+A successful nightly or a manual run from `main` ends with **Publish the alpha release**
 (`desktop/alpha-release.mjs`). It moves the `alpha` tag to the built commit,
 gives each platform that passed its fixed name from the table above, replaces that
 file on the release with `gh release upload --clobber` and rewrites the notes.
-A platform that failed, or that the run didn't build, keeps its previous file,
+In a manual run, a platform that failed, or that the run did not build, keeps its previous file,
 and the notes say it is older. The notes keep each file's commit, date, run,
-build time and notarization in a hidden comment, which is how the next run
+build time, notarization, and installer-check status in a hidden comment, which is how the next run
 knows. The upgrade fixture, qualification reports and runtime tarballs stay in
 the run's artifacts.
 
@@ -102,8 +125,9 @@ before touching the release. Run the workflow again from `main`.
 
 ## Installer qualification
 
-Enable `installer_checks` to test the actual installed bytes. It is off by
-default, and these jobs never run because someone opens a pull request.
+Scheduled nightlies always enable `installer_checks` to test the actual installed
+bytes. For a manual run it is off by default. These jobs never run because
+someone opens a pull request.
 The native probes and desktop contracts run before packaging. Installer
 artifacts are uploaded before the longer GUI checks, and a matching
 `-qualification` artifact records reports and screenshots.

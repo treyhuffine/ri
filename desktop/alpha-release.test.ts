@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { alphaDownloads, PLATFORMS, passedPlatforms, readBuild, readBuilds, releaseNotes, stage } from './alpha-release.mjs';
 
 let root: string;
@@ -12,7 +13,7 @@ afterEach(() => { fs.rmSync(root, { recursive: true, force: true }); });
 const NEW = '242ea131f970aaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const OLD = '52f52c33bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const built = (commit: string, date: string, run: number) => ({ commit, date, run, number: run % 100 });
-const notesFor = (builds: Record<string, ReturnType<typeof built>>) =>
+const notesFor = (builds: Record<string, ReturnType<typeof built> & { installerChecked?: boolean; notarized?: boolean }>) =>
   releaseNotes({ builds, commit: NEW, server: 'https://github.com', repo: 'dynamismlabs/ri', tag: 'alpha' });
 
 // The names each build writes today (docs/alpha-builds.md), beside files that must stay out.
@@ -98,6 +99,80 @@ it('writes public copy without long dashes or semicolons, and starts fresh witho
   expect(visible).not.toMatch(/[—–;]/);
   expect(readBuilds(null)).toEqual({});
   expect(readBuilds('Notes someone wrote by hand')).toEqual({});
+});
+
+it('shows installer qualification separately from an untested or older recorded file', () => {
+  const notes = notesFor({
+    'macos-arm64': { ...built(NEW, '2026-11-19', 3), installerChecked: true },
+    'windows-x64': { ...built(NEW, '2026-11-19', 3), installerChecked: false },
+    'linux-x64': built(OLD, '2026-11-09', 1),
+  });
+  expect(notes).toContain('| Installer checks |');
+  expect(notes.split('\n').find(line => line.startsWith('| Mac, Apple silicon |'))).toMatch(/\| Passed \|$/);
+  expect(notes.split('\n').find(line => line.startsWith('| Windows x64 |'))).toMatch(/\| Not run \|$/);
+  expect(notes.split('\n').find(line => line.startsWith('| Linux x64 |'))).toMatch(/\| Not recorded \|$/);
+});
+
+describe('publishing command with a local GitHub stand-in', () => {
+  beforeEach(() => {
+    const bin = path.join(root, 'bin');
+    fs.mkdirSync(bin);
+    for (const [name, files] of Object.entries(ARTIFACTS)) {
+      download(name, files);
+      fs.writeFileSync(path.join(root, name, 'build.json'), JSON.stringify({ commit: NEW, builtAt: '2026-11-19T10:00:00Z', notarized: true }));
+    }
+    fs.writeFileSync(path.join(root, 'release.json'), JSON.stringify({ body: '', assets: [] }));
+    fs.writeFileSync(path.join(bin, 'gh'), `#!${process.execPath}
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const args=process.argv.slice(2),file=process.env.MOCK_RELEASE;
+fs.appendFileSync(process.env.API_LOG,JSON.stringify(args)+'\\n');
+if(args[0]==='api'&&args[1].includes('/jobs?'))console.log(process.env.MOCK_JOBS);
+else if(args[0]==='api'&&args[1].endsWith('/releases/tags/alpha'))console.log(fs.readFileSync(file,'utf8'));
+else if(args[0]==='api'&&args.includes('PATCH'))console.log('{}');
+else if(args[0]==='release'&&args[2]==='alpha'){
+ const release=JSON.parse(fs.readFileSync(file,'utf8'));
+ if(args[1]==='upload')for(const name of args.slice(args.indexOf('--clobber')+1)){
+  const bytes=fs.readFileSync(name);release.assets.push({name:path.basename(name),size:bytes.length,digest:'sha256:'+crypto.createHash('sha256').update(bytes).digest('hex')});
+ }
+ else if(args[1]==='edit')release.body=fs.readFileSync(args[args.indexOf('--notes-file')+1],'utf8');
+ else process.exit(2);
+ fs.writeFileSync(file,JSON.stringify(release));
+}else process.exit(3);
+`, { mode: 0o700 });
+  });
+  const run = (env: Record<string, string> = {}, failed?: string) => {
+    const result = spawnSync(process.execPath, [path.resolve(__dirname, 'alpha-release.mjs'), root], {
+      encoding: 'utf8', env: { ...process.env, PATH: `${path.join(root, 'bin')}${path.delimiter}${process.env.PATH}`, GH_TOKEN: 'test',
+        GITHUB_REPOSITORY: 'example/ri', GITHUB_SERVER_URL: 'https://github.com', GITHUB_SHA: NEW, GITHUB_RUN_ID: '9', GITHUB_RUN_NUMBER: '9', GITHUB_EVENT_NAME: 'schedule',
+        GITHUB_OUTPUT: path.join(root, 'output'), RI_ALPHA_INSTALLER_CHECKS: 'true', MOCK_RELEASE: path.join(root, 'release.json'), API_LOG: path.join(root, 'api'),
+        MOCK_JOBS: JSON.stringify({ jobs: PLATFORMS.map(({ target }) => ({ name: `Alpha ${target}`, conclusion: target === failed ? 'failure' : 'success' })) }), ...env },
+    });
+    const calls = fs.readFileSync(path.join(root, 'api'), 'utf8').trim().split('\n').map(line => JSON.parse(line) as string[]);
+    return { ...result, calls, release: JSON.parse(fs.readFileSync(path.join(root, 'release.json'), 'utf8')) };
+  };
+
+  it('publishes a checked nightly as a prerelease with checksums and qualified per-platform records', () => {
+    const result = run();
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.calls.filter(args => args[0] === 'release').every(args => args[2] === 'alpha')).toBe(true);
+    const edit = result.calls.find(args => args[0] === 'release' && args[1] === 'edit')!;
+    expect(edit).toEqual(expect.arrayContaining(['--prerelease', '--latest=false', '--title', 'Ri nightly previews']));
+    expect(result.release.assets.map((asset: { name: string }) => asset.name)).toEqual(expect.arrayContaining(['SHA256SUMS', 'downloads.json']));
+    const records = readBuilds(result.release.body);
+    expect(Object.keys(records)).toHaveLength(5);
+    expect(Object.values(records).every((record: unknown) => (record as { installerChecked: boolean }).installerChecked)).toBe(true);
+    expect(fs.readFileSync(path.join(root, 'output'), 'utf8')).toContain('published=true');
+  });
+
+  it.each(['failed installer', 'disabled checks', 'wrong commit'])('leaves the existing release untouched for a nightly with %s', failure => {
+    if (failure === 'wrong commit') fs.writeFileSync(path.join(root, PLATFORMS[0].artifact, 'build.json'), JSON.stringify({ commit: OLD, builtAt: '2026-11-19T10:00:00Z' }));
+    const result = run(failure === 'disabled checks' ? { RI_ALPHA_INSTALLER_CHECKS: 'false' } : {}, failure === 'failed installer' ? 'windows-x64' : undefined);
+    expect(result.status).not.toBe(0);
+    expect(result.calls).toHaveLength(1);
+    expect(result.calls[0][0]).toBe('api');
+    expect(result.release).toEqual({ body: '', assets: [] });
+    expect(fs.existsSync(path.join(root, 'output'))).toBe(false);
+  });
 });
 
 it('names each platform as the website lists it', () => {

@@ -1,8 +1,12 @@
 name: Alpha desktop builds
-# One manual sharing path. Installer lifecycle checks are opt-in.
+run-name: ${{ github.event_name == 'schedule' && 'Nightly previews' || 'Alpha desktop builds' }}
+# Nightly previews and one manual sharing path. Every nightly checks the real installers.
 # Runs from main also replace the files on the rolling `alpha` pre-release (docs/alpha-builds.md).
 # signing_check builds nothing: it only checks the Apple signing secrets (docs/publishing.md).
 on:
+  # Off the hour, ahead of desktop.yml, so the Mac jobs do not compete.
+  schedule:
+    - cron: '47 3 * * *'
   workflow_dispatch:
     inputs:
       target:
@@ -25,37 +29,38 @@ on:
 permissions:
   contents: read
   actions: read
+# Keep runs on the same branch from publishing over one another.
+concurrency:
+  group: alpha-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   targets:
     if: ${{ !inputs.signing_check }}
     runs-on: ubuntu-22.04
     outputs:
       matrix: ${{ steps.select.outputs.matrix }}
+      needed: ${{ steps.select.outputs.needed }}
+      installer_checks: ${{ steps.select.outputs.installer_checks }}
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: |
+            desktop/alpha-plan.mjs
+            desktop/alpha-release.mjs
+            desktop/release-downloads.mjs
+          sparse-checkout-cone-mode: false
       - id: select
         env:
+          GH_TOKEN: ${{ github.token }}
           TARGET: ${{ inputs.target }}
           INSTALLER_RUN: ${{ inputs.installer_run }}
           INSTALLER_CHECKS: ${{ inputs.installer_checks }}
-        run: |
-          node <<'JS'
-          const fs = require('node:fs');
-          const targets = [
-            { target: 'macos-arm64', os: 'macos-15', platform: 'darwin', arch: 'arm64' },
-            { target: 'macos-x64', os: 'macos-15-intel', platform: 'darwin', arch: 'x64' },
-            { target: 'linux-x64', os: 'ubuntu-22.04', platform: 'linux', arch: 'x64' },
-            { target: 'linux-arm64', os: 'ubuntu-22.04-arm', platform: 'linux', arch: 'arm64' },
-            { target: 'windows-x64', os: 'windows-2025', platform: 'win32', arch: 'x64' },
-          ];
-          if (process.env.INSTALLER_RUN && process.env.INSTALLER_CHECKS !== 'true') throw new Error('Enable installer_checks when reusing installers');
-          const include = targets.filter(t => process.env.TARGET === 'all' || t.target === process.env.TARGET);
-          if (!include.length) throw new Error('Choose a supported target');
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify({ include })}\n`);
-          JS
+        run: node desktop/alpha-plan.mjs
   build:
+    if: needs.targets.outputs.needed == 'true'
     needs: targets
     name: Alpha ${{ matrix.target }}
-    timeout-minutes: ${{ inputs.installer_checks && 180 || 90 }}
+    timeout-minutes: ${{ needs.targets.outputs.installer_checks == 'true' && 180 || 90 }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -152,7 +157,7 @@ jobs:
         if: ${{ !inputs.installer_run }}
         env:
           RI_RELEASE_COMMIT: ${{ github.sha }}
-          UPGRADE_TEST: ${{ runner.os == 'Windows' && inputs.installer_checks && '--upgrade-test' || '' }}
+          UPGRADE_TEST: ${{ runner.os == 'Windows' && needs.targets.outputs.installer_checks == 'true' && '--upgrade-test' || '' }}
           # A Developer ID signs and notarizes the Mac app. Empty, it is ad-hoc signed. Only
           # the way setup checked reaches packaging (desktop/notarize.mjs), which prefers an Apple ID.
           CSC_NAME: ${{ steps.apple.outputs.identity }}
@@ -166,8 +171,10 @@ jobs:
         shell: bash
         # desktop/windows-package.sh lets through Node's known abort on exit, once packaging is done.
         run: |
-          if [ "$RUNNER_OS" = Windows ]; then bash desktop/windows-package.sh --share --skip-build $UPGRADE_TEST
-          else pnpm desktop:package --share --skip-build $UPGRADE_TEST; fi
+          args=(--share --skip-build)
+          if [ -n "$UPGRADE_TEST" ]; then args+=("$UPGRADE_TEST"); fi
+          if [ "$RUNNER_OS" = Windows ]; then bash desktop/windows-package.sh "${args[@]}"
+          else pnpm desktop:package "${args[@]}"; fi
       - name: Check the signature, notarization and Gatekeeper
         if: runner.os == 'macOS' && !inputs.installer_run && steps.apple.outputs.identity != ''
         env:
@@ -244,7 +251,7 @@ jobs:
             release/desktop/*.exe
             release/ri-runtime-*.tar.gz
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: runner.os == 'Windows' && inputs.installer_checks && !inputs.installer_run
+        if: runner.os == 'Windows' && needs.targets.outputs.installer_checks == 'true' && !inputs.installer_run
         with:
           name: ri-alpha-win32-x64-upgrade-fixture
           path: release/windows-upgrade-test/*.exe
@@ -252,7 +259,7 @@ jobs:
           compression-level: 0
           retention-days: 14
       - name: Prepare the disposable Linux account's user service manager
-        if: runner.os == 'Linux' && inputs.installer_checks
+        if: runner.os == 'Linux' && needs.targets.outputs.installer_checks == 'true'
         run: |
           test "$GITHUB_ACTIONS" = true
           test "$RUNNER_ENVIRONMENT" = github-hosted
@@ -262,17 +269,17 @@ jobs:
           echo "XDG_RUNTIME_DIR=/run/user/${account_uid}" >> "$GITHUB_ENV"
           echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${account_uid}/bus" >> "$GITHUB_ENV"
       - name: Exercise Windows install, chat, quit, reopen, upgrade and uninstall
-        if: runner.os == 'Windows' && inputs.installer_checks
+        if: runner.os == 'Windows' && needs.targets.outputs.installer_checks == 'true'
         timeout-minutes: 45
         run: pnpm exec tsx desktop/windows-smoke.ts
       - name: Exercise macOS install and persistence
-        if: runner.os == 'macOS' && inputs.installer_checks
+        if: runner.os == 'macOS' && needs.targets.outputs.installer_checks == 'true'
         timeout-minutes: 45
         env:
           RI_SERVICE_SMOKE_SUPERVISOR: install-test-job-on-disposable-github-hosted-account
         run: pnpm exec tsx desktop/installer-smoke.ts
       - name: Exercise Linux install, persistence, AppImage and uninstall
-        if: runner.os == 'Linux' && inputs.installer_checks
+        if: runner.os == 'Linux' && needs.targets.outputs.installer_checks == 'true'
         timeout-minutes: 45
         env:
           RI_SERVICE_SMOKE_SUPERVISOR: install-test-job-on-disposable-github-hosted-account
@@ -284,7 +291,7 @@ jobs:
             pnpm exec tsx desktop/installer-smoke.ts
           '
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always() && inputs.installer_checks
+        if: always() && needs.targets.outputs.installer_checks == 'true'
         with:
           name: ri-alpha-${{ matrix.platform }}-${{ matrix.arch }}-qualification
           path: |
@@ -321,11 +328,11 @@ jobs:
         run: bash desktop/mac-signing.sh cleanup
   publish:
     name: Publish the alpha release
-    needs: build
+    needs: [targets, build]
     # Only main replaces the public downloads, with whichever platforms passed. Branch
     # runs, retests and signing checks keep their artifacts only. The alpha tag never
-    # matches release.yml.
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && !inputs.installer_run && !inputs.signing_check }}
+    # matches release.yml. A nightly publishes only when all five installers passed.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.targets.outputs.needed == 'true' && !inputs.installer_run && !inputs.signing_check && (github.event_name != 'schedule' || needs.build.result == 'success') }}
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     concurrency: alpha-release
@@ -356,6 +363,7 @@ jobs:
         id: publish
         env:
           GH_TOKEN: ${{ github.token }}
+          RI_ALPHA_INSTALLER_CHECKS: ${{ needs.targets.outputs.installer_checks }}
         run: node desktop/alpha-release.mjs "$RUNNER_TEMP/alpha"
       - name: Add the audio decoder's source
         if: steps.publish.outputs.published == 'true'

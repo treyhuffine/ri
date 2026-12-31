@@ -62,4 +62,6 @@ See [Updates and channels](/docs/guides/updates) and [Keep Ri running on a compu
 
 ## Preview builds
 
-Alpha builds come from every change to Ri. They're for testing, sometimes broken, and they don't update themselves. Use them only if you want to try what's next and can install a newer one by hand.
+Try Ri's newest changes with [nightly alpha builds](https://github.com/treyhuffine/ri/releases/tag/alpha) for Mac, Windows, and Linux. A new preview is published after its checks pass. If nothing changed, or a check failed, the previous preview stays available.
+
+Previews are for testing, can be broken, and don't update themselves. Install a newer one by hand when you want it. See [Updates and channels](/docs/guides/updates).

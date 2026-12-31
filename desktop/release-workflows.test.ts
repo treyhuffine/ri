@@ -6,7 +6,7 @@ import { REPOSITORIES } from './aur-package.mjs';
 
 // The two workflows that publish (docs/publishing.md, docs/alpha-builds.md). They hold the
 // signing keys, so what they may run and write is pinned here.
-type Step = { name?: string, uses?: string, run?: string, if?: string, with?: Record<string, string>, env?: Record<string, string> };
+type Step = { id?: string, name?: string, uses?: string, run?: string, if?: string, with?: Record<string, string>, env?: Record<string, string> };
 type Job = { uses?: string, permissions?: Record<string, string>, environment?: string, needs?: string | string[], if?: string, 'runs-on'?: string, steps: Step[], strategy?: { 'fail-fast'?: boolean, matrix: { include?: Record<string, string>[] } } };
 type Workflow = { on: { workflow_dispatch?: { inputs: Record<string, { type: string, default: unknown }> } }, permissions: Record<string, string>, env?: Record<string, string>, jobs: Record<string, Job> };
 
@@ -289,6 +289,24 @@ describe('release notes', () => {
 });
 
 describe('alpha.yml', () => {
+  it('schedules complete nightly previews and serializes runs on each branch', () => {
+    const workflow = alpha as Workflow & { on: { schedule: { cron: string }[] }, concurrency: { group: string, 'cancel-in-progress': boolean } };
+    expect(workflow.on.schedule).toEqual([{ cron: '47 3 * * *' }]);
+    expect(workflow.concurrency).toEqual({ group: 'alpha-${{ github.ref }}', 'cancel-in-progress': false });
+    const planner = steps(alpha, 'targets').find(step => step.id === 'select')!;
+    expect(planner).toMatchObject({ run: 'node desktop/alpha-plan.mjs', env: { GH_TOKEN: '${{ github.token }}' } });
+    expect(alpha.jobs.build.if).toBe("needs.targets.outputs.needed == 'true'");
+    expect(alpha.jobs.publish.needs).toEqual(['targets', 'build']);
+    expect(alpha.jobs.publish.if).toContain("github.event_name != 'schedule' || needs.build.result == 'success'");
+    expect(alpha.jobs.publish.if).toContain("needs.targets.outputs.needed == 'true'");
+    expect(alpha.jobs.publish.if).toContain("github.ref == 'refs/heads/main'");
+    const build = steps(alpha, 'build');
+    for (const name of ['Exercise Windows install, chat, quit, reopen, upgrade and uninstall', 'Exercise macOS install and persistence', 'Exercise Linux install, persistence, AppImage and uninstall']) {
+      expect(build.find(step => step.name === name)!.if).toContain("needs.targets.outputs.installer_checks == 'true'");
+    }
+    expect(build.find(step => step.name === 'Build alpha installers')!.env!.UPGRADE_TEST).toContain("needs.targets.outputs.installer_checks == 'true' && '--upgrade-test'");
+    expect(steps(alpha, 'publish').find(step => step.id === 'publish')!.env!.RI_ALPHA_INSTALLER_CHECKS).toBe('${{ needs.targets.outputs.installer_checks }}');
+  });
   it('writes and attests only from the publish job', () => {
     expect(alpha.permissions).toEqual({ contents: 'read', actions: 'read' });
     expect(alpha.jobs.build.permissions).toBeUndefined();
@@ -298,7 +316,8 @@ describe('alpha.yml', () => {
   });
 
   it('packages Windows through the wrapper that lets Node\'s abort on exit through', () => {
-    expect(runs(alpha, 'build')).toContain('if [ "$RUNNER_OS" = Windows ]; then bash desktop/windows-package.sh --share --skip-build $UPGRADE_TEST');
+    expect(runs(alpha, 'build')).toContain('if [ "$RUNNER_OS" = Windows ]; then bash desktop/windows-package.sh "${args[@]}"');
+    expect(runs(alpha, 'build')).toContain('args=(--share --skip-build)');
   });
 
   it('records each build for the downloads list, and checks out what publishing reads', () => {
