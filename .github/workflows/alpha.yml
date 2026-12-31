@@ -55,7 +55,7 @@ jobs:
   build:
     needs: targets
     name: Alpha ${{ matrix.target }}
-    # A signed Mac build took 91 minutes when Apple's notary service needed 16, so as long as a release gets.
+    # As long as a release gets. A signed Mac build was stopped at 90, a few minutes short, when Apple's notary service took 16.
     timeout-minutes: ${{ inputs.installer_checks && 240 || 150 }}
     runs-on: ${{ matrix.os }}
     strategy:
