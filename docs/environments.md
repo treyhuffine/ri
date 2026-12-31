@@ -84,7 +84,7 @@ Run the desktop app as a **connected device** of the Mini's home, not as a secon
 2. On the Mini, Settings, **Devices**: make sure the Beamd address is set. If a **MacBook** device is already listed, use **New pairing link** on its card. Otherwise **Add device**, **Type: Computer**, **Create pairing link**. Copy the **Remote** link (it works once, within 30 minutes).
 3. Open Ri.app on the MacBook. In **Ri on this device**, under **Connect to your Home**, paste the link into **Pairing link**. Tick **Run agents on this device using its folders and tools** if you want it to run agents (it needs Claude Code or Codex signed in on the MacBook). **Connect**, then **Open Ri**. Don't choose **Use this device as Home**.
 
-Pairing needs trusted HTTPS, so use the Beamd link, not a localhost or LAN one. Agents can be turned on later from **Tools > Ri on This Device… > Enable local execution**. Without the app, opening the Remote link in a browser signs it in as a viewer. docs/desktop.md (P5.4) has the details.
+Pairing needs trusted HTTPS, so use the Beamd link, not a localhost or LAN one. Agents can be turned on later from **Ri > Desktop Settings… > Agents on this computer > Enable local execution**. Without the app, opening the Remote link in a browser signs it in as a viewer. docs/desktop.md (P5.4) has the details.
 
 ## Development
 

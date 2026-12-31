@@ -1496,10 +1496,10 @@ async function start() {
     ] },
     { label: 'File', submenu: [
       newWindow, { type: 'separator' },
-      { ...commands.hide, accelerator: 'CmdOrCtrl+W', click: (_item, focused) => {
+      { ...commands.hide, accelerator: 'CmdOrCtrl+W', click: (_item, focused, event) => {
         const front = focused ?? BrowserWindow.getFocusedWindow() ?? window;
-        // While they're in the browser it closes the tab, as it does in any browser.
-        if (front === window && browserPanes.engaged()) browserPanes.act('close-tab'); else front?.close();
+        // While they're in the browser the keys close the tab, as in any browser. Choosing Close Window closes the window.
+        if (event.triggeredByAccelerator && front === window && browserPanes.engaged()) browserPanes.act('close-tab'); else front?.close();
       } },
     ] },
     editMenu(process.platform, {
