@@ -210,7 +210,7 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
   { id: 'new-chat', label: 'New chat', keywords: 'new start chat conversation agent launch', icon: 'Plus', shortcut: HOTKEYS.newChat.label, group: 'create' },
   { id: 'create-skill', label: 'New skill', keywords: 'create build teach instructions plugin', icon: 'Plus', group: 'create' },
   { id: 'connect-mcp', label: 'Add MCP server', keywords: 'custom connect tools plugin', icon: 'Plus', group: 'create' },
-  { id: 'connect-service', label: 'Connect a service', keywords: 'account connectors integrations plugin', icon: 'Plus', group: 'create' },
+  { id: 'connect-service', label: 'Connect an app', keywords: 'connect account service app apps connector connectors integration integrations plugin plugins gmail slack', icon: 'Plus', group: 'create' },
 
   // Working memory beside every screen (docs/scratchpad.md)
   { id: 'open-scratchpad', label: 'Scratchpad', keywords: 'scratchpad jot notepad scratch pad working memory write down', icon: 'NotebookPen', shortcut: '\u2318\u21E7J', group: 'navigate', capability: 'privatePlanning' },
@@ -237,13 +237,25 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
   { id: 'open-calendar', label: 'Open calendar', keywords: 'calendar day week schedule meetings agenda events', icon: 'Calendar', shortcut: HOTKEYS.calendar.label, group: 'navigate' },
   { id: 'open-schedules', label: 'Schedules and Triggers', keywords: 'schedules triggers recurring cron automation heartbeat runs', icon: 'Clock', group: 'navigate' },
   SAVED_RESULTS_COMMAND,
-  { id: 'open-apps', label: 'Open apps', keywords: 'apps app library connected tools connectors skills mcp', icon: 'LayoutGrid', group: 'navigate' },
+  { id: 'open-apps', label: 'Open apps', keywords: 'apps app library connected tools connectors integrations plugins skills mcp', icon: 'LayoutGrid', group: 'navigate' },
 
   // Settings
   { id: 'open-settings', label: 'Settings', keywords: 'settings preferences config profile account voice notifications billing devices', icon: 'Settings', group: 'settings' },
   { id: 'send-feedback', label: 'Feedback & bugs', keywords: 'feedback bug report issue suggestion question', icon: 'MessageSquarePlus', group: 'settings' },
   ...THEME_COMMANDS,
 ];
+
+/**
+ * What other AI tools call apps (docs/integrations-naming.md). In search's All, four or more letters
+ * of one of these find Open apps and Connect an app, so someone looking for plugins or connectors
+ * lands on Apps. Commands otherwise wait under Commands, so ordinary words stay out of All.
+ */
+const APPS_ALIASES = ['plugin', 'plugins', 'connector', 'connectors', 'integration', 'integrations'] as const;
+export function appsAliasCommands(query: string): PaletteCommand[] {
+  const typed = query.trim().toLowerCase();
+  if (typed.length < 4 || !APPS_ALIASES.some((word) => word.startsWith(typed))) return [];
+  return PALETTE_COMMANDS.filter((command) => command.id === 'open-apps' || command.id === 'connect-service');
+}
 
 // ── Search filters ───────────────────────────────────────────
 

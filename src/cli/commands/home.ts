@@ -143,7 +143,7 @@ export function registerHomeCommand(program: Command) {
         const { manifest, secretsLeftOut } = await importHome(dir, { recoveryKey: opts.recoveryKey });
         console.log(pc.green(`Imported ${count(manifest.files.length, 'file')} into ${getAppRoot()}, verified.`));
         if (secretsLeftOut) {
-          console.log(pc.yellow("  This older backup's Connectors, paired devices and teams are locked, so they were left out. Reconnect them in Settings,"));
+          console.log(pc.yellow("  This older backup's connected apps, paired devices and teams are locked, so they were left out. Reconnect them in Settings,"));
           console.log(pc.yellow('  or start over in an empty folder with --recovery-key and its key to bring them back.'));
         }
         console.log(

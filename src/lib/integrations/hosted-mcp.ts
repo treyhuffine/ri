@@ -153,7 +153,7 @@ export async function ensureHostedMcpServer(
   if (auth.kind === 'bearer' && options.secret !== undefined && !secret) throw new Error('A connection token is required.');
   if (usesRegisteredOAuth(effective)) {
     if (!options.authConfigId) throw new Error('Choose an OAuth app before connecting.');
-    if (existing && existing.authConfigId !== options.authConfigId) throw new Error(`Disconnect this ${INTEGRATION_LABELS.singular.toLowerCase()} before changing its OAuth app.`);
+    if (existing && existing.authConfigId !== options.authConfigId) throw new Error(`Disconnect this account before changing its OAuth app.`);
   } else if (options.authConfigId !== undefined) throw new Error(`This ${INTEGRATION_LABELS.singular.toLowerCase()} does not use a registered OAuth app.`);
   if (existing) {
     hostedMcpDefinition(existing);
@@ -195,7 +195,7 @@ export async function ensureHostedMcpServer(
     if (raced?.providerId === definition.id && hostedMcpConnectionId(raced) === connectionId) {
       hostedMcpDefinition(raced);
       if (raced.auth.kind !== auth.kind) throw new Error('Add another account to use a different connection method.');
-      if (raced.authConfigId !== options.authConfigId) throw new Error(`This ${INTEGRATION_LABELS.singular.toLowerCase()} was connected with a different OAuth app. Disconnect it before changing the app.`);
+      if (raced.authConfigId !== options.authConfigId) throw new Error(`This account was connected with a different OAuth app. Disconnect it before changing the app.`);
       if (raced.url !== url) throw new Error(`This ${INTEGRATION_LABELS.singular.toLowerCase()} was connected to a different region or instance. Disconnect it before changing the endpoint.`);
       // A concurrent connect may have supplied a different replacement token.
       if (secret !== undefined) {

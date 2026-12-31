@@ -32,7 +32,7 @@ Ri runs your agents on the AI plans you already pay for: Claude Code, Codex, Cur
 | Harness | The AI tool a chat runs on, like Claude Code or Codex. |
 | Deck | Today's short list of what to do next, and why. |
 | Stream | Everything you capture, waiting to be sorted. |
-| Connectors | Your accounts, like Gmail or Slack, that agents can use. |
+| App | A service you connect, like Gmail or Slack, or an app of your own, that your agents can use. |
 
 ## Ask Ri
 

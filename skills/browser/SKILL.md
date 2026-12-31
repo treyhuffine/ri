@@ -16,7 +16,7 @@ recovery. For login pages and challenges, follow the guidance below.
 
 ## When to use it, and when not to
 
-- Prefer a first-party connector when one exists for the service and the job. Reading Gmail goes through the Gmail connector, not the browser. Driving a logged-in account through the browser is the last resort, for content only a rendered page exposes (a member-only article body) or a site with no connector.
+- Prefer a connected app when one exists for the service and the job. Reading Gmail goes through the Gmail app, not the browser. Driving a logged-in account through the browser is the last resort, for content only a rendered page exposes (a member-only article body) or a site with no app.
 - Use the browser for: reading paywalled or login-gated pages, JS-heavy pages a fetch returns empty, filling and submitting a form, posting or replying on a site, downloading a file, checking a status behind a login, and trying out something you built.
 
 ## The core loop

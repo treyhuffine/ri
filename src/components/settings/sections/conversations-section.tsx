@@ -156,7 +156,7 @@ export function ConversationsSection() {
   return <div className="space-y-6">
     <div className="space-y-2 text-sm">
       <p>Talk to your Ri agent from Slack or Buzz. Each connection has its own name and a fixed Ri destination. Conversations are saved in Ri and replies return to their originating thread.</p>
-      <p className="text-muted-foreground">{`This connection lets people talk to Ri in Slack. The Slack account ${INTEGRATION_LABELS.singular} lets Ri search, read and send messages as you. One Slack app can support both, with separate permissions. Connect either capability on its own, or enable both.`}</p>
+      <p className="text-muted-foreground">{`This connection lets people talk to Ri in Slack. Connecting your Slack account in ${INTEGRATION_LABELS.plural} lets Ri search, read and send messages as you. One Slack app can support both, with separate permissions. Connect either capability on its own, or enable both.`}</p>
       {query.data && !query.data.team && <Button
         onClick={() => openSettings('plugins', { anchor: 'integrations:slack' })}
         variant="secondary"

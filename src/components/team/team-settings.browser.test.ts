@@ -382,7 +382,7 @@ it.skipIf(!enabled)('opens personal settings on Profile, with no setup checklist
     expect(await nav.getByRole('button', { name: 'Models', exact: true }).getAttribute('aria-current')).toBe('page');
     // MCP is only in descriptions: Ri's own MCP server, and the servers Ri's agents use.
     await page.getByRole('textbox', { name: 'Search settings', exact: true }).fill('mcp');
-    expect(await nav.getByRole('button').allInnerTexts()).toEqual(['Plugins', 'Ri in other agents']);
+    expect(await nav.getByRole('button').allInnerTexts()).toEqual(['Apps', 'Ri in other agents']);
   } finally { await page.close(); }
 }, 20_000);
 

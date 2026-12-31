@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
   personal: true,
   plugins: (() => {}) as (() => void) | null,
   agents: [{ kind: 'agent', id: 'other' }] as unknown[],
-  connectors: 3,
+  apps: 3,
   opened: [] as (string | undefined)[],
   rows: new Map<string, () => void>(),
 }));
@@ -23,7 +23,7 @@ vi.mock('./composer-add-menu', () => ({
     return createElement('button', null, children);
   },
 }));
-vi.mock('@tanstack/react-query', () => ({ useQuery: () => ({ data: { items: [], total: h.connectors } }) }));
+vi.mock('@tanstack/react-query', () => ({ useQuery: () => ({ data: { items: [], total: h.apps } }) }));
 vi.mock('@/lib/trpc/client', () => ({ trpc: { chatSources: { search: { queryOptions: () => ({}) } } } }));
 vi.mock('@/components/system/menu', () => ({ DropdownMenuSeparator: () => createElement('hr') }));
 vi.mock('@/components/agents/agent-folders', () => ({ LinkedFolderDefiner: () => null }));
@@ -54,7 +54,7 @@ beforeEach(() => {
   h.personal = true;
   h.plugins = () => {};
   h.agents = [{ kind: 'agent', id: 'other' }];
-  h.connectors = 3;
+  h.apps = 3;
   h.opened = [];
   h.rows.clear();
   h.chat = {
@@ -65,7 +65,7 @@ beforeEach(() => {
 
 it('offers everything an agent chat can do', () => {
   const html = render();
-  for (const row of ['Tasks', 'Notes', 'Agents', 'Connectors', 'Example app', 'Link a folder', 'Add plugins']) expect(html).toContain(row);
+  for (const row of ['Tasks', 'Notes', 'Agents', 'Apps', 'Example app', 'Link a folder', 'Add apps']) expect(html).toContain(row);
 });
 
 it('leaves mode changes to the mode chip', () => {
@@ -74,18 +74,19 @@ it('leaves mode changes to the mode chip', () => {
 
 it('narrows the @ menu to the kind a row names', () => {
   render();
-  for (const row of ['Tasks', 'Notes', 'Agents', 'Connectors']) h.rows.get(row)?.();
-  expect(h.opened).toEqual(['task:', 'note:', 'agent:', 'connector:']);
+  for (const row of ['Tasks', 'Notes', 'Agents', 'Apps']) h.rows.get(row)?.();
+  // Apps lists every app the chat can use, connected services included.
+  expect(h.opened).toEqual(['task:', 'note:', 'agent:', 'app:']);
 });
 
-it('keeps connectors to one row however many accounts there are', () => {
-  h.connectors = 40;
-  expect(render().match(/Connectors/g)).toHaveLength(1);
+it('keeps apps to one row however many apps and accounts there are', () => {
+  h.apps = 40;
+  expect(render().match(/>Apps</g)).toHaveLength(1);
 });
 
 it('leaves out a row with nothing behind it', () => {
-  h.connectors = 0;
-  expect(render()).not.toContain('Connectors');
+  h.apps = 0;
+  expect(render()).not.toContain('>Apps<');
   h.agents = [];
   expect(render()).not.toContain('Agents');
   // A shared chat can't reach other agents.

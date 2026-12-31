@@ -35,7 +35,7 @@ export async function accountEvaluationCatalog() {
 
 export async function launchAccountEvaluation(parentOrigin: string, serverId: string, viewer: string) {
   const view = await getMcpViewConnection(serverId);
-  if (!view || !ACCOUNT_DEMOS.includes(view.snapshot.providerId as AccountDemo)) fail('Connect this account in Plugins, then try again.');
+  if (!view || !ACCOUNT_DEMOS.includes(view.snapshot.providerId as AccountDemo)) fail('Connect this account in Apps, then try again.');
   prune();
   if (sessions.size >= 32) fail('Too many temporary views are open. Close one and try again.', 429);
   const launched = await launchPluginEvaluation(parentOrigin);

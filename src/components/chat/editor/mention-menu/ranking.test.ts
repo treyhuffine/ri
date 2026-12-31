@@ -7,6 +7,8 @@ import {
   entitySearchFor,
   filterQueryText,
   kindSuggestions,
+  CHIP_KINDS,
+  chipFilter,
   MENTION_KINDS,
   NARROWED_LIMIT,
   parseMentionQuery,
@@ -612,7 +614,11 @@ describe('kinds', () => {
       }
     }
     expect(MENTION_KINDS.map((kind) => kind.prefix)).toEqual(['task:', 'note:', 'agent:', 'app:', 'connector:', 'file:', '#']);
-    expect(MENTION_KINDS.map((kind) => kind.label)).toEqual(['Tasks', 'Notes', 'Agents', 'Apps', 'Connectors', 'Files', 'Issues & PRs']);
+    expect(MENTION_KINDS.map((kind) => kind.label)).toEqual(['Tasks', 'Notes', 'Agents', 'Apps', 'Connected services', 'Files', 'Issues & PRs']);
+    // Every service is an app: `connector:` still narrows to connected accounts, under the Apps chip.
+    expect(CHIP_KINDS.map((kind) => kind.label)).toEqual(['Tasks', 'Notes', 'Agents', 'Apps', 'Files', 'Issues & PRs']);
+    expect(chipFilter('connector')).toBe('app');
+    expect(chipFilter('task')).toBe('task');
   });
 
   it('rewrites the query for a chip, keeping the search', () => {
@@ -649,7 +655,7 @@ describe('kindSuggestions', () => {
     expect(suggested('no')).toEqual(['note']);
     expect(suggested('ag')).toEqual(['agent']);
     expect(suggested('ap')).toEqual(['app']);
-    expect(suggested('co')).toEqual(['connector']);
+    expect(suggested('co')).toEqual(['app']);
     expect(suggested('fi')).toEqual(['file']);
     expect(suggested('pr')).toEqual(['github']);
     expect(suggested('is')).toEqual(['github']);
@@ -658,7 +664,7 @@ describe('kindSuggestions', () => {
   it('keeps offering it up to the whole name, singular or plural, case aside', () => {
     expect(suggested('task')).toEqual(['task']);
     expect(suggested('Tasks')).toEqual(['task']);
-    expect(suggested('connect')).toEqual(['connector']);
+    expect(suggested('connect')).toEqual(['app']);
     expect(suggested('prs')).toEqual(['github']);
     expect(suggested('Issues')).toEqual(['github']);
   });

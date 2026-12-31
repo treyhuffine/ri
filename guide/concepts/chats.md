@@ -146,7 +146,7 @@ The blue cubes in the top bar count the subagents and background commands runnin
 
 Each subagent's steps also stay under the row that started it. A command the agent left running shows **in background**, **finished**, **failed**, or **stopped** on its row.
 
-A handoff stays the last thing in the chat, so a finished command never sits between you and it.
+A handoff stays right under the message it goes with. If the agent then carries on by itself, such as when a subagent reports back, that work shows below it, and you can still answer the handoff.
 
 ## When a chat finishes work
 
@@ -281,7 +281,7 @@ Drop or paste any file into a message, up to 50 MiB. Put it between your words w
 
 Text files, including long text you paste, stay in a compact chip with their name and size. Click the chip to read the file.
 
-Type `@` to mention a task, note, agent, app, Connector, or file, so the chat gets the real thing instead of your description of it. Pull requests from this chat appear when you type `@`. Type `@#` to see other GitHub pull requests and issues. You can also send a note or task to a chat [from its own menu](/docs/concepts/tasks-and-notes#send-a-note-or-task-to-a-chat).
+Type `@` to mention a task, note, agent, app, or file, so the chat gets the real thing instead of your description of it. Pull requests from this chat appear when you type `@`. Type `@#` to see other GitHub pull requests and issues. You can also send a note or task to a chat [from its own menu](/docs/concepts/tasks-and-notes#send-a-note-or-task-to-a-chat).
 
 ## Finishing a chat
 

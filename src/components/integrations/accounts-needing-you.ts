@@ -1,7 +1,6 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { INTEGRATION_LABELS } from '@/constants/integrations';
 import type { AccountNeedingYou } from '@/lib/integrations/attention';
 import { trpc } from '@/lib/trpc/client';
 
@@ -19,7 +18,8 @@ export function useAccountsNeedingYou(): AccountNeedingYou[] {
 /**
  * Where Connect accounts lands in Apps, as the library's query: the one page that fixes every
  * account, or else your library, which marks each. With nothing waiting, it is there to connect
- * one, so Discover shows Connectors.
+ * one, so it opens Apps as it is: Discover leads with the services most people know (Gmail,
+ * Outlook, Slack) before Ri's own apps and the rest of the catalog.
  */
 export function connectAccountsQuery(accounts: readonly AccountNeedingYou[]): Record<string, string> {
   const targets = new Map(accounts.map((account) => [`${account.target.kind}:${account.target.id}`, account.target]));
@@ -28,10 +28,10 @@ export function connectAccountsQuery(accounts: readonly AccountNeedingYou[]): Re
     // The library's keys for a connection's page (`setupQuery`): a custom server's is `mcp`.
     return { [target!.kind === 'server' ? 'mcp' : target!.kind]: target!.id };
   }
-  return accounts.length > 0 ? { browse: 'yours' } : { filter: INTEGRATION_LABELS.plural };
+  return accounts.length > 0 ? { browse: 'yours' } : {};
 }
 
-/** Which accounts, in Connectors' words: "Reconnect Gmail (Work) and Todoist". */
+/** Which accounts, in the words of their pages in Apps: "Reconnect Gmail (Work) and Todoist". */
 export function reconnectLabel(accounts: readonly AccountNeedingYou[]): string | undefined {
   if (accounts.length === 0) return undefined;
   const names = accounts.map((account) => (account.account ? `${account.name} (${account.account})` : account.name));

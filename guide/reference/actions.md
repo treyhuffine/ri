@@ -9,7 +9,7 @@ Actions are how agents read and change your Ri: your tasks, notes, agents, chats
 - A chat in an agent has the actions marked "A tool in every chat" as tools, and reaches the rest with `ri agent` from its shell.
 - Other agents you connect in Settings, under Ri in other agents, get only the actions marked "Open to other agents": your tasks, notes, areas, the deck, search, adding to the Stream, and these docs. See [Use Ri from other agents](/docs/guides/other-agents).
 
-Names come from the code, which calls an agent a workspace and a chat an execution or a session. Connectors are integrations. There are no delete actions: you archive instead.
+Names come from the code, which calls an agent a workspace and a chat an execution or a session. Apps are integrations. There are no delete actions: you archive instead.
 
 This page is generated from the code by `pnpm guide:reference`. Edit the code, not this page.
 
@@ -976,7 +976,7 @@ ri agent get_scratchpad
 
 ## get_session_context
 
-Describe this signed chat, its stable agent and coordinator addresses, actual harness capabilities, configured Connector and browser reach, and incoming requests. Use before consulting or delegating. Addresses survive New chat. Team and internal reviewer chats use separate surfaces.
+Describe this signed chat, its stable agent and coordinator addresses, actual harness capabilities, configured app access and browser reach, and incoming requests. Use before consulting or delegating. Addresses survive New chat. Team and internal reviewer chats use separate surfaces.
 
 Reads only. A tool in every chat.
 
@@ -1329,7 +1329,7 @@ ri agent list_notes [--param value]
 
 ## list_notification_channels
 
-List the user's notification channels (Telegram connector, web push, in-app). Returns each channel's id, provider, label, target config and enabled state. Use the id to bind a trigger's result digest via create_trigger / update_trigger deliver_result_to. Channels themselves are created in the app UI (Telegram linking needs an OAuth-style claim flow).
+List the user's notification channels (Telegram through a connected app, web push, in-app). Returns each channel's id, provider, label, target config and enabled state. Use the id to bind a trigger's result digest via create_trigger / update_trigger deliver_result_to. Channels themselves are created in the app UI (Telegram linking needs an OAuth-style claim flow).
 
 Reads only.
 
@@ -1786,7 +1786,7 @@ ri agent read_memory
 
 ## reconcile_deck
 
-Re-check today's deck against the live calendar and adapt it to external changes (e.g. a new meeting shrinks the day → bump the lowest-priority item, narrated and reversible). Deterministic, no model call, safe to run on a cadence. No-op until a calendar connector is registered.
+Re-check today's deck against the live calendar and adapt it to external changes (e.g. a new meeting shrinks the day → bump the lowest-priority item, narrated and reversible). Deterministic, no model call, safe to run on a cadence. No-op until a calendar app is registered.
 
 Changes data.
 
@@ -2407,7 +2407,7 @@ ri agent update_user_state [--param value]
 
 ## update_workspace
 
-Edit a workspace (the user calls it an agent): name, emoji, area, `purpose` (a sentence, 500 characters max), standing `instructions` (delivered to every execution it starts, 20,000 characters max), `work_result_guidance` (only explicitly remembered handoff and review preferences), connector access, the agent browser, and `defaultDeviceId`, the device its new executions run on (one it is set up on, see get_workspace runOn, or null to go back to the automatic choice). Pass null to clear purpose or instructions. Its folder, scripts and files-to-copy are not editable here: they run commands or move files on the machine, so they stay in the app. Connector access and the browser can only be changed from the app or the local CLI, not over MCP. `integrationScopes` replaces the whole list: one entry per service, each optionally limited to some of the connected accounts. Goes through the app server so live sessions pick the change up.
+Edit a workspace (the user calls it an agent): name, emoji, area, `purpose` (a sentence, 500 characters max), standing `instructions` (delivered to every execution it starts, 20,000 characters max), `work_result_guidance` (only explicitly remembered handoff and review preferences), app access, the agent browser, and `defaultDeviceId`, the device its new executions run on (one it is set up on, see get_workspace runOn, or null to go back to the automatic choice). Pass null to clear purpose or instructions. Its folder, scripts and files-to-copy are not editable here: they run commands or move files on the machine, so they stay in Ri. App access and the browser can only be changed in Ri or the local CLI, not over MCP. `integrationScopes` replaces the whole list: one entry per service, each optionally limited to some of the connected accounts. Goes through the app server so live sessions pick the change up.
 
 Changes data.
 

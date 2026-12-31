@@ -4,7 +4,7 @@ import {
   SlidersHorizontal,
   Cpu,
   Mic,
-  Plug,
+  LayoutGrid,
   Cable,
   MessagesSquare,
   Bell,
@@ -107,14 +107,17 @@ export const SECTIONS: readonly SettingsSectionDef[] = [
     description: 'A regular check-in on your work, following your instructions.',
   },
   {
-    // Plugins: everything agents can be extended with, skills and
-    // integrations (docs/skills.md). Links from before the rename still say
-    // `?settings=connectors`, which `sectionFromParam` maps here.
+    // Apps: everything agents can be extended with, connected services,
+    // skills and custom servers (docs/skills.md, docs/integrations-naming.md).
+    // The id stays `plugins`, the section's name until 2026-12-08, so saved
+    // links keep working, and `?settings=connectors` from before that still
+    // maps here through `sectionFromParam`. The description names what other
+    // AI tools call these, so searching Settings for either finds it.
     id: 'plugins',
-    label: 'Plugins',
-    icon: Plug,
-    title: 'Plugins',
-    description: `${INTEGRATION_LABELS.plural} connect your accounts. Skills teach your agents. MCP servers add custom tools.`,
+    label: INTEGRATION_LABELS.plural,
+    icon: LayoutGrid,
+    title: INTEGRATION_LABELS.plural,
+    description: `${INTEGRATION_LABELS.plural} connect your accounts and services, what other AI tools call plugins or connectors. Skills teach your agents. MCP servers add custom tools.`,
   },
   {
     id: 'models',

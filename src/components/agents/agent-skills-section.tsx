@@ -48,7 +48,7 @@ function PersonalAgentSkills({ workspace }: { workspace: WorkspaceRecord }) {
             variant="link"
             size="sm"
           >
-            Plugins
+            Skills
           </Button>
           ).
         </p>

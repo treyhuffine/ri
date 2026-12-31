@@ -4,6 +4,8 @@ export interface SessionRuntimeStatus {
   running: boolean;
   /** Whether the turn we saw end asked for a reply. */
   needsYou?: boolean;
+  /** When the running turn started, where the Home knows. */
+  runningSince?: string;
   backgroundTasks: boolean;
   /** Exact live task ids from the server's in-memory runtime index. */
   backgroundTaskIds: string[];
@@ -32,6 +34,8 @@ export function withRunningStatus(
     ...previous,
     running,
     needsYou: !running && needsYou,
+    // A turn that just started isn't the one this time was for.
+    runningSince: running && previous?.running ? previous.runningSince : undefined,
     backgroundTasks: previous?.backgroundTasks ?? false,
     backgroundTaskIds: previous?.backgroundTaskIds ?? [],
   };

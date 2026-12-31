@@ -13,7 +13,7 @@ In **Settings**, open **Ri in other agents**. It lists the tools Ri knows how to
 | --- | --- |
 | Claude Code, Codex, Cursor, VS Code, Claude app, Gemini CLI, OpenCode, Antigravity, Kiro | **Set up** connects it in one step on the computer that runs your Ri. |
 | Cursor, VS Code, Goose, LM Studio | An install link that opens the tool and adds Ri. |
-| ChatGPT | Add Ri as a custom MCP connector in ChatGPT, with OAuth, and sign in to Ri when it asks. Needs your Ri's HTTPS address. |
+| ChatGPT | Add Ri as a custom MCP server in ChatGPT's Plugins, with OAuth, and sign in to Ri when it asks. Needs your Ri's HTTPS address. |
 | claude.ai | Add a custom connector in Claude's settings, with OAuth, and sign in to Ri. Needs your Ri's HTTPS address. |
 | Windsurf, another Ri, or any MCP client | Step-by-step instructions, or **Copy setup prompt** to paste into the tool on another computer. |
 

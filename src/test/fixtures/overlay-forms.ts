@@ -31,7 +31,7 @@ export function overlayFormsFixture(
       {surface==='agent'&&<WorkspaceCreateModal open={open} onOpenChange={setOpen}/>}
       {surface==='linked-folder'&&<ReferenceFolderDialog open={open} onOpenChange={setOpen} workspaceId="current" workspaceName="Current agent" device={{id:'device',name:'My computer'}} existing={[]} saving={false} error={null} onSubmit={draft=>window.fixtureCalls.push(draft)}/>}
       {surface==='schedule'&&<TriggersModal/>}
-      {(surface==='mcp'||surface==='connector')&&<Dialog open={open} onOpenChange={setOpen}><SettingsPanel title="Plugins" description="Connect the tools your agents use.">
+      {(surface==='mcp'||surface==='connector')&&<Dialog open={open} onOpenChange={setOpen}><SettingsPanel title="Apps" description="Connect the tools your agents use.">
         {surface==='mcp'?<McpServerForm form={form} onChange={patch=>setForm(f=>({...f,...patch}))} detection={{status:'done',url:form.url,detection:{method:'key',status:401,header:'X-API-Key'}}} busy={false} onSubmit={()=>window.fixtureCalls.push(form)} onBack={()=>setOpen(false)}/>:
           <ConnectPanel provider={{id:'sentry',displayName:'Sentry',method:'api_key',configured:true,credentialFields:['organization','project','apiKey']}} connections={[]} creds={creds} busy={false} onCredChange={(key,value)=>setCreds(c=>({...c,[key]:value}))} onConnectDirect={()=>window.fixtureCalls.push(creds)} toolkits={[]} selectedServices={[]} />}
       </SettingsPanel></Dialog>}

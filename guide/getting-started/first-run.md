@@ -21,7 +21,7 @@ If none is ready, the line opens by itself and asks which plan you have. Ri show
 
 - **Phone.** Talk to Ri and check on your agents from anywhere. Your phone needs a private address for this computer, one that starts with https. **Sign in to Beamd** gives you one, and then a QR code appears. Scan it within 30 minutes and your phone is in. The code works once, so the card says when it has been used or has expired. If your phone asks for a pairing link when you open Ri from its home screen, choose **Make another link** and give it that one. **Only on this Wi-Fi** needs no account, but the microphone and notifications won't work that way. **Use my own address** is for when you already have one. If you're setting up on a phone, this line helps you add Ri to its home screen instead. See [Your phone and other devices](/docs/getting-started/devices).
 - **Voice.** Saying a thought is faster than typing it. Pick **English** or **25 languages** and click **Download**. The model stays on your computer, and so does what you say. See [Voice](/docs/guides/voice).
-- **Apps.** Connect Gmail, Google Calendar, Slack, and others, and your agents can read and act in them. Ri checks with you before it sends anything or does anything that can't be undone. See [Connectors](/docs/concepts/connectors).
+- **Apps.** Connect Gmail, Google Calendar, Slack, and others, and your agents can read and act in them. Ri checks with you before it sends anything or does anything that can't be undone. See [Apps](/docs/concepts/apps).
 - **Personalize.** Give your assistant its own name and look: an emoji on a color, a picture, or art. It's called Ri until you choose.
 
 ## After you press Start

@@ -394,7 +394,7 @@ export function mcpOAuthProviderFor(entry: { id: string }, onRedirect?: (url: UR
       if (!current?.enabled || !server || !current.authConfigId || current.authConfigId !== server.authConfigId ||
           current.url !== server.url || current.slug !== server.slug || current.providerId !== server.providerId ||
           current.accountId !== server.accountId || current.auth.kind !== 'oauth') {
-        throw new Error(`The ${INTEGRATION_LABELS.singular.toLowerCase()} OAuth app changed or was disconnected. Reconnect from Settings.`);
+        throw new Error(`The account's OAuth app changed or was disconnected. Reconnect from Settings.`);
       }
       const saved = await store.getOAuthState(entry.id);
       const redirectUri = !options?.interactive && typeof saved?.redirectUri === 'string' ? saved.redirectUri : getRegisteredMcpRedirectUrl(hosted!.id);
@@ -618,7 +618,7 @@ async function build(): Promise<Built> {
   const removeConfig = admin.removeConfig.bind(admin);
   admin.removeConfig = async (id) => withHostedOAuthConfigLock(id, async () => {
     if (getMcpServerStore().list().some(server => server.authConfigId === id)) {
-      throw new IntegrationError('conflict', `Disconnect the ${INTEGRATION_LABELS.singular.toLowerCase()} or cancel its pending setup before removing its OAuth app.`);
+      throw new IntegrationError('conflict', `Disconnect the account or cancel its pending setup before removing its OAuth app.`);
     }
     await removeConfig(id);
   });

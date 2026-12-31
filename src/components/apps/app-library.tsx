@@ -34,8 +34,7 @@ import { useLibrary } from './use-library';
 import { LibraryChat } from './library-chat';
 
 const FILTERS: { value: LibraryFilter; label: string }[] = [
-  { value: 'all', label: 'All' }, { value: 'apps', label: 'Apps' },
-  { value: 'connectors', label: INTEGRATION_LABELS.plural }, { value: 'skills', label: 'Skills' },
+  { value: 'all', label: 'All' }, { value: 'apps', label: INTEGRATION_LABELS.plural }, { value: 'skills', label: 'Skills' },
 ];
 
 export function AppLibrary({ query, navigate }: {
@@ -101,15 +100,15 @@ function LibraryOverview({ query, navigate }: Parameters<typeof AppLibrary>[0]) 
   ].filter(result => result.error);
   const installed = items.filter(item => item.added && !item.draft);
   const groups = mode === 'yours' ? [
-    { name: 'Apps', items: visible.filter(item => item.kind === 'apps' && !item.draft) },
-    { name: INTEGRATION_LABELS.plural, items: visible.filter(item => item.kind === 'connectors') },
-    { name: 'Skills', items: visible.filter(item => item.kind === 'skills' && !item.draft) },
-    { name: 'In progress', items: visible.filter(item => item.draft) },
-  ] : [{ name: INTEGRATION_LABELS.plural, items: visible }];
+    // Apps with screens of their own lead, then the services they work beside.
+    { name: INTEGRATION_LABELS.plural, filter: 'apps' as const, items: visible.filter(item => item.kind !== 'skills' && !item.draft).sort((a, b) => Number(!a.view) - Number(!b.view)) },
+    { name: 'Skills', filter: 'skills' as const, items: visible.filter(item => item.kind === 'skills' && !item.draft) },
+    { name: 'In progress', filter: undefined, items: visible.filter(item => item.draft) },
+  ] : [{ name: INTEGRATION_LABELS.plural, filter: 'apps' as const, items: visible }];
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-      <AppHeader mark={<LibraryMark />} title="Apps" subtitle="Apps, connections, and skills for your work.">
+      <AppHeader mark={<LibraryMark />} title="Apps" subtitle={LIBRARY_SUBTITLE}>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <QuietAction icon={<Hammer size={13} />}>
@@ -134,9 +133,9 @@ function LibraryOverview({ query, navigate }: Parameters<typeof AppLibrary>[0]) 
               <Search size={15} />
               <MenuCopy label="Browse catalog" detail="Find something to add to your library." />
             </MenuAction>
-            <MenuAction kind="menu" onSelect={() => patch({ browse: 'discover', filter: 'connectors' })}>
+            <MenuAction kind="menu" onSelect={() => patch({ browse: 'discover', filter: 'apps' })}>
               <Plug size={15} />
-              <MenuCopy label="Connect a service" detail="Bring an account and its tools into Ri." />
+              <MenuCopy label="Connect an app" detail="Bring an account, like Gmail or Slack, and its tools into Ri." />
             </MenuAction>
             <MenuAction kind="menu" onSelect={() => patch({ mcp: 'new' })}>
               <Server size={15} />
@@ -173,7 +172,7 @@ function LibraryOverview({ query, navigate }: Parameters<typeof AppLibrary>[0]) 
                 if (searchDraft !== search) patch({});
               }}
               placeholder={
-                mode === 'yours' ? 'Search apps, connections, and skills' : 'Search the catalog'
+                mode === 'yours' ? 'Search apps and skills' : 'Search the catalog'
               }
               aria-label="Search library"
               leading={<Search />}
@@ -253,7 +252,7 @@ function LibraryOverview({ query, navigate }: Parameters<typeof AppLibrary>[0]) 
                   group.items.length > 6 && (
                     <Button
                       type="button"
-                      onClick={() => patch({ filter: group.items[0].kind })}
+                      onClick={() => patch({ filter: group.filter })}
                       variant="ghost"
                       size="sm"
                     >
@@ -264,7 +263,7 @@ function LibraryOverview({ query, navigate }: Parameters<typeof AppLibrary>[0]) 
             ))}
           {!loading &&
             !visible.length &&
-            (mode === 'yours' || filter === 'connectors' || filter === 'skills') && (
+            (mode === 'yours' || filter !== 'all') && (
               <div className="flex flex-col items-center rounded-xl border border-dashed px-6 py-10 text-center">
                 {filter === 'skills' ? (
                   <BookOpen size={24} className="mb-3 text-muted-foreground" />
@@ -282,8 +281,8 @@ function LibraryOverview({ query, navigate }: Parameters<typeof AppLibrary>[0]) 
                   {searchDraft
                     ? 'Try a different name, account, or workflow.'
                     : filter === 'skills'
-                      ? 'Create a skill for a workflow you repeat. It will appear here alongside your apps and connections.'
-                      : 'Connect a service, or create a skill for a workflow you repeat.'}
+                      ? 'Create a skill for a workflow you repeat. It will appear here alongside your apps.'
+                      : 'Connect an app like Gmail or Slack, or create a skill for a workflow you repeat.'}
                 </p>
                 <Button
                   onClick={
@@ -323,6 +322,9 @@ function LibraryOverview({ query, navigate }: Parameters<typeof AppLibrary>[0]) 
     </div>
   );
 }
+
+/** What the library holds, in the person's words: Ri is the app that brings their apps together. */
+export const LIBRARY_SUBTITLE = 'Your own apps, services like Gmail and Slack, and the skills your agents use.';
 
 function LibraryMark() { return <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><LayoutGrid size={16} /></span>; }
 function MenuCopy({ label, detail }: { label: string; detail: string }) { return <span><span className="block text-xs font-medium">{label}</span><span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">{detail}</span></span>; }

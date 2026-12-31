@@ -50,7 +50,7 @@ export async function PATCH(rpcInput: rpcZ.infer<typeof PATCHInput>, _request: O
     }
   }
   if (entry?.providerId && (body.url !== undefined || body.auth !== undefined || body.secret !== undefined)) {
-    return reply({ error: `Built-in ${INTEGRATION_LABELS.singular.toLowerCase()} services are managed by the app. Use Connect to sign in.` }, { status: 400 });
+    return reply({ error: `Built-in ${INTEGRATION_LABELS.plural.toLowerCase()} are managed by Ri. Use Connect to sign in.` }, { status: 400 });
   }
   if (entry.providerId && (body.approvalPolicy !== undefined || body.resetToolApprovals !== undefined)) {
     return reply({ error: `Built-in ${INTEGRATION_LABELS.singular.toLowerCase()} permissions are managed from their provider settings.` }, { status: 400 });

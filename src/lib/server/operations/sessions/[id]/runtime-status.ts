@@ -1,5 +1,6 @@
 import { hasTeamCapability } from '@/lib/team/capabilities';
 import * as executor from '@/lib/executor/adapter';
+import { runningSince } from '@/lib/executor/live-state';
 import { reply, type OperationContext } from '@/lib/server/operation';
 import { z as rpcZ } from 'zod/v4';
 import { getRequestKey } from '@/lib/auth/request-key';
@@ -22,10 +23,12 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: Operat
     const { id } = rpcInput.params;
     const authority = sessionAuthority(getRequestKey(request.headers), id, 'read');
     const turn = authority ? runningTeamChatTurn(id) : null;
+    const since = runningSince(id);
     return reply({
       ...(executor.hasUnconfirmedClose(id) ? { closeUnconfirmed: true } : {}),
       ...(executor.unconfirmedCloseProblem(id) ? { closeProblem: executor.unconfirmedCloseProblem(id)! } : {}),
       ...chatTurnState(id, Boolean(turn) || executor.isRunning(id)),
+      ...(since ? { runningSince: since } : {}),
       backgroundTasks: executor.hasBackgroundTasks(id),
       backgroundTaskIds: executor.listBackgroundTaskIds(id),
       canStop: authority ? hasTeamCapability(authority.member, 'stopTurn') : true,

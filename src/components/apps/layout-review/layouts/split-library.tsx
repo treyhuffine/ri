@@ -9,7 +9,7 @@ import { SegmentedControl } from '@/components/system/segmented-control';
 import { IconButton } from '@/components/system/icon-button';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, BookOpen, LayoutGrid, MoreHorizontal, Plug, Plus, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, LayoutGrid, MoreHorizontal, Plus, Upload } from 'lucide-react';
 import { Button } from '@/components/system/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/system/menu';
 import { Tip } from '@/components/ui/tip';
@@ -22,19 +22,23 @@ import { AppBuildsList } from '../../app-builds-list';
 import { installedApps, YourAppsList } from '../../app-status';
 import { useOpenApp } from '../../use-open-app';
 import { trpc } from '@/lib/trpc/client';
-import { isSetupOpen, NO_SETUP, type LibraryFilter } from '../../library-model';
+import { isSetupOpen, libraryFilter, NO_SETUP, type LibraryFilter } from '../../library-model';
+import { LIBRARY_SUBTITLE } from '../../app-library';
 import { useReview } from '../context';
 import { ItemDetails } from '../details';
 import { ItemMark, ItemStatus, ManageButton, PrimaryButton } from '../items';
-import { collectionItems, matchesReview, POPULAR_LIMIT, popularItems, type ReviewFilter, type ReviewItem } from '../catalog';
+import { collectionItems, itemType, matchesReview, POPULAR_LIMIT, popularItems, REVIEW_FILTERS, type ReviewItem } from '../catalog';
 import { SkillTry } from '../live-surfaces';
 import { CatalogSkeleton, LibraryRowsSkeleton } from '../loading';
 import { Cards, CollectionTiles, Empty, SearchBox, SectionTitle } from '../shared';
 import s from '../review.module.css';
 
+/**
+ * Every app is one group, whether it opens with screens of its own or works through chat (a service
+ * like Gmail). Those with screens lead, so the apps you work in come before the accounts beside them.
+ */
 const GROUPS = [
-  { kind: 'apps', label: 'Apps', description: 'Interfaces you work in.', Icon: LayoutGrid },
-  { kind: 'connectors', label: INTEGRATION_LABELS.plural, description: 'Accounts and services Ri can access.', Icon: Plug },
+  { kind: 'apps', label: INTEGRATION_LABELS.plural, description: 'The apps you work in, and the services you connect.', Icon: LayoutGrid },
   { kind: 'skills', label: 'Skills', description: 'Instructions and workflows you maintain.', Icon: BookOpen },
 ] as const;
 const LIBRARY_FILTERS = [{ value: 'all', label: 'All' }, ...GROUPS.map(group => ({ value: group.kind, label: group.label }))];
@@ -44,7 +48,7 @@ export function SplitLibrary() {
   const review = useReview();
   const library = useRef<HTMLElement>(null);
   const pane = useRef<HTMLElement>(null);
-  const libraryFilter = GROUPS.find(group => group.kind === review.query.libraryType)?.kind ?? 'all';
+  const filter = libraryFilter(review.query.libraryType);
   useEffect(() => {
     if (review.query.browse === 'yours') library.current?.focus({ preventScroll: false });
   }, [review.query.browse]);
@@ -72,7 +76,7 @@ export function SplitLibrary() {
                 distribution="natural"
                 ariaLabel="Filter your library"
                 size={tier === 'phone' ? 'touch' : 'compact'}
-                value={libraryFilter}
+                value={filter}
                 onChange={(value) => {
                   review.patch({ libraryType: value === 'all' ? undefined : value });
                   library.current?.scrollTo({ top: 0 });
@@ -81,7 +85,7 @@ export function SplitLibrary() {
               />
             </div>
             <div className={`${s.libraryContents} flex-1 text-sm outline-none`}>
-              <GroupedLibrary filter={libraryFilter} />
+              <GroupedLibrary filter={filter} />
             </div>
           </div>
         </section>
@@ -117,7 +121,7 @@ function LibraryHeader() {
     review.patch({ ...NO_SETUP, mcp: 'new', item: undefined, panel: undefined });
   };
   return <header className={s.libraryHeader}>
-    <div className={s.libraryHeading}><span className={s.mark}><LayoutGrid size={18} /></span><div><h1>Apps</h1><p>Apps, {INTEGRATION_LABELS.plural.toLowerCase()}, and skills for your work.</p></div></div>
+    <div className={s.libraryHeading}><span className={s.mark}><LayoutGrid size={18} /></span><div><h1>Apps</h1><p>{LIBRARY_SUBTITLE}</p></div></div>
     <div className={s.creationActions} aria-label="Create and connect">
       <Button
         onClick={() => setNewApp(true)}
@@ -168,10 +172,11 @@ function GroupedLibrary({ filter }: { filter: LibraryFilter }) {
   const installedIds = new Set(installed.flatMap(source => source.personalAppId ? [`app:${source.personalAppId}`] : []));
   // Catalog type filters never hide the other things a person already owns.
   const matching = review.library.filter(item => matchesReview(item, review.search) && !installedIds.has(item.key));
-  const drafts = review.drafts.filter(item => matchesReview(item, review.search) && (filter === 'all' || item.kind === filter));
+  const inFilter = (item: ReviewItem) => filter === 'all' || (filter === 'skills') === (item.kind === 'skills');
+  const drafts = review.drafts.filter(item => matchesReview(item, review.search) && inFilter(item));
   return <>
     {GROUPS.filter(group => filter === 'all' || group.kind === filter).map(({ kind, label, description, Icon }) => {
-      const items = matching.filter(item => item.kind === kind);
+      const items = matching.filter(item => (kind === 'skills') === (item.kind === 'skills')).sort((a, b) => Number(!a.view) - Number(!b.view));
       const cards = kind === 'apps' ? installed.length : 0;
       const loading = review.libraryLoading[kind];
       return <section className={s.libraryGroup} key={kind} aria-label={`Your ${label.toLowerCase()}`}>
@@ -206,7 +211,6 @@ function LibraryEntry({ item }: { item: ReviewItem }) {
 function Discover() {
   const tier = useViewportTier();
   const review = useReview();
-  const types: ReviewFilter[] = ['All', 'Apps', INTEGRATION_LABELS.plural, 'Skills'];
   const showGoals = !review.search && review.filter === 'All';
   // Familiar services lead, so the catalog below doesn't open with names only Ri uses. Each is listed once.
   const popular = showGoals ? popularItems(review.discovery) : [];
@@ -225,7 +229,7 @@ function Discover() {
           size={tier === 'phone' ? 'touch' : 'compact'}
           value={review.filter}
           onChange={(type) => review.patch({ filter: type === 'All' ? undefined : type, browse: undefined })}
-          options={types.map((type) => ({ value: type, label: type }))}
+          options={REVIEW_FILTERS.map((type) => ({ value: type, label: type }))}
         />
       </div>
       {showGoals && (review.loading || !!popular.length) && (
@@ -272,7 +276,7 @@ function GoalBundle() {
     <div className={s.goalHeading}><h2>{collection.name}</h2><p>{collection.description}</p><span>{added} of {items.length} in your library</span></div>
     <p className={`${s.muted} mb-4`}>Choose the pieces that help. Each has its own setup and access.</p>
     {items.map(item => <div className={s.bundleItem} key={item.key}>
-      <InlineAction   className={s.flatMain} type="button" onClick={() => review.details(item)} aria-label={`Details for ${item.name}`}><ItemMark item={item} /><span><h3>{item.name}</h3><p>{item.description}</p><small>{item.kind === 'skills' ? 'Skill' : item.kind === 'apps' ? 'App' : INTEGRATION_LABELS.singular}</small></span></InlineAction>
+      <InlineAction   className={s.flatMain} type="button" onClick={() => review.details(item)} aria-label={`Details for ${item.name}`}><ItemMark item={item} /><span><h3>{item.name}</h3><p>{item.description}</p><small>{itemType(item)}</small></span></InlineAction>
       <div className={s.bundleItemActions}>{item.added && !item.draft ? <ItemStatus item={item} /> : <span className={s.muted}>Not added</span>}<PrimaryButton item={item} /></div>
     </div>)}
     {!items.length && <Empty>No additions in this bundle are available yet.</Empty>}

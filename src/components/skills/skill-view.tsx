@@ -108,7 +108,7 @@ export function SkillView({
               size="sm"
               className="inline-flex items-center"
             >
-              Open Plugins
+              All skills
             </Button>
             <Button
               onClick={goHome}

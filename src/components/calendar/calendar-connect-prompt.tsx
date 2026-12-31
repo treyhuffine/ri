@@ -25,7 +25,7 @@ export function CalendarConnectPrompt({ onConnect }: { onConnect?: () => void })
         variant="primary"
         size="md"
       >
-        Open {INTEGRATION_LABELS.singular.toLowerCase()} settings
+        Open {INTEGRATION_LABELS.plural}
       </Button>
     </div>
   );

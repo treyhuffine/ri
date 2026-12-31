@@ -125,7 +125,7 @@ export function InteractiveExamples() {
                 onClick={() => setView(null)}
                 variant="ghost"
                 size="sm"
-              ><ArrowLeft className="size-4" />Return to Plugins</Button>
+              ><ArrowLeft className="size-4" />Return to Apps</Button>
               <DialogTitle>Interactive examples</DialogTitle>
             </div>
             <DialogDescription>{view?.account ? `Selected account: ${view.account}. App actions use your current access and approvals.` : 'Sample inputs and public data from external services.'} Closing or reloading ends this view. Your conversation stays in Ri.</DialogDescription>

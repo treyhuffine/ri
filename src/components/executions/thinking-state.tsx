@@ -5,8 +5,8 @@ import { ThinkingDots } from './thinking-dots';
 import { formatElapsed } from '@/lib/executions/duration';
 
 interface ThinkingStateProps {
-  /** ISO timestamp from which to count elapsed seconds. */
-  since: string;
+  /** ISO timestamp from which to count elapsed seconds, or null for no count. */
+  since: string | null;
 }
 
 /**
@@ -23,6 +23,7 @@ export function ThinkingState({ since }: ThinkingStateProps) {
   const [elapsed, setElapsed] = useState(() => secondsSince(since));
 
   useEffect(() => {
+    if (!since) return;
     const tick = () => setElapsed(secondsSince(since));
     tick();
     const id = setInterval(tick, 1000);
@@ -33,12 +34,13 @@ export function ThinkingState({ since }: ThinkingStateProps) {
     <div className="flex items-center gap-2 text-muted-foreground/70">
       <ThinkingDots />
       {/* It ticks every second, which a screen reader in the chat's log would read out. */}
-      <span aria-live="off" className="font-mono text-[11px]">{formatElapsed(elapsed)}</span>
+      {since && <span aria-live="off" className="font-mono text-[11px]">{formatElapsed(elapsed)}</span>}
     </div>
   );
 }
 
-function secondsSince(iso: string): number {
+function secondsSince(iso: string | null): number {
+  if (!iso) return 0;
   const t = new Date(iso).getTime();
   if (Number.isNaN(t)) return 0;
   return Math.max(0, Math.floor((Date.now() - t) / 1000));

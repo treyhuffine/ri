@@ -131,7 +131,7 @@ export function useSetupChecklist(enabled: boolean): SetupChecklist {
       { id: 'remote', section: 'devices', label: 'Set a remote URL', hint: 'Set your remote URL in the Devices tab any time.', done: remoteDone },
       { id: 'notifications', section: 'notifications', label: 'Turn on notifications', hint: 'Add a channel in the Notifications tab any time.', done: notificationsDone },
       // Ids are saved in DISMISS_KEY, so this one keeps its pre-rename spelling.
-      { id: 'connectors', section: 'plugins', label: 'Connect an app', hint: 'Connect one in Plugins any time.', done: integrationsDone },
+      { id: 'connectors', section: 'plugins', label: 'Connect an app', hint: 'Connect one in Apps any time.', done: integrationsDone },
       { id: 'browser', section: 'browser', label: 'Set up the agent browser', hint: 'Pick a browser and sign into sites in the Browser tab any time.', done: browserDone },
       { id: 'backups', section: 'backups', label: 'Choose where backups go', hint: 'Choose a place in the Backups tab any time.', done: backupsDone },
     ];

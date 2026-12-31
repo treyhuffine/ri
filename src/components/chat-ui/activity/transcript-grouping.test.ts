@@ -2,7 +2,7 @@ import type { ChatEventRecord } from '@/lib/api/dto/records';
 import { describe, expect, it } from 'vitest';
 import type { TurnChangesView } from '@/lib/turn-changes/view';
 
-import { buildTranscriptNodes, formatSpan, handoffPlacements, handoffSummaryInMessage, placeHandoffsLast, placeTurnChanges, summarizeCounts, type TranscriptNode } from './transcript-grouping';
+import { buildTranscriptNodes, formatSpan, handoffPlacements, handoffSummaryInMessage, placeHandoffsLast, placeTurnChanges, summarizeCounts, type TranscriptNode, turnEndIds } from './transcript-grouping';
 
 let seq = 0;
 function ev(source: string, extra: Partial<ChatEventRecord> = {}): ChatEventRecord {
@@ -282,6 +282,39 @@ describe('handoffs in the transcript', () => {
     expect(order.indexOf(first.id)).toBeLessThan(order.indexOf(reply.id));
   });
 
+  it('keeps a handoff under its own message when the agent carries on by itself', () => {
+    // A subagent reports back after the handoff, so the agent starts a turn nobody sent.
+    const user = ev('user');
+    const card = handoff('r1');
+    const answer = ev('agent', { content: 'TotalFinance is ready. OK to publish?' });
+    const report = ev('background_task', { raw: { type: 'background_task' } });
+    const later = [ev('tool_call'), ev('agent', { content: 'The review found two issues, so I\'m fixing them.', phase: 'commentary' }), ev('tool_call')];
+    const shown = [user, ev('tool_call'), card, answer, report, ...later];
+    const ends = turnEndIds([user, shown[1], card, answer, ev('result'), report, ...later], shown);
+    expect([...ends]).toEqual([answer.id]);
+    for (const density of ['full', 'condensed'] as const) {
+      const order = buildTranscriptNodes(shown, { isRunning: true, density, turnEnds: ends }).flatMap((node) => node.kind === 'event' ? [node.event.id] : []);
+      expect(order.slice(order.indexOf(answer.id), order.indexOf(answer.id) + 3)).toEqual([answer.id, card.id, report.id]);
+    }
+    // Its turn is done and nobody has answered it, so its next step still stands while the agent works on.
+    expect(handoffPlacements(shown, true, ends).get(card.id)).toEqual({ replaced: false, actionable: true, summarized: true, answerLength: 'TotalFinance is ready. OK to publish?'.length });
+    // Once answered, it doesn't, whichever turn the answer follows.
+    expect(handoffPlacements([...shown, ev('user')], true, ends).get(card.id)?.actionable).toBe(false);
+  });
+
+  it('keeps a handoff saved after its message, and one whose turn is still going, at the end of that turn', () => {
+    const user = ev('user');
+    const answer = ev('agent', { content: 'Done.' });
+    const card = handoff('r1');
+    const report = ev('background_task', { raw: { type: 'background_task' } });
+    const shown = [user, answer, card, report];
+    const ends = turnEndIds([user, answer, card, ev('result'), report], shown);
+    expect(placeHandoffsLast(shown, ends).map((event) => event.id)).toEqual([user.id, answer.id, card.id, report.id]);
+    const live = [user, card, ev('tool_call')];
+    expect(placeHandoffsLast(live, turnEndIds(live, live)).at(-1)?.id).toBe(card.id);
+    expect(handoffPlacements(live, true, new Set()).get(card.id)?.actionable).toBe(false);
+  });
+
   it('folds a replaced handoff, offers the next step only while nothing came after, and leaves the summary to a final message', () => {
     const first = handoff('r1');
     const second = handoff('r2', 'r1');
@@ -319,7 +352,7 @@ describe("where a turn's changes show", () => {
   const show = (rows: ChatEventRecord[], turns: TurnChangesView[], density: 'condensed' | 'full' = 'condensed', isRunning = false) => {
     const shown = rows.filter((row) => row.source !== 'result');
     const changesAfter = placeTurnChanges(rows, new Set(shown.map((row) => row.id)), turns);
-    return buildTranscriptNodes(shown, { isRunning, density, changesAfter })
+    return buildTranscriptNodes(shown, { isRunning, density, changesAfter, turnEnds: turnEndIds(rows, shown) })
       .map((node) => (node.kind === 'event' ? node.event.source : node.kind === 'changes' ? `${node.turn.id}(${node.reported.map((file) => file.path)})` : node.kind));
   };
 
@@ -355,6 +388,10 @@ describe("where a turn's changes show", () => {
   it('comes after the handoff card, and shows for a turn stopped before it said anything', () => {
     const handedOff = [ev('user'), ev('work_result'), ev('agent'), ev('result')];
     expect(show(handedOff, [turn('one', handedOff[3].id)])).toEqual(['user', 'agent', 'work_result', 'one()']);
+    // The agent then carries on by itself. The card and the changes both stay with the turn they're from.
+    const carriedOn = [...handedOff, edit('b.ts'), ev('agent'), ev('result')];
+    expect(show(carriedOn, [turn('two', carriedOn[6].id), turn('one', carriedOn[3].id)])).toEqual(['user', 'agent', 'work_result', 'one()', 'group', 'agent', 'two(b.ts)']);
+    expect(show(carriedOn.slice(0, 5), [turn('one', carriedOn[3].id)], 'full', true)).toEqual(['user', 'agent', 'work_result', 'one()', 'tool_call']);
     const stopped = [ev('user'), ev('result'), ev('user'), ev('agent')];
     expect(show(stopped, [turn('one', stopped[1].id)])).toEqual(['user', 'one()', 'user', 'agent']);
   });

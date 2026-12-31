@@ -6,7 +6,6 @@ import { Field } from '@/components/system/field';
 
 import dynamic from 'next/dynamic';
 import { PluginSetupHelpButton } from '@/components/plugins/setup-help-button';
-import { INTEGRATION_LABELS } from '@/constants/integrations';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Loader2, Plus } from 'lucide-react';
 import { Button } from '@/components/system/button';
@@ -155,7 +154,7 @@ export function HostedProviderDetail(props: ProviderDetailProps) {
         </Card>;
       })}</div>
       {previousConnections.map(connection => <Card padding="md" key={connection.id} className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0"><p className="truncate text-sm font-medium">{connectionIdentity(connection)}</p><p className="text-xs text-muted-foreground">Reconnect this saved account to use the current {INTEGRATION_LABELS.singular.toLowerCase()}.</p></div>
+        <div className="min-w-0"><p className="truncate text-sm font-medium">{connectionIdentity(connection)}</p><p className="text-xs text-muted-foreground">Reconnect this saved account to use the current setup.</p></div>
         <div className="flex gap-1">
           <Button
             disabled={busy}

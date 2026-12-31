@@ -39,7 +39,7 @@ Your agents talk to their AI. A chat sends what it's working on to Anthropic, Op
 
 Anything else is something you turn on:
 
-- **Connectors.** Agents reach the [services you connect](/docs/concepts/connectors). If you connect Gmail or Google Calendar through Composio, Composio handles those requests.
+- **Apps.** Agents reach the [services you connect](/docs/concepts/apps). If you connect Gmail or Google Calendar through Composio, Composio handles those requests.
 - **Backups.** A copy goes to [the places you choose](/docs/guides/backups).
 - **Teams.** What you [share with a team](/docs/concepts/teams) goes to that team's Ri.
 - **Your other devices.** Your phone shows what's on your computer, over [the address you give it](/docs/getting-started/devices).
