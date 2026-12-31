@@ -97,13 +97,13 @@ const groq = 'groq/whisper-large-v3-turbo';
 const web = 'web/speech-recognition';
 
 /** The drafts of chats that aren't on screen. */
-const drafts = { full: false, saved: [] as string[], save: (chat: string, text: string) => { if (!drafts.full) drafts.saved.push(`${chat}: ${text}`); return !drafts.full; } };
+const drafts = { full: false, saved: [] as string[], placed: '', save: (chat: string, text: string) => { if (!drafts.full) drafts.saved.push(`${chat}: ${text}`); return !drafts.full; } };
 /** What each chat's box was ever given, on any render. */
 const given = new Set<string>();
 /** Each box on the page, by its chat. */
 const boxes: Record<string, UseVoiceInputReturn> = {};
 function Harness({ model = local, chat }: { model?: string; chat?: string }) {
-  const value = useVoiceInput(model === 'none' ? undefined : model, chat, drafts.save);
+  const value = useVoiceInput(model === 'none' ? undefined : model, chat, drafts.save, () => drafts.placed);
   useLayoutEffect(() => { voice = value; boxes[chat ?? ''] = value; if (value.transcript) given.add(`${chat}: ${value.transcript}`); });
   return null;
 }
@@ -133,7 +133,7 @@ beforeEach(() => {
   Object.assign(mic, { available: true, stopped: 0, cancelled: 0, refuse: null, allowed: null, ending: null, whole: true, atOnce: false });
   toast.error.mockReset();
   toast.success.mockReset();
-  Object.assign(drafts, { full: false, saved: [] });
+  Object.assign(drafts, { full: false, saved: [], placed: '' });
   Recognition.asking = false;
   given.clear();
   queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -449,8 +449,10 @@ describe('a model in Ri', () => {
     await say({ type: 'ready' }); await say({ type: 'live', live: true });
     await act(async () => { mic.onSound(new Int16Array(1600)); });
     expect(live.sounds).toBe(1);
-    await say({ type: 'text', text: 'call the' });
+    await say({ type: 'text', text: 'call the', since: 200 });
     expect(voice).toMatchObject({ live: true, wordsLater: null, liveText: 'call the', transcript: '' });
+    // By the clock, so what was typed meanwhile can go after it.
+    expect(voice.wordsSince).toBeGreaterThan(Date.now() - 1000);
     await act(async () => { voice.stopRecording(); });
     expect(voice).toMatchObject({ isRecording: false, isTranscribing: true, liveText: 'call the', stream: null });
     expect([mic.stopped, live.finished]).toEqual([1, 1]);
@@ -585,6 +587,52 @@ describe('a model in Ri', () => {
     expect([...given]).toEqual([]);
     expect(hasActiveInput()).toBe(false);
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('adds only the rest to a draft that has the words so far', async () => {
+    await mount(english, 'one'); await start(); await say({ type: 'ready' }); await say({ type: 'live', live: true });
+    await say({ type: 'text', text: 'I was just' });
+    drafts.placed = 'I was just';
+    await mount(english, 'two');
+    await act(async () => {});
+    await say({ type: 'done', text: 'I was just saying.' });
+    expect(drafts.saved).toEqual(['one: saying.']);
+    expect(hasActiveInput()).toBe(false);
+    // Nothing more to say, so nothing to add.
+    drafts.placed = '';
+    await start(); await say({ type: 'ready' }); await say({ type: 'text', text: 'over here' });
+    drafts.placed = 'over here';
+    await mount(english, 'one');
+    await act(async () => {});
+    await say({ type: 'done', text: 'Over here.' });
+    expect(drafts.saved).toEqual(['one: saying.']);
+    expect(hasActiveInput()).toBe(false);
+  });
+
+  it('adds only the rest when they’re back before it’s there, however often they went', async () => {
+    await mount(english, 'one'); await start(); await say({ type: 'ready' });
+    await say({ type: 'text', text: 'I was just' });
+    drafts.placed = 'I was just';
+    await mount(english, 'two');
+    drafts.placed = '';
+    for (const chat of ['one', 'two', 'one']) await mount(english, chat);
+    await say({ type: 'done', text: 'I was just saying.' });
+    expect(voice).toMatchObject({ transcript: 'saying.', transcriptComplete: false });
+    expect(drafts.saved).toEqual([]);
+  });
+
+  it('says whether some of a recording that failed is there already', async () => {
+    client.upload.mockRejectedValue(new Error('Groq error 500'));
+    for (const [seen, partly] of [['pay the', true], ['', false]] as const) {
+      await mount(english, 'one'); await start(); await say({ type: 'ready' });
+      if (seen) await say({ type: 'text', text: seen });
+      await act(async () => { mic.onSound(new Int16Array(1600)); live.on!.onError(new Error('closed')); voice.stopRecording(); });
+      expect(voice).toMatchObject({ failed: 'Groq error 500', failedPartly: partly });
+      await mount(english, 'two');
+      await mount(english, 'one');
+      expect(voice).toMatchObject({ failed: 'Groq error 500', failedPartly: partly });
+      await act(async () => { voice.cancelRecording(); });
+    }
   });
 
   it('says so when what was said in a chat that’s been left can’t be had, and still has it there', async () => {

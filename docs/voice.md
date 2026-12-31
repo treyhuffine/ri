@@ -35,6 +35,10 @@ to use, so the voice procedures refuse a team (`src/lib/voice/router.ts`).
   the same 101 clips. A longer recording keeps its streamed text. It's the
   same model both times, and nothing rewrites the words afterwards except the
   person's own list.
+- **Words go into the draft as they're said** (2026-12-30). Until then they were
+  drawn beside it and went in at the end. Seeing a wrong word and having to
+  wait for Stop to fix it is worse than the rules it takes to let someone fix
+  it at once. Those rules are below, under "Words in the draft".
 - **English never stands in for V3.** When V3 can't be used and nothing was
   chosen, Ri says what's wrong with it, or uses Groq if that's allowed.
 - **Nothing downloads by itself.** The old engine's model files can't be read
@@ -108,7 +112,8 @@ stop or never start, it says they come on Stop.
 tRPC mutations and words come back on a subscription, on a WebSocket of their
 own with the page's own sign-in. Sends are numbered and one at a time, so a
 slow connection makes them larger (two seconds at most) and never piles them
-up. The Home drops a recording the moment its subscription ends, and only the
+up. New words come with how far into the recording the engine had already
+settled (`since`), so the browser knows they were said after that. The Home drops a recording the moment its subscription ends, and only the
 sign-in that started one can add to it. `finish` says how much was sent, so a
 recording with a hole in it is never taken as whole.
 
@@ -152,13 +157,9 @@ a cancelled one, live or not, is killed. Three crashes in a minute stop the retr
 the minute is up. It loads as someone reaches for the microphone, and leaves
 after five quiet minutes with its memory.
 
-**The editor** (`src/hooks/use-voice-input.ts`,
-`src/components/chat/editor/dictation.ts`). Live words are drawn at the
-cursor's place without being part of the message. The person can go on typing
-anywhere, and the finished words go in once, where that place has moved to.
-With auto-send on, the message goes once, with what was typed and said, after
-the finished words are in. Cancel ends all of it, and nothing that arrives
-later is used. A recording that ended without the person (a lost microphone,
+**The box** (`src/hooks/use-voice-input.ts`). With auto-send on, the message
+goes once, with what was typed and said, after the finished words are in.
+Cancel ends all of it, and nothing that arrives later is used. A recording that ended without the person (a lost microphone,
 the 20 minute limit, browser speech that stopped by itself) or that they had
 to retry waits in the box to be read, with the reason under it. Auto-send
 never moves the keyboard: someone typing in another field stays there. With a
@@ -166,6 +167,11 @@ file still uploading, the message goes once that's done, unless the person
 goes back to the box. An upload that fails, before or after the words are in,
 leaves the sending to them. Up and Down don't bring back sent messages while
 someone speaks, since the words belong to the draft they started in.
+
+Going back into the box after Stop, by hand or by keyboard, takes the message
+back (`takenBack`), also when Enter asked for it to be sent. The finished words
+still go in, and Enter or Send sends it. A
+wrong word is easiest to see just then, and half a correction can't be unsent.
 
 A message that can't be sent goes back in the box, where it's saved as a draft.
 Until the person sends it, auto-send stays out of it (`cameBack`), or it would
@@ -182,8 +188,10 @@ have nowhere else to go.
 
 A box moves between chats, and closes with its view. That ends a recording
 still going, as Stop does, so a microphone is never on out of sight and
-nothing said is lost. It stays with the chat it was said in (`kept`), and its
-words go at the end of that chat's saved draft when they come. If they can't
+nothing said is lost. It stays with the chat it was said in (`kept`). The words
+so far are in that chat's draft already (`placed`), and the rest go at the end
+of it when they come (`wordsAfter`). A recording that can't be read says that
+the rest of it is what's missing (`failedPartly`). If they can't
 be had, a message says so. Coming back sooner takes up the same attempt, never a new one.
 If it failed, coming back shows why and offers to try again. It's never sent
 by itself after that. Until it's text it goes with the page, so leaving the
@@ -194,6 +202,50 @@ What can be spoken to is one answer from the Home, shared by the whole page
 (`use-voice-providers.ts`). How the chosen model listens is worked out from it
 in the same step as the choice, so the last one never gets the sound. Until
 there's an answer, and Ri knows what the person chose, nothing can be recorded.
+
+**Words in the draft** (`src/lib/voice/spoken-draft.ts`). Spoken words are
+ordinary text in the draft, and everything in it can be edited while more of
+them come. The rules know nothing about an editor. The message box
+(`src/components/chat/editor/dictation.ts`) and plain text boxes like Quick
+Capture's (`src/hooks/use-spoken-text.ts`) both follow them:
+
+- **New words go after the last ones,** wherever the cursor is.
+- **What's typed at the end keeps its place in time.** Words show up about a
+  second after they're said. Someone who types a name mid-sentence hasn't seen
+  the last words before it yet. Those still go in front of the name, and what
+  they say next goes behind it. That's what `since` is for.
+- **Nothing lands inside a word being written.** Letters added to the last
+  word, or a last word erased to be typed again, are a correction to it, and
+  new words wait behind it.
+- **The finished text changes only words nobody touched.** It's compared word by word with what
+  was heard. A word the person changed, and one they deleted,
+  stays as they left it. What was heard is the start of the same recording, so
+  words the finished text has after it are new and always go in. Matching the
+  two from both ends instead once took the first sentence's full stop for the
+  last one's, and lost the sentences between them (`differences`). A heard word
+  that's gone counts for more there than two new ones. Counting them the same
+  took a new word in front of a corrected last word for that word, and then put
+  the last word in again behind the correction.
+- **The cursor goes along with the words** only for someone who isn't writing:
+  it was at the end of them, nothing was typed there for a second, and no `@`
+  or `/` menu is open. A selection never grows.
+- **The box scrolls with the words,** unless the person scrolled up or was
+  busy further up in the last three seconds.
+- **Undo while speaking** takes back what the person did, never words that
+  arrived. Afterwards, one undo takes out all that was said. Only in the
+  message box: a plain text box has the browser's undo, which forgets
+  everything when its text is set.
+- **A phone's keyboard keeps the word it's putting together.** Android's builds
+  every word letter by letter, and changing a plain text box under it makes it
+  write the word twice. There, new words wait until the word is done, or
+  nothing was typed for a second. The message box's editor (ProseMirror)
+  already keeps such a word apart.
+- **Cancel takes out what was said,** corrections included. It leaves what was
+  typed after it or put between it, like a file. One undo in the message box brings it back.
+
+A model that shows nothing until the end puts its text in once, by the same
+rules. Until then a note at that place says it's coming (`data-voice-note`),
+drawn there without being part of the draft.
 
 **Files** (`decoder.ts`, `assets/audio-decoder/`). FFmpeg's audio parts, built
 to one WebAssembly file that runs everywhere Node does, in a process of its
@@ -240,7 +292,8 @@ release, and one owner for the microphone. Where Ri differs, on purpose:
 - **Two people can speak at once.** T3 answers that it's busy.
 - **Leaving a chat ends the recording and keeps the words.** T3 goes on
   recording in the background, with an indicator.
-- **Words are placed by the editor's own positions,** where T3 compares texts.
+- **Words can be corrected while they're coming.** Ri follows each word by its place in
+  the draft, where T3 compares texts.
 
 T3 also has a choice of microphone and a retry on the processor when a graphics
 chip fails. Ri has neither yet. And its catalog has two models that stream many
@@ -344,7 +397,10 @@ words, was done 0.3 s after Stop, and left the helper at 0.29 GB.
 
 - `pnpm vitest run src/lib/stt src/lib/voice` needs no model. The assembled
   path (a real browser, microphone, WebSocket and editor, with a stand-in
-  engine) is `voice-path.browser.test.ts`.
+  engine) is `voice-path.browser.test.ts`. Typing, correcting and composing
+  with a keyboard while words arrive is `dictation.browser.test.ts`, and the
+  rules alone, with hundreds of random orders of typing and speaking, are
+  `spoken-draft.test.ts`.
 - `desktop/voice-engine-smoke.ts` runs both real models from a package or
   this checkout: live at speaking speed, a crash and a freeze
   mid-recording, cancel, and its times and memory. `voice.yml` runs it on all five platforms when speech

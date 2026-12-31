@@ -60,8 +60,8 @@ const PATIENCE_MS = { dictation: 5_000, file: 60_000 };
 export interface Words { vocabulary: string[]; spell: (text: string) => string }
 
 export interface DictationEvents {
-  /** All the words so far. The engine only ever adds words. A spelling can still change the last few. */
-  onText?: (text: string) => void;
+  /** All the words so far. The engine only ever adds words. A spelling can still change the last few. The new ones were said after `since` (ms) of the recording. */
+  onText?: (text: string, since: number) => void;
   /** Whether words are coming while the person speaks. False: they come when the recording ends. */
   onLive?: (live: boolean) => void;
 }
@@ -102,6 +102,8 @@ export class Dictation {
   /** Which of the WINDOWS its stream has. */
   window = 0;
   text = '';
+  /** How much of the recording those words are settled for. */
+  settledMs = 0;
   live: boolean | undefined;
   finishing = false;
   cancelled = false;
@@ -162,10 +164,12 @@ export class Dictation {
     return Buffer.concat(parts);
   }
   recording(): Buffer { return Buffer.concat(this.chunks); }
-  heard(text: string): void {
+  heard(text: string, settledMs = this.settledMs): void {
+    const since = this.settledMs;
+    this.settledMs = settledMs;
     if (this.over || text === this.text) return;
     this.text = text;
-    this.events.onText?.(this.words.spell(text.trim()));
+    this.events.onText?.(this.words.spell(text.trim()), since);
   }
   setLive(live: boolean): void {
     if (this.live === live) return;
@@ -358,7 +362,7 @@ export class Recognizer {
     try {
       const reply = await this.compute(dictation.model, 'feed', { pcm }, this.stepTimeout, dictation.abort.signal);
       dictation.spentMs += reply.ms;
-      dictation.heard(reply.text ?? '');
+      dictation.heard(reply.text ?? '', reply.settledMs);
     } catch { await this.close(dictation); return; }
     const fedMs = (dictation.fed / BYTES_PER_SECOND) * 1000;
     if (fedMs > 4_000 && dictation.spentMs > fedMs * 0.9 && dictation.waitingMs > BEHIND_MS) {

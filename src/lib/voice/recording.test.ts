@@ -51,6 +51,30 @@ describe('a recording', () => {
     expect(upload).not.toHaveBeenCalled();
   });
 
+  it('knows by the clock when its words were said', async () => {
+    vi.useFakeTimers({ now: 100_000 });
+    try {
+      const sinces: number[] = [];
+      const recording = new Recording({ model: 'local/test', client, upload, onText: (_text, since) => sinces.push(since), onLive: () => {}, onProblem: () => {} });
+      say({ type: 'ready' });
+      // Three seconds of sound, the first of it made at 102.
+      for (let n = 1; n <= 3; n++) { vi.setSystemTime(102_000 + n * 1_000); recording.add(piece(0, 16_000)); }
+      expect(recording.since).toBe(102_000);
+      vi.setSystemTime(105_900);
+      say({ type: 'text', text: 'hello', since: 1_120 });
+      const text = recording.finish();
+      say({ type: 'done', text: 'Hello there.', since: 2_240 });
+      await text;
+      expect(sinces).toEqual([103_120]);
+      expect(recording.since).toBe(104_240);
+      // A Home from before this doesn't say.
+      const old = new Recording({ model: 'local/test', client, upload, onText: (_text, since) => sinces.push(since), onLive: () => {}, onProblem: () => {} });
+      old.add(piece(0, 16_000));
+      say({ type: 'text', text: 'hello' });
+      expect(sinces.at(-1)).toBe(104_900);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('sends one thing at a time over a slow connection, in larger pieces', async () => {
     const recording = make();
     say({ type: 'ready' });
