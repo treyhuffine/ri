@@ -56,7 +56,7 @@ export function useRailPlaces({
 
   return [
     ...apps,
-    // Where Home has tabs, Board is one of them (docs/home-tabs.md).
+    // Where Home has tabs, Board is one of them, and Notes & tasks is in My stuff (docs/home-tabs.md).
     ...(homeTabs ? [] : [{
       id: 'board',
       label: 'Board',
@@ -78,7 +78,7 @@ export function useRailPlaces({
       active: calendarOpen,
       shortcuts: [HOTKEYS.calendar.label],
     },
-    {
+    ...(homeTabs ? [] : [{
       id: 'documents',
       label: 'Notes & tasks',
       title: 'Notes & tasks',
@@ -86,7 +86,7 @@ export function useRailPlaces({
       onClick: openDocuments,
       active: activeView.kind === 'documents',
       shortcuts: [HOTKEYS.documents.label],
-    },
+    }]),
     {
       id: 'schedules',
       label: 'Schedules and Triggers',

@@ -137,7 +137,7 @@ const homeTab = (page: Page, name: string | RegExp) => page.getByRole('group', {
 const view = (page: Page, name: string) => page.getByRole('group', { name: 'View' }).getByRole('button', { name });
 const side = (page: Page) => page.getByRole('navigation', { name: 'Side list' });
 const where = (page: Page) => page.evaluate(() => location.pathname + location.search);
-type Home = Record<'showPanelTab' | 'openExecution' | 'resetLayout' | 'openDocument', (arg?: unknown) => void>;
+type Home = Record<'showPanelTab' | 'openExecution' | 'resetLayout' | 'openDocument' | 'openDocuments', (arg?: unknown) => void>;
 const call = (page: Page, name: keyof Home, arg?: unknown) => page.evaluate(([method, value]) => (window as unknown as { home: Home }).home[method as keyof Home](value), [name, arg] as const);
 
 it('has every list as a tab on both sides, and keeps what you pick', async () => {
@@ -245,8 +245,8 @@ it('switches to the editor, and opens on the view and the note you left', async 
   await homeTab(page, /^Board/).click();
   await homeTab(page, 'My stuff').click();
   await panel(page, 'a').getByText('Your tasks').waitFor();
-  // The side list's way there is the same page.
-  await side(page).getByRole('button', { name: 'Notes & tasks' }).click();
+  // The keys and the command for Notes & tasks go to the same page.
+  await call(page, 'openDocuments');
   await page.getByText('Editor: beans').waitFor();
   // A list asked for by name is in the lists.
   await call(page, 'showPanelTab', 'stream');
@@ -254,10 +254,42 @@ it('switches to the editor, and opens on the view and the note you left', async 
   await closed(page);
 });
 
-it('has no Board in the side list, and the number that need you on the way Home', async () => {
+it('opens on the tab you were last on, unless its address names a place', async () => {
+  const page = await open('/');
+  await panel(page, 'a').getByText('Main chat').waitFor();
+  const reopen = (path = '/') => page.goto(fixture.url + path);
+  await homeTab(page, /^Board/).click();
+  await page.getByText('The board').waitFor();
+  await reopen();
+  await page.getByText('The board').waitFor();
+  expect(await where(page)).toBe('/?home=board');
+  // My stuff on the view, and the note, you left.
+  await call(page, 'openDocument', { type: 'note', id: 'beans' });
+  await page.getByText('Editor: beans').waitFor();
+  await reopen();
+  await page.getByText('Editor: beans').waitFor();
+  // A new window starts from the last tab too. A chat's own link is still that chat, and closing it goes to the tab.
+  const other = await page.context().newPage();
+  await other.route('**/api/trpc/**', answer);
+  await other.goto(`${fixture.url}/`);
+  await other.getByText('Editor: beans').waitFor();
+  await reopen('/?session=sync');
+  await page.getByText('Page: sync').waitFor();
+  await page.getByRole('button', { name: 'Close chat' }).click();
+  await page.getByText('Editor: beans').waitFor();
+  // Coordinator is a place to be left on like the others.
+  await homeTab(page, 'Coordinator').click();
+  await panel(page, 'a').getByText('Main chat').waitFor();
+  await page.reload();
+  await panel(page, 'a').getByText('Main chat').waitFor();
+  expect(await where(page)).toBe('/');
+  await closed(page);
+});
+
+it('has no Board or Notes & tasks in the side list, and the number that need you on the way Home', async () => {
   const page = await open('/');
   await homeTab(page, 'Board, 2 need you').waitFor();
-  expect(await side(page).getByRole('button', { name: 'Board' }).count()).toBe(0);
+  expect(await side(page).getByRole('button', { name: /Board|Notes/ }).count()).toBe(0);
   // One place at a time: on Home it's on Board's tab.
   const way = side(page).getByRole('button', { name: /, home/ });
   expect(await way.getAttribute('aria-label')).not.toContain('need you');

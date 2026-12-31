@@ -92,11 +92,11 @@ The top bar sorts your chats so you can see at a glance what needs you: **Needs 
 
 When several agents have come back to you, going to each chat and back takes longer than the answers do. Home can show them all on one board instead. This is a trial for computers and tablets, and it starts off. To try it, open **Settings**, then **General**, and turn on **Three tabs**. The choice belongs to the browser or app you set it in, and turning it off puts Home back as it was.
 
-Home then has three tabs at the top of the page:
+Home then has three tabs at the top of the page, and Ri opens on the one you used last:
 
 - **Coordinator:** your main chat, with the [deck](/docs/concepts/deck) beside it.
 - **Board:** what your agents need from you. It's here instead of in the rail. The number on the tab is how many are waiting. In a chat, the number is beside your main agent at the top of the rail, and a click there takes you to Board. Each agent in the rail shows its own part of that number.
-- **My stuff:** two panels side by side, each with tabs for your tasks, notes, stream, and [areas](/docs/concepts/tasks-and-notes#areas). To write, choose **Editor** at the right, which opens [Notes & tasks](/docs/concepts/tasks-and-notes) right there, with a tab for each one you open. **Lists** brings the panels back.
+- **My stuff:** two panels side by side, each with tabs for your tasks, notes, stream, and [areas](/docs/concepts/tasks-and-notes#areas). To write, choose **Editor** at the right, which opens [Notes & tasks](/docs/concepts/tasks-and-notes) right there, with a tab for each one you open. It's here instead of in the rail. **Lists** brings the panels back.
 
 **Board** has three columns. **Needs you** holds questions an agent is stopped on and anything a chat asked for when it finished, with the quick ones first. **Finished** holds new replies that ask nothing. **Working** shows who's in the middle of something. Each card says what the chat needs, how much of your time it takes, and what your answer unblocks. **Paused** means the agent can't go on until you answer. Anything under **Needs you** stays until you answer it or mark it done, and after a day its card says how long it has waited.
 

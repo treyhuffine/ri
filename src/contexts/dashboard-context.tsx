@@ -3,7 +3,7 @@
 import { useRailCollapse } from '@/hooks/use-rail-collapse';
 import { useViewportTier } from '@/hooks/use-viewport-tier';
 
-import { createContext, useContext, useState, useCallback, useMemo, useRef, type ReactNode, useEffect } from 'react';
+import { createContext, useContext, useState, useCallback, useMemo, useRef, type ReactNode, useEffect, useLayoutEffect } from 'react';
 import { useSearchParams, usePathname } from 'next/navigation';
 import { useQuickCaptureOpen, setQuickCaptureOpen, toggleQuickCapture } from '@/lib/client/quick-capture';
 import type { Theme, ThemePreference, WorkMode, ActiveView, AnyPanelTab, DocumentRef, HomeTab, PanelId, MobileTab, Task, StreamEvent } from '@/types/dashboard';
@@ -589,7 +589,14 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   }, [team]);
 
   // ─── Home's tabs (docs/home-tabs.md) ─────────────────────
-  // Closing a chat goes back to the tab you were last on.
+  // Ri opens on the tab you were last on, unless its address names a place, and
+  // closing a chat goes back to it.
+  const opened = useRef(false);
+  useLayoutEffect(() => {
+    if (!tier || opened.current) return;
+    opened.current = true;
+    if (homeTabs && activeView.kind === 'home' && !activeView.tab) setActiveView(asLeft(lastHomeTab()), { replace: true });
+  }, [tier, homeTabs, activeView, setActiveView]);
   const onEditor = activeView.kind === 'documents';
   useEffect(() => {
     if (!homeTab) return;

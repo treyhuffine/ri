@@ -16,7 +16,7 @@ So Home answers three questions, one per tab, and nothing else is on screen whil
 
 The tabs are in a bar across the top of the page (`home-bar.tsx`), with the tab's own choices at its right: **More** on Coordinator (Code review, Terminal, and Browser, which the panels' own strips have without the trial), one agent or all of them on Board, and Lists or Editor on My stuff. So Coordinator's panels have no strips of their own. The tabs were in the middle of the top bar at first. That bar is on every screen and has no room to spare, and the tabs only mean something on Home.
 
-The rail has no Board while the trial is on, since that would be a second way to a tab. The count of chats that need you is in one place at a time: on Board's tab while you're on Home, and everywhere else on the rail's first row, your main agent, which is the way Home. That row goes where it points: to Board for the number, to its chat when the main agent has said something new or from Home itself, else back to the tab you left. The top bar's status pills and the folded rail's Agents badge step aside, and the amber number on each agent's row is Board's count for that agent (`useAgentAsks`), so they add up to the one on the tab. (A new reply counted there too at first, which made two different numbers say "need you".) The rail starts folded on all three tabs, as it does in a chat.
+The rail has no Board and no Notes & tasks while the trial is on, since each would be a second way to a tab. The count of chats that need you is in one place at a time: on Board's tab while you're on Home, and everywhere else on the rail's first row, your main agent, which is the way Home. That row goes where it points: to Board for the number, to its chat when the main agent has said something new or from Home itself, else back to the tab you left. The top bar's status pills and the folded rail's Agents badge step aside, and the amber number on each agent's row is Board's count for that agent (`useAgentAsks`), so they add up to the one on the tab. (A new reply counted there too at first, which made two different numbers say "need you".) The rail starts folded on all three tabs, as it does in a chat.
 
 The first tab is the main agent's: **Coordinator** is what it's for, and its chat's header right under that has the name and look you gave it. It was **Today** at first, which is only the deck's half.
 
@@ -30,7 +30,7 @@ Home's two panels as they've been, without the chat and the deck, which have a t
 
 The third tab was **My work** at first: Tasks, with a switch for what was beside them. That was a new layout to learn for the same lists, and it said "work" over a stream and areas that often aren't. The name is one constant (`MY_TAB_LABEL`), and the code says `mine`.
 
-**Lists | Editor**, at the right of the bar, turns the tab into the Notes & tasks page ([multi-window.md](multi-window.md)): a list at the left, and what you open in tabs. It's the same page at the same address, drawn under Home's bar, so its keys, its tabs, and links to a note work as they do anywhere. The rail's **Notes & tasks** and ⌘⇧D open it too. The tab opens on the view, and the note, you left (`asLeft`), while anything that asks for a list by name goes to the lists.
+**Lists | Editor**, at the right of the bar, turns the tab into the Notes & tasks page ([multi-window.md](multi-window.md)): a list at the left, and what you open in tabs. It's the same page at the same address, drawn under Home's bar, so its keys, its tabs, and links to a note work as they do anywhere. ⌘⇧D and **Open Notes & tasks** in ⌘K go there too. The tab opens on the view, and the note, you left (`asLeft`), while anything that asks for a list by name goes to the lists.
 
 Areas were only a sheet before. The list in it is its own component now (`areas-list.tsx`), which the sheet and this tab share.
 
@@ -91,7 +91,7 @@ A card that changes column travels there, and the cards around it close the gap 
 
 ## Addresses and state
 
-`?home=board` and `?home=mine` name the tabs, and Coordinator is Home with neither. The Editor is `/notes`, or the address of the note or task open in it, which is why `homeTabOf` counts that page as My stuff. `&chat=<id>` is the chat open over Board. They're part of `ActiveView` (`src/lib/client/active-view.ts`), so Back, Forward and reload work as they do for any screen. Moving between tabs adds a history entry. A chat over Board is one entry of its own (`boardStep`): opening it adds it, moving between chats stays in it, and closing the chat goes back over it, so Back closes the chat and nothing is left behind it. Going back takes the browser a moment, so a chat opened meanwhile gets its address after it. The task board and the calendar, which write the address over an open chat, keep that mark. Closing a chat's page returns to the tab this window was last on (`lastHomeTab`), after a reload too.
+`?home=board` and `?home=mine` name the tabs, and Coordinator is Home with neither. The Editor is `/notes`, or the address of the note or task open in it, which is why `homeTabOf` counts that page as My stuff. `&chat=<id>` is the chat open over Board. They're part of `ActiveView` (`src/lib/client/active-view.ts`), so Back, Forward and reload work as they do for any screen. Moving between tabs adds a history entry. A chat over Board is one entry of its own (`boardStep`): opening it adds it, moving between chats stays in it, and closing the chat goes back over it, so Back closes the chat and nothing is left behind it. Going back takes the browser a moment, so a chat opened meanwhile gets its address after it. The task board and the calendar, which write the address over an open chat, keep that mark. Closing a chat's page returns to the tab this window was last on (`lastHomeTab`), after a reload too. Ri opens on that tab as well, and a new window on the last one used in any. An address that names a place wins.
 
 `useDashboard()` has `homeTab` (null outside Home, and always null with the trial off or on a phone), `openHomeTab` and `showBoardChat`. Code that asks for a panel by name keeps working: `showPanelTab('tasks')` goes to My stuff, and `showPanelTab('deck')` to Coordinator.
 
@@ -112,7 +112,6 @@ Messages sent from the Board carry where they were written (`raw.sentFrom`, `boa
 
 - Do the oldest asks get answered, or only the newest few? If they sink, keep a place near the top for the oldest one. The order is newest first within a size for now.
 - Are cards answered in place? Then keep Reply. If they're mostly opened, a click can be the only way in.
-- Which tab does the day start on? Home opens on Coordinator. If you go straight to Board, it should open there when something needs you.
 - Does My stuff get opened, and on Lists or on Editor? If it's always one, drop the switch. If it's neither, drop the tab.
 
 Fewer asks reaching you at all would do more than any of this, and that's the agents' instructions, not this page.
