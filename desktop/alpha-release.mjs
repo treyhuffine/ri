@@ -121,7 +121,7 @@ export function releaseNotes({ builds, commit, server, repo, tag }) {
     '',
     '**Back up before installing.** Ri Nightly replaces your normal Ri and uses your real data, including chats, agents, and sign-ins. An older version may not open data a newer one has changed. See [Backups](https://ri.app/docs/guides/backups).',
     '',
-    'Nightly is not an update channel in Settings. Install newer nightlies by hand. Your existing Stable or Latest setting stays in place, and can offer a later release once its version is newer than this nightly.',
+    'Nightly is not an update channel in Settings. Install newer nightlies by hand. On Mac and Linux, your existing Stable or Latest setting stays in place, and can offer a later release once its version is newer than this nightly. A fresh install starts on Stable. On Windows, install newer versions by hand.',
     '',
     `To check a download, compare it with \`SHA256SUMS\`, or run \`gh attestation verify <file> --repo ${repo}\` to see the build that made it.`,
     '',

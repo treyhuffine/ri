@@ -304,6 +304,11 @@ describe('alpha.yml', () => {
     const versionStep = steps(alpha, 'build').find(step => step.name === 'Set the nightly version')!;
     expect(versionStep.if).toBe("needs.targets.outputs.nightly_version != ''");
     expect(versionStep.env!.RI_NIGHTLY_VERSION).toBe('${{ needs.targets.outputs.nightly_version }}');
+    const publisher = steps(alpha, 'build').find(step => step.name === 'Configure the normal release feed for Nightly')!;
+    expect(publisher.if).toBe("needs.targets.outputs.nightly_version != '' && runner.os != 'Windows'");
+    expect(publisher.env!.RI_RELEASE_PUBLIC_KEY).toBe('${{ vars.RI_RELEASE_PUBLIC_KEY }}');
+    expect(publisher.run).toContain('RI_RELEASE_FEED=https://releases.ri.app/');
+    expect(publisher.run).toContain('RI_RELEASE_PUBLIC_KEY_FILE=$RUNNER_TEMP/release-public.pem');
     const build = steps(alpha, 'build');
     for (const name of ['Exercise Windows install, chat, quit, reopen, upgrade and uninstall', 'Exercise macOS install and persistence', 'Exercise Linux install, persistence, AppImage and uninstall']) {
       expect(build.find(step => step.name === name)!.if).toContain("needs.targets.outputs.installer_checks == 'true'");

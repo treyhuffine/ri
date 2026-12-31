@@ -36,7 +36,7 @@ are tried again on the next night. A manual run can still rebuild a commit.
 Every scheduled run builds all five targets and enables the real installer
 checks below. It publishes only if all five jobs pass. If an installer job fails or is
 cancelled, publishing does not start and the previous preview stays in place. The release stays a GitHub
-pre-release, is never marked latest, and carries no automatic update feed.
+pre-release, is never marked latest, and adds no Nightly update feed.
 Stable and Latest are managed by the separate release workflow.
 
 Runs on the same branch are serialized without cancelling a running build.
@@ -66,8 +66,8 @@ runtime payload, not an always-on headless installation. The installer is under
 `desktop/`. GitHub requires sign-in to download Actions artifacts, even from a
 public repository. Artifacts expire after 14 days.
 
-This workflow always uses `--share`: unsigned Linux and Windows installers, and no
-update feed. On macOS it signs with the Developer ID and notarizes once the
+This workflow always uses `--share`: unsigned Linux and Windows installers. Only scheduled Mac and Linux nightlies
+include the normal trusted release feed. Manual builds carry no feed. On macOS it signs with the Developer ID and notarizes once the
 Apple secrets exist (docs/publishing.md, "The first release", step 3), then
 checks the result with `codesign --verify --deep --strict`, `spctl --assess`
 and `xcrun stapler validate` before uploading (`desktop/mac-signing.sh`).
@@ -109,7 +109,9 @@ Back up first. A newer runtime applies migrations at startup, and an older one
 refuses a database whose migration history extends beyond its own. Reinstalling
 an older app does not undo those changes. See the guide's Backups page.
 Nightly adds no Settings channel. Existing Stable or Latest settings stay in
-place, and can offer a release newer than the installed nightly.
+place on Mac and Linux, and can offer a release newer than the installed nightly.
+Fresh nightlies on those platforms carry the same feed and pinned public root
+as normal releases, defaulting to Stable. Windows keeps manual updates.
 
 ## The rolling Nightly release
 

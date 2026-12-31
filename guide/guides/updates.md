@@ -62,7 +62,7 @@ Change it in **Settings**, or from a terminal with `ri update --channel latest` 
 
 Ri Nightly replaces your normal Ri and uses your real data, including chats, agents, and sign-ins. [Back up first](/docs/guides/backups). An older version may not open data a newer one has changed.
 
-Nightly is sometimes broken and is not a channel you can select in Settings. Install newer nightlies by hand. Your existing Stable or Latest setting stays in place. It will not offer a release older than your nightly, but can offer the next release once that version ships. The download page shows the nightly version, commit, and build date.
+Nightly is sometimes broken and is not a channel you can select in Settings. Install newer nightlies by hand. On Mac and Linux, your existing Stable or Latest setting stays in place. A fresh install starts on Stable. Ri will not offer a release older than your nightly, but can offer the next release once that version ships. On Windows, install newer versions by hand. The download page shows the nightly version, commit, and build date.
 
 ## From a terminal
 

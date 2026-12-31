@@ -162,6 +162,17 @@ jobs:
             done
           ) > "$RUNNER_TEMP/dmg-volume.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/dmg-volume.pid"
+      # Nightly is not an updater channel. A fresh Mac or Linux install still
+      # follows the normal trusted Stable/Latest feed once a newer release ships.
+      - name: Configure the normal release feed for Nightly
+        if: needs.targets.outputs.nightly_version != '' && runner.os != 'Windows'
+        env:
+          RI_RELEASE_PUBLIC_KEY: ${{ vars.RI_RELEASE_PUBLIC_KEY }}
+        run: |
+          test -n "$RI_RELEASE_PUBLIC_KEY" || { echo "Add the release root public key. See docs/publishing.md."; exit 1; }
+          printf '%s\n' "$RI_RELEASE_PUBLIC_KEY" > "$RUNNER_TEMP/release-public.pem"
+          echo "RI_RELEASE_FEED=https://releases.ri.app/" >> "$GITHUB_ENV"
+          echo "RI_RELEASE_PUBLIC_KEY_FILE=$RUNNER_TEMP/release-public.pem" >> "$GITHUB_ENV"
       - name: Build desktop installers
         if: ${{ !inputs.installer_run }}
         env:
