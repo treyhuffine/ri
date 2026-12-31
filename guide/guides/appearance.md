@@ -40,7 +40,7 @@ To restore the default panels and equal widths, hover at the bottom of the divid
 
 Use the arrow keys, Home, or End to move along a rounded switch. Tabs open their panel as you move. Filters such as Unread and Working apply the focused choice when you press Space or Enter. On a task, press the selected Energy or Effort again to clear it.
 
-In a narrow file header, More actions holds the actions for revealing the file or opening it in your editor or an app.
+In a narrow file header, More actions holds the actions for revealing the file or opening it in your editor or an app. The list has the editors Ri finds on the computer, even one whose command isn't set up for the terminal: VS Code, Cursor, Antigravity, Zed, Sublime Text, and WebStorm.
 
 You can read your search and reach Clear even in a narrow Files column. The count and shortcut appear when there is room.
 
