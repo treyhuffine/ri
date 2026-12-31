@@ -8,7 +8,7 @@ Some work needs more than one thing in view. You might watch an agent on one scr
 ## Open a window
 
 - **Something in particular:** right-click an agent, chat, note, or task and choose **Open in new window**. ⌘-click does the same (Ctrl-click on Windows and Linux).
-- **A fresh one:** press ⌘N, or choose **New Window** in the **Window** menu. It opens on your Home.
+- **A fresh one:** press ⌘N, or choose **New Window** in the **File** menu. It opens on your Home.
 
 In a browser, the same clicks open a new tab.
 

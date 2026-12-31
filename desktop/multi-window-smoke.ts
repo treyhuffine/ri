@@ -116,6 +116,8 @@ void acceptance('multi-window-smoke', async fixture => {
   await shot(first, 'note-window');
   fixture.check('A note opens in its own window, signed in, named after the note and without the main window’s jobs');
 
+  const file = await fixture.app!.evaluate(({ Menu }) => Menu.getApplicationMenu()!.items[1].submenu!.items.map(item => [item.label, item.accelerator]));
+  assert.deepEqual(file, [['New Window', 'CmdOrCtrl+N'], ['', null], ['Close Window', 'CmdOrCtrl+W']], 'The File menu, beside the app’s own');
   const home = await opened(() => fixture.app!.evaluate(({ Menu, BrowserWindow }) => {
     const item = Menu.getApplicationMenu()?.getMenuItemById('ri-new-window');
     if (!item?.enabled) throw new Error('No New Window command');
