@@ -27,7 +27,8 @@ type NativeFixture = typeof globalThis & { riBackgroundAcceptance: PresentationS
 const speechBoundary = `(() => {
   const state = window.riBackgroundSpeech = { starts: 0, stops: 0, current: null };
   window.SpeechRecognition = class {
-    start() { state.starts++; state.current = this; }
+    // As a browser does, it says a moment later that it's listening. Until then Ri is starting the microphone.
+    start() { state.starts++; state.current = this; setTimeout(() => { if (state.current === this && this.onstart) this.onstart(); }); }
     stop() { state.stops++; state.current = null; if (this.onend) this.onend(); }
     abort() { this.stop(); }
   };
