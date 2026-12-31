@@ -491,7 +491,7 @@ export function NotificationsSection() {
             {telegramConns.length === 0 ? (
               <div className="space-y-3">
                 <p className="text-xs leading-normal text-muted-foreground">
-                  First connect a Telegram bot in Plugins, then come back here to pick a chat.
+                  First connect a Telegram bot in Apps, then come back here to pick a chat.
                 </p>
                 <Button
                   onClick={() => setSettingsSection('plugins')}
@@ -499,7 +499,7 @@ export function NotificationsSection() {
                   size="sm"
                   className="w-full justify-center"
                 >
-                  Go to Plugins
+                  Go to Apps
                 </Button>
               </div>
             ) : (

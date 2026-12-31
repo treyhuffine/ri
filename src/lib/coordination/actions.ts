@@ -30,7 +30,7 @@ function agentRequestReceipt(delivery: AgentDeliveryRecord) {
 export const coordinationActions = [
   defineAction({
     name: 'get_session_context',
-    description: `Describe this signed chat, its stable agent and coordinator addresses, actual harness capabilities, configured ${INTEGRATION_LABELS.singular} and browser reach, and incoming requests. Use before consulting or delegating. Addresses survive New chat. Team and internal reviewer chats use separate surfaces.`,
+    description: `Describe this signed chat, its stable agent and coordinator addresses, actual harness capabilities, configured ${INTEGRATION_LABELS.singular.toLowerCase()} access and browser reach, and incoming requests. Use before consulting or delegating. Addresses survive New chat. Team and internal reviewer chats use separate surfaces.`,
     params: {},
     handler: async (ctx) => {
       const chat = callerChat(ctx);

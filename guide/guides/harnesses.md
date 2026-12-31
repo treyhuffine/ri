@@ -117,7 +117,7 @@ On a phone, the gauge beside Search shows the same thing in one small button. On
 
 | | Claude Code | Codex | Cursor | OpenCode | Antigravity |
 | --- | --- | --- | --- | --- | --- |
-| Connectors and the agent browser in chats | Yes | Yes | No | Yes, on OpenCode 2.3 or newer | No |
+| Connected apps and the agent browser in chats | Yes | Yes | No | Yes, on OpenCode 2.3 or newer | No |
 | Works toward a goal with `/goal` | Yes | Yes | No | No | No |
 | Asks you questions and permissions in Ri | Yes | Yes | No, it follows its own permission settings | Yes | No, it follows its own permission settings |
 | Change the model in a running chat | Yes | Yes | No | Yes | No |

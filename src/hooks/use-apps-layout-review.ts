@@ -10,11 +10,10 @@ import { useStartSkill } from '@/hooks/use-start-skill';
 import { connectedAppsQuery } from '@/components/mcp-apps/catalog';
 import { isSetupTarget, libraryRoute, NO_SETUP, setupQuery, type LibraryItem } from '@/components/apps/library-model';
 import { useLibrary } from '@/components/apps/use-library';
-import { COLLECTIONS, collectionItems, discoverable, inLibrary as owned, matchesReview, primaryLabel, reviewItems, STARTER_SKILLS, type ReviewFilter, type ReviewItem } from '@/components/apps/layout-review/catalog';
+import { COLLECTIONS, collectionItems, discoverable, inLibrary as owned, matchesReview, primaryLabel, reviewFilter, reviewItems, STARTER_SKILLS, type ReviewItem } from '@/components/apps/layout-review/catalog';
 import { parseSkillFile } from '@/lib/skills/format';
 import { skillsApi } from '@/lib/api/skills';
 import { trpc, trpcClient } from '@/lib/trpc/client';
-import { INTEGRATION_LABELS } from '@/constants/integrations';
 
 export interface AppsReviewProps {
   query: Record<string, string>;
@@ -27,7 +26,7 @@ export function useAppsLayoutReview(props: AppsReviewProps) {
   const { query, navigate } = props;
   const sources = useLibrary();
   const connected = useQuery(connectedAppsQuery());
-  // Ri's own apps, which Discover offers beside connectors and skills (docs/personal-apps.md "The catalog").
+  // Ri's own apps, which Discover offers beside connected services and skills (docs/personal-apps.md "The catalog").
   const catalog = useQuery(trpc.appBuilds.catalog.queryOptions(undefined, { staleTime: 60_000 }));
   const qc = useQueryClient();
   const dashboard = useDashboard();
@@ -43,7 +42,7 @@ export function useAppsLayoutReview(props: AppsReviewProps) {
     connections: sources.connections.data?.connections, servers: sources.servers.data?.servers,
     skills: sources.skills.data?.skills, connectedApps: connected.data, catalogApps: catalog.data?.apps }),
   [sources.providers.data, sources.connections.data, sources.servers.data, sources.skills.data, connected.data, catalog.data]);
-  const filter = (['All', 'Apps', 'Skills', INTEGRATION_LABELS.plural].includes(query.filter) ? query.filter : 'All') as ReviewFilter;
+  const filter = reviewFilter(query.filter);
   const library = items.filter(owned);
   const drafts = items.filter(item => item.draft);
   const selected = items.find(item => item.key === query.item) ?? null;
@@ -126,7 +125,7 @@ export function useAppsLayoutReview(props: AppsReviewProps) {
   });
   const refresh = () => { void qc.invalidateQueries({ queryKey: trpc.integrations.pathKey() }); void qc.invalidateQueries({ queryKey: trpc.connectedApps.pathKey() }); void qc.invalidateQueries({ queryKey: SKILLS_KEY }); };
   const failures = [
-    { name: INTEGRATION_LABELS.plural, error: sources.providers.error ?? sources.connections.error, retry: refresh },
+    { name: 'Your connected services', error: sources.providers.error ?? sources.connections.error, retry: refresh },
     { name: 'Custom MCPs', error: sources.servers.error, retry: refresh },
     { name: 'Skills', error: sources.skills.error, retry: refresh },
     { name: 'Connected apps', error: connected.error, retry: () => void connected.refetch() },

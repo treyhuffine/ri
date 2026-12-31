@@ -50,7 +50,7 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: Oper
         return reply({ error: effective.auth.kind === 'bearer' ? `This ${INTEGRATION_LABELS.singular.toLowerCase()} uses a connection token. Connect it from Settings.` : `This ${INTEGRATION_LABELS.singular.toLowerCase()} does not use browser sign-in. Connect it from Settings.` }, { status: 400 });
       }
       const selectedId = typeof body.authConfigId === 'string' ? body.authConfigId : existing?.authConfigId;
-      if (existing?.authConfigId && selectedId !== existing.authConfigId) throw new Error(`Disconnect this ${INTEGRATION_LABELS.singular.toLowerCase()} before changing its OAuth app.`);
+      if (existing?.authConfigId && selectedId !== existing.authConfigId) throw new Error(`Disconnect this account before changing its OAuth app.`);
       const registered = usesRegisteredOAuth(hosted);
       const selected = registered ? await selectHostedOAuthConfig(providerId, selectedId) : undefined;
       const create = async () => {

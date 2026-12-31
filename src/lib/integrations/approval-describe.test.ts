@@ -175,7 +175,7 @@ describe('approvalNote', () => {
 
   it('tells the agent to retry exactly the approved calls, listing their arguments', () => {
     const note = approvalNote('approve', calls, 5);
-    expect(note).toMatch(/^\[Connector approval, from the app on the user's behalf\]/);
+    expect(note).toMatch(/^\[App approval, from Ri on the user's behalf\]/);
     expect(note).toContain('The user approved 2 pending google_calendar__delete_event calls (account me@example.com).');
     expect(note).toContain('Retry exactly those calls now with the same arguments.');
     expect(note).toContain('for the next 5 minutes');

@@ -25,7 +25,7 @@ it('refuses missing folders, another device and personal connector scopes', asyn
   const owner = await teamTrpc(fixture.owner.token.plaintext);
   await expect(owner.workspaces.create.mutate({ body: { name: 'Missing', cwd: path.join(fixture.home.root, 'missing') } })).rejects.toThrow(/folder/i);
   await expect(owner.workspaces.create.mutate({ body: { name: 'Wrong placement', cwd: fixture.workspace.cwd, defaultDeviceId: 'another-device' } })).rejects.toThrow(/this server/);
-  await expect(owner.workspaces.create.mutate({ body: { name: 'Connectors', cwd: fixture.workspace.cwd, integrationScopes: [{ toolkitId: 'gmail' }] } })).rejects.toThrow(/Connectors/);
+  await expect(owner.workspaces.create.mutate({ body: { name: 'Connectors', cwd: fixture.workspace.cwd, integrationScopes: [{ toolkitId: 'gmail' }] } })).rejects.toThrow(/Connected apps are not available/);
 });
 it('keeps personal creation on the same operation and ordinary setup path', async () => {
   await fixture.cleanup(); const personal = await createTestHome(); fixture.cleanup = personal.cleanup;

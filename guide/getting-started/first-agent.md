@@ -10,7 +10,7 @@ An agent knows where it works, what it may use, and what it's for, so you never 
 1. In the rail on the left, click **New agent** (the plus beside your agents).
 2. Give it a name and an icon.
 3. Under **Folders**, add the folder it works in, like a code repo or a folder of documents. A folder is optional: without one, Ri makes a folder for the agent's files.
-4. Choose which of your [Connectors](/docs/concepts/connectors) its chats may use, and whether it may use the agent browser.
+4. Choose which of your [apps](/docs/concepts/apps) its chats may use, and whether it may use the agent browser.
 5. Click **Create agent**.
 
 Then open the agent's **Setup** tab and write its **Purpose**, a sentence or two on what it's for, and any **Instructions** every chat in it should follow, like "run the tests before you say you're done". You write these once and every chat gets them. [Agents](/docs/concepts/agents) covers everything else in Setup.

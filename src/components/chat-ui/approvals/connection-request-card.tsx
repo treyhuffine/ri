@@ -394,7 +394,7 @@ function appExplanation(view: ConnectionRequestView): string {
   switch (view.kind) {
     case 'reconnect':
       return view.method === 'mcp'
-        ? `${view.label} stopped working, so the last action didn’t run. Sign in again in Settings, under Plugins, and the agent will retry.`
+        ? `${view.label} stopped working, so the last action didn’t run. Sign in again from its page in Apps, and the agent will retry.`
         : view.method === 'oauth2'
           ? `${view.account ?? view.label} stopped working, so the last action didn’t run. Sign in again and the agent will retry.`
           : `The ${view.label} key stopped working, so the last action didn’t run. Enter it again and the agent will retry.`;

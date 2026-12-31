@@ -152,24 +152,27 @@ manage tasks and notes from any project. That global install:
 - Isn't offered in the desktop app, which keeps the skills in its own home
   (docs/desktop.md).
 
-The Plugins list leaves these two out (above): they're Ri's, not the person's.
+The skills list in Apps leaves these two out (above): they're Ri's, not the person's.
 
-## Naming: Plugins
+## Naming: Apps (the Settings section id is `plugins`)
 
-The Settings section is **Plugins** (`?settings=plugins`; the old
-`?settings=integrations` still opens it, since OAuth returns and links carry
-it). It has three management tabs: **Connectors** (access to your accounts, the
-default tab), **Skills** (know-how), and **MCP servers** (custom tools). The tab labels live in one list in
-`src/components/settings/sections/plugins-section.tsx`, so renaming a kind is
-one line. The database keeps "integrations" for the connections it stores,
-which is what they are. The rail's entry is **Connect apps**, which opens
-Plugins on its Connectors tab. Links about a skill open the Skills tab
+Skills live in **Apps**, beside the apps a person connects or builds. The
+Settings section that manages them is titled **Apps** and keeps the id
+`plugins` (`?settings=plugins`, and the older `?settings=connectors` still opens
+it, since OAuth returns and links carry it). It was named Plugins until
+2026-12-08, when Ri chose Apps over Plugins (`docs/integrations-naming.md`). It
+has three management tabs: **Apps** (access to your accounts, the default tab),
+**Skills** (know-how), and **MCP servers** (custom tools). The tab labels live
+in one list in `src/components/settings/sections/plugins-section.tsx`, so
+renaming a kind is one line. The database keeps "integrations" for the
+connections it stores, which is what they are. On a personal Home the Settings
+entry opens the Apps page itself. Links about a skill open the Skills tab
 (`openSettings('plugins', { anchor: 'skills' })`).
 
-A sticky creation row sits above all three tabs: **Connect a service**, **New
+A sticky creation row sits above all three tabs: **Connect an app**, **New
 skill**, and **Add MCP server**. Tabs organize what is already installed, and
-creation actions go straight to their destination from any tab. Connect a
-service returns to the catalog and focuses search. Add MCP server opens the
+creation actions go straight to their destination from any tab. Connect an
+app returns to the catalog and focuses search. Add MCP server opens the
 form immediately, independently of catalog loading. Switching tabs retains
 unfinished form input. The desktop and mobile Create menus and Search also offer
 all three actions.
@@ -188,7 +191,8 @@ desktop and mobile Create, search, and deferred examples at 1440px, 390px, and
 320px. It intercepts setup operations with disposable records and never connects
 accounts or creates skill files. Screenshots go to `.work/plugins-layout/`.
 
-Why, as of September 2026:
+Why Plugins was the name from September to December 2026 (superseded, see
+`docs/integrations-naming.md`):
 
 - "Plugin" has become the name of the installable package across agent
   tools: Claude Code (bundles of skills, agents, hooks and MCP servers),
@@ -202,12 +206,12 @@ Why, as of September 2026:
 
 ## The builder
 
-**New skill** sits above every Plugins tab, in the main Create menu, in Search,
+**New skill** sits above every tab of the Apps settings section, on the Apps page, in the main Create menu, in Search,
 and in the Skills section of an agent's Setup tab. It starts a draft named
 `new-skill` and opens it in the builder straight away. Clicking it again
 before anything is written opens the same blank draft (nothing in the file
 and nothing said in its chats), so walking away never leaves a pile of empty
-ones. All Plugins, Create, and Search entry points share `useStartSkill`. The
+ones. All Apps, Create, and Search entry points share `useStartSkill`. The
 creation acknowledgment seeds the skill detail cache and opens the builder
 without waiting for the skill list to refetch.
 
@@ -328,7 +332,7 @@ home backups and comparisons include `skill-drafts` (`src/lib/home/`).
 
 ## Not built yet
 
-- **Global skills for Antigravity.** A **Global** skill made in Plugins
+- **Global skills for Antigravity.** A **Global** skill made in Apps
   lands in `~/.claude/skills` and `~/.agents/skills` only, and agy reads
   neither outside a project. Following the shipped skills means a marked
   copy in `~/.gemini/config/skills`, kept in step with every edit, since agy

@@ -11,8 +11,8 @@ const receipts = account('Receipts', { kind: 'server', id: 'receipts' });
 const docs = account('Docs', { kind: 'server', id: 'docs' });
 
 describe('connectAccountsQuery', () => {
-  it('opens Apps on Connectors while nothing needs you', () => {
-    expect(connectAccountsQuery([])).toEqual({ filter: 'Connectors' });
+  it('opens Apps as it is while nothing needs you, where Discover leads with familiar services', () => {
+    expect(connectAccountsQuery([])).toEqual({});
   });
 
   it('goes straight to the one page in Apps that fixes every account', () => {

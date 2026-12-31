@@ -1689,7 +1689,7 @@ const update_workspace_action = defineAction({
     '(one it is set up on, see get_workspace runOn, or null to go back to the automatic choice). ' +
     'Pass null to clear purpose or instructions. Its folder, ' +
     'scripts and files-to-copy are not editable here: they run commands or move files on the machine, so ' +
-    `they stay in the app. ${INTEGRATION_LABELS.singular} access and the browser can only be changed from the app or the local ` +
+    `they stay in Ri. ${INTEGRATION_LABELS.singular} access and the browser can only be changed in Ri or the local ` +
     'CLI, not over MCP. `integrationScopes` replaces the whole list: one entry per service, each optionally ' +
     'limited to some of the connected accounts. Goes through the app server so live sessions pick the change up.',
   params: {
@@ -1748,7 +1748,7 @@ const update_workspace_action = defineAction({
     if ((integrationScopes !== undefined || fields.browserEnabled !== undefined) && ctx.remote !== false) {
       throw new ActionError(
         'invalid_params',
-        `${INTEGRATION_LABELS.singular} access and the agent browser can only be changed from the app or the local CLI, not over MCP.`,
+        `${INTEGRATION_LABELS.singular} access and the agent browser can only be changed in Ri or the local CLI, not over MCP.`,
         'Ask the user to change it in the agent\'s Setup tab.',
       );
     }
@@ -3103,7 +3103,7 @@ const archive_execution_action = defineAction({
 const list_notification_channels_action = defineAction({
   name: 'list_notification_channels',
   description:
-    `List the user's notification channels (Telegram ${INTEGRATION_LABELS.singular.toLowerCase()}, web push, in-app). Returns each channel's id, provider, label, target config and enabled state. Use the id to bind a trigger's result digest via create_trigger / update_trigger deliver_result_to. Channels themselves are created in the app UI (Telegram linking needs an OAuth-style claim flow).`,
+    `List the user's notification channels (Telegram through a connected ${INTEGRATION_LABELS.singular.toLowerCase()}, web push, in-app). Returns each channel's id, provider, label, target config and enabled state. Use the id to bind a trigger's result digest via create_trigger / update_trigger deliver_result_to. Channels themselves are created in the app UI (Telegram linking needs an OAuth-style claim flow).`,
   params: {
     kind: z.enum(['integration', 'web_push', 'in_app']).optional(),
     providerId: z.string().min(1).optional(),

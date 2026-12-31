@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LibrarySources } from '../library-model';
-import { collectionItems, discoverable, inLibrary, itemType, matchesReview, popularItems, POPULAR_PROVIDERS, primaryLabel, reviewItems, type CatalogApp } from './catalog';
+import { collectionItems, discoverable, inLibrary, itemType, matchesReview, popularItems, POPULAR_PROVIDERS, primaryLabel, reviewFilter, reviewItems, type CatalogApp } from './catalog';
 
 const sources: LibrarySources = {
   providers: [{ id: 'google', displayName: 'Google', method: 'oauth2', configured: true }, { id: 'linear', displayName: 'Linear', method: 'api_key', configured: true }],
@@ -19,7 +19,7 @@ describe('one library across Apps', () => {
     expect(items.filter(discoverable).some(item => item.target.kind === 'mcp' || item.key === 'skill:ri:private-workflow')).toBe(false);
     expect(items.find(item => item.key === 'skill:draft:work-in-progress')).toMatchObject({ draft: true });
     expect(items.filter(discoverable).some(item => item.kind === 'skills')).toBe(true);
-    expect(itemType(items.find(item => item.key === 'mcp:company')!)).toBe('Connector');
+    expect(itemType(items.find(item => item.key === 'mcp:company')!)).toBe('App');
     expect(itemType(items.find(item => item.key === 'skill:ri:private-workflow')!)).toBe('Skill');
     expect(primaryLabel(items.find(item => item.key === 'skill:ri:private-workflow')!)).toBe('Edit skill');
     expect(primaryLabel(items.find(item => item.key === 'provider:google')!)).toBe('Manage connection');
@@ -63,7 +63,11 @@ describe('one library across Apps', () => {
     expect(matchesReview(brief, 'help me with a research question')).toBe(true);
     expect(matchesReview(brief, '', 'Skills')).toBe(true);
     expect(matchesReview(brief, '', 'Apps')).toBe(false);
-    expect(matchesReview(items.find(item => item.key === 'mcp:company')!, 'company', 'Connectors')).toBe(true);
+    // A connected service is an app, under Apps.
+    expect(matchesReview(items.find(item => item.key === 'mcp:company')!, 'company', 'Apps')).toBe(true);
+    expect(itemType(items.find(item => item.key === 'mcp:company')!)).toBe('App');
+    // A saved Discover link from before that still opens on Apps.
+    expect([reviewFilter('Connectors'), reviewFilter('Apps'), reviewFilter('Skills'), reviewFilter('nope')]).toEqual(['Apps', 'Apps', 'Skills', 'All']);
   });
   it('promotes a connection with an interface to an app', () => {
     const items = reviewItems({ ...sources, connectedApps: [{ id: 'company', name: 'Company data', toolkitName: 'Company data', available: true, account: 'Company data', sourceRef: null, icons: [], standalone: true, entrypoints: [{ name: 'home', title: 'Company data', icons: [] }], threads: [], files: [], settings: false, mentions: false, views: [], recent: [] }] });

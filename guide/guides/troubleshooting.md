@@ -39,7 +39,7 @@ You don't lose Ruby's documentation. When you type a Ruby lookup like `ri Array#
 
 **A harness shows Not connected.** Sign in again with its command, then click **Check again** in **Settings**, under **Models**. See [Harnesses](/docs/guides/harnesses).
 
-**A chat can't use your accounts.** Check the agent's **Connectors** in its **Setup**, and that the chat runs on Claude Code or Codex. Chats on other harnesses can't use Connectors yet.
+**A chat can't use your accounts.** Check the agent's **Apps** in its **Setup**, and that the chat runs on Claude Code, Codex or OpenCode 2.3 or newer. Chats on other harnesses can't use connected apps yet.
 
 **Agents stop when your laptop sleeps.** That's the computer running your Ri pausing. See [Keep Ri running on a computer that stays on](/docs/guides/always-on).
 

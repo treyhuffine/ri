@@ -6,7 +6,13 @@ import { libraryItems, type LibraryItem, type LibrarySources, type LibraryTarget
 export type CatalogApp = NonNullable<LibrarySources['catalogApps']>[number];
 
 export type Purpose = 'Work' | 'Life' | 'Create';
-export type ReviewFilter = 'All' | 'Apps' | 'Skills' | typeof INTEGRATION_LABELS.plural;
+/** Discover's types. Every service is an app, so Apps holds connected services and apps with screens alike. */
+export type ReviewFilter = 'All' | typeof INTEGRATION_LABELS.plural | 'Skills';
+export const REVIEW_FILTERS: readonly ReviewFilter[] = ['All', INTEGRATION_LABELS.plural, 'Skills'];
+/** A saved link's type. `Connectors` was its own type before every service became an app. */
+export function reviewFilter(value: string | undefined): ReviewFilter {
+  return value === 'Connectors' ? INTEGRATION_LABELS.plural : REVIEW_FILTERS.find(filter => filter === value) ?? 'All';
+}
 export type ReviewItem = Omit<LibraryItem, 'target'> & {
   target: LibraryTarget | { kind: 'catalog-skill'; id: string } | { kind: 'catalog-app'; id: string };
   purpose: Purpose;
@@ -69,7 +75,7 @@ export function inLibrary(item: ReviewItem) {
 }
 
 export function itemType(item: Pick<ReviewItem, 'kind'>) {
-  return item.kind === 'skills' ? 'Skill' : item.kind === 'apps' ? 'App' : INTEGRATION_LABELS.singular;
+  return item.kind === 'skills' ? 'Skill' : INTEGRATION_LABELS.singular;
 }
 export function primaryLabel(item: ReviewItem) {
   if (item.target.kind === 'catalog-app') return !item.added ? 'Add' : item.connectedAppId && !item.attention ? 'Open' : 'Manage';
@@ -85,8 +91,7 @@ export function matchesReview(item: Pick<ReviewItem, 'name' | 'description' | 'k
   const words = search.toLowerCase().split(/\s+/).filter(word => word && !STOP_WORDS.has(word));
   const text = `${item.name} ${item.description} ${item.keywords} ${itemType(item)}`.toLowerCase();
   return words.every(word => text.includes(word)) && (filter === 'All' ||
-    (filter === 'Apps' && item.kind === 'apps') || (filter === 'Skills' && item.kind === 'skills') ||
-    (filter === INTEGRATION_LABELS.plural && item.kind === 'connectors'));
+    (filter === 'Skills' ? item.kind === 'skills' : item.kind !== 'skills'));
 }
 export function discoverable(item: ReviewItem) {
   // Private servers and authored skills belong to the library, never the public catalog.

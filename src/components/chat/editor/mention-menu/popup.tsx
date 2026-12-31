@@ -28,7 +28,6 @@ import {
   ListFilter,
   FileText,
 } from 'lucide-react'
-import { INTEGRATION_LABELS } from '@/constants/integrations'
 import { Skeleton } from '@/components/ui/skeleton'
 import { FileIcon } from '@/components/file-icon'
 import { SourceMark } from '@/components/chat-ui/references/source-mark'
@@ -39,7 +38,7 @@ import { IssueStateIcon, PrStateIcon } from '../github-refs/state-icons'
 import { HOTKEYS } from '@/constants/commands'
 import type { SuggestionPopupRef } from '../suggestion/renderer'
 import { isSuggestionCommitKey, suggestionKindDelta, suggestionNavDelta } from '../suggestion/keys'
-import { MENTION_KINDS, mentionKind, parseMentionQuery } from './ranking'
+import { CHIP_KINDS, chipFilter, mentionKind, parseMentionQuery } from './ranking'
 import type { MentionFilter, MentionItem, MoreMentionItem } from './types'
 
 interface MentionMenuListProps {
@@ -54,10 +53,10 @@ function isCaption(item: MentionItem): item is MoreMentionItem {
   return item.kind === 'more' && item.narrowed
 }
 
-const KIND_NOUNS = { task: 'tasks', note: 'notes', agent: 'agents', file: 'files', github: 'issues or pull requests', app: 'apps', connector: 'connectors' } as const
+const KIND_NOUNS = { task: 'tasks', note: 'notes', agent: 'agents', file: 'files', github: 'issues or pull requests', app: 'apps', connector: 'connected services' } as const
 
 /** The chips above the list: every kind, then each one alone. */
-const KIND_CHIPS: readonly (MentionFilter | null)[] = [null, ...MENTION_KINDS.map((kind) => kind.filter)]
+const KIND_CHIPS: readonly (MentionFilter | null)[] = [null, ...CHIP_KINDS.map((kind) => kind.filter)]
 
 type Section = 'chatPulls' | 'filter' | 'app' | 'entity' | 'agent' | 'task' | 'note' | 'reference' | 'file' | 'github' | `ref:${string}` | `mention:${string}`
 
@@ -154,7 +153,7 @@ export const MentionMenuList = forwardRef<SuggestionPopupRef, MentionMenuListPro
     const chipsRef = useRef<HTMLDivElement>(null)
     const caption = allItems.find(isCaption)
     const parsed = parseMentionQuery(query)
-    const activeChip = KIND_CHIPS.indexOf(parsed.filter)
+    const activeChip = KIND_CHIPS.indexOf(chipFilter(parsed.filter))
     // Inside a path (`@src/`, `@backend/`) the list is files, not kinds.
     const showChips = parsed.filter !== null || !query.includes('/')
     // The arrows move the caret through a search, so only an empty one
@@ -286,7 +285,7 @@ export const MentionMenuList = forwardRef<SuggestionPopupRef, MentionMenuListPro
       if (section !== prevSection) {
         if (section !== 'filter') {
           rows.push(
-            <SectionHeader key={`hdr-${section}-${index}`} kind={section} label={item.kind === 'appMention' ? item.group : section === 'app' && parsed.filter === 'connector' ? INTEGRATION_LABELS.plural : undefined} />,
+            <SectionHeader key={`hdr-${section}-${index}`} kind={section} label={item.kind === 'appMention' ? item.group : section === 'app' && parsed.filter === 'connector' ? mentionKind('connector').label : undefined} />,
           )
         }
         prevSection = section
@@ -385,7 +384,7 @@ function FilterHint({ arrows }: { arrows: boolean }) {
   const code = (text: string) => (
     <code key={text} className="rounded bg-muted px-1 py-px font-mono text-[10px] text-foreground/80">{text}</code>
   )
-  const prefixes = MENTION_KINDS.map((kind) => kind.prefix)
+  const prefixes = CHIP_KINDS.map((kind) => kind.prefix)
   return (
     <div className="mt-0.5 flex shrink-0 flex-wrap items-center gap-x-1 gap-y-0.5 border-t border-border/60 px-2.5 pt-1.5 pb-1 text-[10.5px] text-muted-foreground/70">
       Type {prefixes.slice(0, -1).map(code)} or {code(prefixes[prefixes.length - 1])} to search one kind

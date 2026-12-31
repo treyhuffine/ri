@@ -1,4 +1,4 @@
-/** The actual library and compatible Plugins management flows, against an isolated synthetic API. */
+/** The actual library and compatible Apps settings management flows, against an isolated synthetic API. */
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -120,7 +120,7 @@ async function open(query = ''): Promise<Page> {
 }
 const card = (page: Page, name: string) => page.locator('article').filter({ has: page.getByRole('heading', { name, exact: true }) });
 
-it.each([1180, 390])('opens Apps from the Plugins settings button at %ipx', async width => {
+it.each([1180, 390])('opens Apps from the Apps settings button at %ipx', async width => {
   const page = await open('?navigation');
   try {
     await page.setViewportSize({ width, height: 900 });
@@ -128,7 +128,7 @@ it.each([1180, 390])('opens Apps from the Plugins settings button at %ipx', asyn
     await navigation.getByRole('button', { name: 'Voice', exact: true }).click();
     expect(await page.locator('[data-settings-section]').textContent()).toBe('voice');
     expect(await page.locator('[data-settings-open]').textContent()).toBe('true');
-    await navigation.getByRole('button', { name: 'Plugins', exact: true }).click();
+    await navigation.getByRole('button', { name: 'Apps', exact: true }).click();
     await expect.poll(() => page.locator('[data-settings-open]').textContent()).toBe('false');
     expect(await page.evaluate(() => (window as unknown as { views: unknown[] }).views)).toEqual([{ kind: 'apps', route: '' }]);
     expect(await page.locator('[data-settings-section]').textContent()).toBe('voice');
@@ -190,7 +190,7 @@ it('opens a managed account\'s application page in Apps, where Connect accounts 
     expect(await page.locator('[data-settings-open]').textContent()).toBe('false');
 
     // Back to the library: one Gmail card, never the source-namespaced id, and it opens the same page.
-    await page.getByRole('button', { name: /^All connectors/ }).click();
+    await page.getByRole('button', { name: /^All apps/ }).click();
     await card(page, 'Gmail').waitFor();
     expect(await card(page, 'Gmail').innerText()).toContain('Needs attention');
     expect(await page.getByText('cmpabcd_gmail', { exact: false }).count()).toBe(0);
@@ -237,10 +237,10 @@ it('keeps connections and skills usable when another catalog fails', async () =>
   } finally { await page.close(); }
 });
 
-it('retains Settings Plugins tabs, service browsing, skill creation and custom MCP navigation', async () => {
+it('retains the Apps settings tabs, service browsing, skill creation and custom MCP navigation', async () => {
   const page = await open('?settings');
   try {
-    await page.getByRole('tab', { name: 'Connectors', exact: true }).waitFor();
+    await page.getByRole('tab', { name: 'Apps', exact: true }).waitFor();
     await page.getByRole('tab', { name: 'Skills', exact: true }).click();
     await page.getByText('Weekly review', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'New skill', exact: true }).waitFor();

@@ -17,7 +17,7 @@ You'll find all of this in the agent's **Setup** tab.
 | **Purpose** | A sentence or two on what the agent is for. Its main chat keeps this in mind. |
 | **Folders** | Where it works. One folder is its primary: chats start there and follow that folder's own instructions files. They can work in every folder listed. **Make primary** changes which one leads. |
 | **Instructions** | Standing instructions every chat in this agent gets when it starts, like "run the tests before you say you're done". The agent's main chat follows them too. |
-| **Connectors** | Which of your connected accounts its chats may use. See [Connectors](/docs/concepts/connectors). |
+| **Apps** | Which of your connected accounts and your own apps its chats may use. See [Apps](/docs/concepts/apps). |
 | **Apps** | Which of your [apps](/docs/concepts/apps) it may use. |
 | **Skills** | The [skills](/docs/concepts/skills) its chats can use. |
 | **Browser** | Whether its chats may read and act on web pages, and whose sign-ins they use. |

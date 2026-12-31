@@ -241,7 +241,7 @@ describe('prepareAgentMainChatSpawn', () => {
 
     const loose = await prepare(seeded, { strictMcpIsolation: false, providerType: 'codex' });
     expect(loose.config.mcpServers!.some((s) => s.name === 'integrations')).toBe(false);
-    expect(loose.warnings.join('\n')).toContain('connectors are unavailable');
+    expect(loose.warnings.join('\n')).toContain('apps are unavailable');
   });
 
   it('with no scopes, still attaches integrations so the agent can ask for an account', async () => {

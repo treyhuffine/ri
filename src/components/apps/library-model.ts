@@ -5,7 +5,14 @@ import type { ApplicationId } from '@/lib/integrations/sources/types';
 import type { SkillSummary } from '@/lib/api/skills';
 import { APPLICATION_LOGO, integrationMeta } from '@/components/integrations/integration-meta';
 
-export type LibraryFilter = 'all' | 'apps' | 'connectors' | 'skills';
+/**
+ * What an entry is underneath. A connected service (`connectors`) and an app with screens of its
+ * own (`apps`) are both apps to the person (docs/integrations-naming.md), so the library shows and
+ * filters them together, and the code keeps them apart for where they lead.
+ */
+export type LibraryKind = 'apps' | 'connectors' | 'skills';
+/** The library's filters, in the person's words: every app, connected service or not, is under Apps. */
+export type LibraryFilter = 'all' | 'apps' | 'skills';
 export type LibraryMode = 'yours' | 'discover';
 export type LibraryTarget =
   | { kind: 'provider'; id: string }
@@ -23,7 +30,7 @@ export interface LibraryItem {
   name: string;
   description: string;
   keywords: string;
-  kind: Exclude<LibraryFilter, 'all'>;
+  kind: LibraryKind;
   target: LibraryTarget;
   providerId?: string;
   /** The brand mark to draw, when it isn't the provider's own (a managed application's). */
@@ -49,7 +56,7 @@ export interface LibrarySources {
 
 /**
  * One row per product. Provider-backed MCP servers stay under their provider.
- * Managed accounts stay under their application, as in Connectors.
+ * Managed accounts stay under their application, as on its page in Apps.
  * A connection whose server supplies an interface (docs/connected-mcp-apps.md) is an app.
  */
 export function libraryItems({ providers = [], connections = [], servers = [], skills = [], connectedApps = [] }: LibrarySources): LibraryItem[] {
@@ -111,15 +118,20 @@ export function libraryItems({ providers = [], connections = [], servers = [], s
 export function filterLibrary(items: LibraryItem[], mode: LibraryMode, filter: LibraryFilter, query: string): LibraryItem[] {
   const terms = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
   return items.filter(item => (mode === 'discover' ? item.kind === 'connectors' || !!item.providerId || !!item.connectedAppId : item.added)
-    && (filter === 'all' || item.kind === filter || (filter === 'connectors' && !!item.connectedAppId))
+    && (filter === 'all' || item.kind === filter || (filter === 'apps' && item.kind === 'connectors'))
     && terms.every(term => `${item.name} ${item.description} ${item.keywords}`.toLocaleLowerCase().includes(term)));
 }
 
 export function libraryLocation(query: Record<string, string>) {
   return { mode: query.browse === 'discover' ? 'discover' as const : 'yours' as const,
-    filter: ['apps', 'connectors', 'skills'].includes(query.filter) ? query.filter as LibraryFilter : 'all' as const,
+    filter: libraryFilter(query.filter),
     search: query.q ?? '', provider: query.provider, mcp: query.mcp,
     application: isApplicationId(query.application) ? query.application : undefined };
+}
+
+/** A saved link's filter. `connectors` was its own filter before every service became an app. */
+export function libraryFilter(value: string | undefined): LibraryFilter {
+  return value === 'apps' || value === 'connectors' ? 'apps' : value === 'skills' ? 'skills' : 'all';
 }
 
 /** No connection's page open: every key `setupQuery` sets, cleared. */

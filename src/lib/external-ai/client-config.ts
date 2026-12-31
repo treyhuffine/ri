@@ -504,7 +504,7 @@ export function aiClientSetup(kind: AiClientKind, target: AiConnectionTarget, to
       return {
         steps: [
           {
-            label: 'In the Ri you want to connect from, open Settings → Plugins → Add MCP server. Enter this Name.',
+            label: 'In the Ri you want to connect from, open Settings → Apps → Add MCP server. Enter this Name.',
             text: target.space.kind === 'personal' ? 'My Ri' : target.space.name,
           },
           { label: 'Paste this into Server URL.', text: url },

@@ -63,10 +63,12 @@ it.each(engines)('narrows the @ menu by kind with chips, arrows and typed names 
     await reset();
     await type('@');
     await shows('Take out trash');
-    expect(await chips.allInnerTexts()).toEqual(['All', 'Tasks', 'Notes', 'Agents', 'Apps', 'Connectors', 'Files', 'Issues & PRs']);
+    expect(await chips.allInnerTexts()).toEqual(['All', 'Tasks', 'Notes', 'Agents', 'Apps', 'Files', 'Issues & PRs']);
     expect(await pressed()).toBe('All');
     const hint = (await popup.innerText()).replace(/\s+/g, ' ');
-    for (const prefix of ['task:', 'note:', 'agent:', 'app:', 'connector:', 'file:', '#']) expect(hint).toContain(prefix);
+    for (const prefix of ['task:', 'note:', 'agent:', 'app:', 'file:', '#']) expect(hint).toContain(prefix);
+    // Every service is an app, so `connector:` still works but isn't offered.
+    expect(hint).not.toContain('connector:');
     expect(hint).toContain('to search one kind');
 
     // A click narrows exactly as typing the prefix does: the prefix is the text.
@@ -187,7 +189,7 @@ it.each(engines)('narrows the @ menu by kind with chips, arrows and typed names 
     expect(await sent()).toEqual([]);
 
     // Enter completes it too, for every kind a two-letter start names.
-    for (const [typed, completed, label] of [['no', '@note:', 'Search notes'], ['ag', '@agent:', 'Search agents'], ['ap', '@app:', 'Search apps'], ['co', '@connector:', 'Search connectors'], ['fi', '@file:', 'Search files'], ['pr', '@#', 'Search issues or pull requests'], ['is', '@#', 'Search issues or pull requests']]) {
+    for (const [typed, completed, label] of [['no', '@note:', 'Search notes'], ['ag', '@agent:', 'Search agents'], ['ap', '@app:', 'Search apps'], ['co', '@app:', 'Search apps'], ['fi', '@file:', 'Search files'], ['pr', '@#', 'Search issues or pull requests'], ['is', '@#', 'Search issues or pull requests']]) {
       await reset();
       await type(`@${typed}`);
       await shows(label);
@@ -224,8 +226,9 @@ it.each(engines)('narrows the @ menu by kind with chips, arrows and typed names 
     // A kind with nothing in it still shows the chips, and the arrows still work.
     await reset();
     await type('@connector:');
-    await popup.getByText('No connectors yet').waitFor();
-    expect(await pressed()).toBe('Connectors');
+    await popup.getByText('No connected services yet').waitFor();
+    // Connected services are apps: the Apps chip stands for them.
+    expect(await pressed()).toBe('Apps');
     await page.keyboard.press('ArrowRight');
     expect(await focusedChip.innerText()).toBe('Files');
     await page.keyboard.press('Enter');

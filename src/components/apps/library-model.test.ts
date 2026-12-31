@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterLibrary, isSetupOpen, libraryItems, libraryLocation, libraryRoute, NO_SETUP, setupQuery, type LibrarySources } from './library-model';
+import { filterLibrary, isSetupOpen, libraryFilter, libraryItems, libraryLocation, libraryRoute, NO_SETUP, setupQuery, type LibrarySources } from './library-model';
 
 const timestamps = { createdAt: '2026-01-01', updatedAt: '2026-01-01' };
 const source: LibrarySources = {
@@ -26,7 +26,7 @@ describe('Apps library identity and capabilities', () => {
   it('keeps interrupted setup in the library and unconnected providers in discovery only', () => {
     const rows = libraryItems({ ...source, connections: [], providers: [...source.providers!, { id: 'linear', displayName: 'Linear', method: 'mcp', configured: true }] });
     expect(filterLibrary(rows, 'yours', 'all', '').map(row => row.name)).toEqual(['Google', 'Receipts']);
-    expect(filterLibrary(rows, 'discover', 'connectors', 'linear').map(row => row.name)).toEqual(['Linear']);
+    expect(filterLibrary(rows, 'discover', 'apps', 'linear').map(row => row.name)).toEqual(['Linear']);
     expect(rows.find(row => row.name === 'Google')?.status).toBe('Finish setup');
   });
   it('shows skills beside connections', () => {
@@ -43,8 +43,9 @@ describe('Apps library identity and capabilities', () => {
     expect(rows).toHaveLength(2);
     const app = rows.find(row => row.connectedAppId === 'custom');
     expect(app).toMatchObject({kind: 'apps', view: true, chat: true, target: {kind: 'mcp', id: 'custom'}});
-    expect(filterLibrary(rows, 'yours', 'apps', '')).toEqual([app]);
-    expect(filterLibrary(rows, 'yours', 'connectors', 'Receipts')).toEqual([app]);
+    // Every service is an app: Apps lists the connected service beside the one with screens.
+    expect(filterLibrary(rows, 'yours', 'apps', '').map(row => row.key)).toEqual(['provider:google', 'mcp:custom']);
+    expect(filterLibrary(rows, 'yours', 'apps', 'Receipts')).toEqual([app]);
   });
   it('lists accounts a connection source holds as their application, beside the direct provider', () => {
     const managed = (id: string, sourceId: string, label: string, status: 'active' | 'needs_reauth') => ({ ...timestamps, ownerId: 'local', id, providerId: `${sourceId}_gmail`,
@@ -55,7 +56,7 @@ describe('Apps library identity and capabilities', () => {
     expect(rows.map(row => row.key)).toEqual(['application:gmail', 'provider:google', 'mcp:custom']);
     expect(rows[0]).toMatchObject({ name: 'Gmail', kind: 'connectors', logo: 'gmail', target: { kind: 'application', id: 'gmail' },
       added: true, attention: true, status: 'Needs attention' });
-    expect(filterLibrary(rows, 'yours', 'connectors', 'side').map(row => row.key)).toEqual(['application:gmail']);
+    expect(filterLibrary(rows, 'yours', 'apps', 'side').map(row => row.key)).toEqual(['application:gmail']);
   });
   it('keeps unavailable accounts and retired providers manageable', () => {
     const rows = libraryItems({ providers: [], connections: [{ ...timestamps, ownerId: 'local', id: 'old', providerId: 'old-service', accountId: 'work', status: 'needs_reauth', scopes: [] }] });
@@ -67,9 +68,11 @@ it('keeps catalog location and search while opening and returning from setup', (
   const query = { browse: 'discover', filter: 'connectors', q: 'work mail' };
   const opened = libraryRoute(query, { provider: 'google' });
   const location = Object.fromEntries(new URLSearchParams(opened));
-  expect(libraryLocation(location)).toMatchObject({ mode: 'discover', filter: 'connectors', search: 'work mail', provider: 'google' });
+  // A saved link from before every service became an app still lands on Apps.
+  expect(libraryLocation(location)).toMatchObject({ mode: 'discover', filter: 'apps', search: 'work mail', provider: 'google' });
   expect(libraryRoute(location, { provider: undefined })).toBe('?browse=discover&filter=connectors&q=work+mail');
   expect(libraryLocation({ filter: 'something-unknown' }).filter).toBe('all');
+  expect([libraryFilter('apps'), libraryFilter('connectors'), libraryFilter('skills'), libraryFilter(undefined)]).toEqual(['apps', 'apps', 'skills', 'all']);
   expect(libraryLocation({ application: 'gmail' }).application).toBe('gmail');
   expect(libraryLocation({ application: 'not-an-application' }).application).toBeUndefined();
 });

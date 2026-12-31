@@ -64,7 +64,7 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: Oper
       return reply({ error: e.message, code: e.code }, { status });
     }
     if (isAuthConfigRequiredError(e)) {
-      return reply({ error: 'Choose which sign-in app to use in Settings, Plugins.', code: 'auth_config_required' }, { status: 409 });
+      return reply({ error: 'Choose which sign-in app to use on its page in Apps.', code: 'auth_config_required' }, { status: 409 });
     }
     const code = isIntegrationError(e) ? e.code : undefined;
     return reply({ error: code ?? (e instanceof Error ? e.message : String(e)) }, { status: 400 });

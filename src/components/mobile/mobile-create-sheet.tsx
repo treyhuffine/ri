@@ -77,7 +77,7 @@ export function MobileCreateSheet() {
           <div className="my-3 h-px bg-border" />
 
           {!team && <div className="grid">
-            <SetupRow label="Connect a service" onClick={() => { close(); openSettings('plugins', { anchor: PLUGIN_CREATE_ANCHORS.connectService }); }} />
+            <SetupRow label="Connect an app" onClick={() => { close(); openSettings('plugins', { anchor: PLUGIN_CREATE_ANCHORS.connectService }); }} />
             <SetupRow label="New skill" disabled={newSkill.isPending} onClick={() => { close(); newSkill.start(); }} />
             <SetupRow label="Add MCP server" onClick={() => { close(); openSettings('plugins', { anchor: PLUGIN_CREATE_ANCHORS.mcpServer }); }} />
           </div>}

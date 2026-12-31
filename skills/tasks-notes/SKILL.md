@@ -34,7 +34,7 @@ An agent connected to Ri's MCP from outside Ri gets a smaller set of tools: task
 - Execution oversight: `list_executions`, `get_session_messages`, `message_agent`, `get_pending_input`, `answer_pending_input`, `delegate_work`, `archive_execution`
 - Workspaces (the user calls a workspace an "agent"): `list_workspaces`, `get_workspace`, `create_workspace`, `update_workspace`, `archive_workspace`, `list_workspace_sessions`
 - Triggers / runs: `list_triggers`, `get_trigger`, `create_trigger`, `update_trigger`, `delete_trigger`, `run_trigger`, `list_runs`, `get_run`, `cancel_run`, `reset_trigger_failures`
-- Skills (what the user builds under Plugins): `list_skills`, `get_skill`, `create_skill`, `save_skill`, `move_skill`. A new skill is a draft (`draft:<name>`), which no agent uses until it's installed. Installed, it lives in Ri (every chat Ri runs uses it), globally (`~/.claude/skills`, every agent on this computer), or in a project (an agent's repo, shared by committing it), and each has a `ref` like `ri:weekly-review`. `move_skill` installs a draft, moves an installed skill, or uninstalls it (`to: "draft"`). Install or move only when the user asks or agrees. Pass the `hash` from `get_skill` as `baseHash` to `save_skill`: the user may be editing the same skill, and a stale save is refused instead of overwriting them.
+- Skills (what the user builds in Apps): `list_skills`, `get_skill`, `create_skill`, `save_skill`, `move_skill`. A new skill is a draft (`draft:<name>`), which no agent uses until it's installed. Installed, it lives in Ri (every chat Ri runs uses it), globally (`~/.claude/skills`, every agent on this computer), or in a project (an agent's repo, shared by committing it), and each has a `ref` like `ri:weekly-review`. `move_skill` installs a draft, moves an installed skill, or uninstalls it (`to: "draft"`). Install or move only when the user asks or agrees. Pass the `hash` from `get_skill` as `baseHash` to `save_skill`: the user may be editing the same skill, and a stale save is refused instead of overwriting them.
 
 **CLI**, on the computer running Ri: `"${RI_SESSION_CLI:-$HOME/.local/bin/ri}" agent <action> [params]`. Write it exactly like that, not as bare `ri`: inside a Ri chat it is that chat's own `ri`, and anywhere else it is the one Ri installed, never another program named `ri` (macOS ships Ruby's in `/usr/bin`). Output is JSON on stdout, so pipe it to `jq`. Add `--help` after an action to see its params, or run the `describe_paths` action to confirm where Ri keeps its data on this machine.
 
@@ -118,7 +118,7 @@ Archive button for the user, so don't offer to archive or remind them. It
 refuses when the worktree holds uncommitted or unpushed work and says so. Only
 pass `force` when the user has said that work can go.
 `update_workspace` edits an agent's name, emoji, area, `purpose` and
-`instructions`. Connector access and the browser change only in the app.
+`instructions`. App access and the browser change only in Ri.
 
 A session that's `awaitingInput` is **blocked** — queued messages won't reach
 it. Use `get_pending_input` for the prompt + requestId, then

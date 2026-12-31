@@ -299,7 +299,7 @@ export async function requestConnection(input: RequestConnectionInput): Promise<
   if (!input.sessionId || !session) {
     return {
       status: 'no_chat',
-      message: 'There is no chat to show a Connect card in. Ask the user to connect it in Settings, Plugins.',
+      message: 'There is no chat to show a Connect card in. Ask the user to connect it in Settings, Apps.',
     };
   }
   const runtime = await getIntegrationRuntime();
@@ -380,7 +380,7 @@ export async function requestConnection(input: RequestConnectionInput): Promise<
   if (connections.length === 0 && isMcp) {
     return {
       status: 'unsupported',
-      message: `${match.label} is an MCP server that isn't running right now. Ask the user to check it in Settings, Plugins.`,
+      message: `${match.label} is an MCP server that isn't running right now. Ask the user to check it in Settings, Apps.`,
     };
   }
   const choices = connections.map(cardAccount);
@@ -627,7 +627,7 @@ export async function startCardSignIn(
       throw new ConnectionRequestError('failed', error instanceof Error ? error.message : String(error));
     }
   }
-  if (view.method === 'mcp') throw new ConnectionRequestError('invalid', `${view.label} connects from Settings, under Plugins.`);
+  if (view.method === 'mcp') throw new ConnectionRequestError('invalid', `${view.label} connects from Settings, under Apps.`);
   if (view.method !== 'oauth2') throw new ConnectionRequestError('invalid', `${view.label} connects with a key, not a sign-in.`);
   const runtime = await getIntegrationRuntime();
   if (view.kind === 'connect') {
@@ -705,7 +705,7 @@ function toolkitScopes(runtime: IntegrationRuntime, toolkitIds: readonly string[
 /** Connect an API-key provider with the fields typed into the card. They never touch the chat. */
 export async function connectCardWithKey(eventId: string, fields: Record<string, string>): Promise<void> {
   const { row, view } = openCard(eventId);
-  if (view.method === 'mcp') throw new ConnectionRequestError('invalid', `${view.label} connects from Settings, under Plugins.`);
+  if (view.method === 'mcp') throw new ConnectionRequestError('invalid', `${view.label} connects from Settings, under Apps.`);
   if (view.method === 'oauth2') throw new ConnectionRequestError('invalid', `${view.label} connects with a sign-in, not a key.`);
   const runtime = await getIntegrationRuntime();
   const provider = runtime.getProviders().find((p) => p.id === view.providerId);

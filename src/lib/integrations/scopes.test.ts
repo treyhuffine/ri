@@ -225,7 +225,7 @@ describe('validateIntegrationScopes', () => {
   });
 
   it('rejects unknown toolkit ids but keeps stored-unregistered ones', async () => {
-    expect(await validate([{ toolkitId: 'nope' }])).toEqual({ ok: false, error: 'unknown connector service(s): nope' });
+    expect(await validate([{ toolkitId: 'nope' }])).toEqual({ ok: false, error: 'unknown app service(s): nope' });
     expect(await validate([{ toolkitId: 'mcp_gone', accounts: [{ accountId: 'x' }] }], [{ toolkitId: 'mcp_gone' }])).toEqual({
       ok: true,
       scopes: [{ toolkitId: 'mcp_gone', accounts: [{ accountId: 'x' }] }],
