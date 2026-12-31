@@ -116,6 +116,8 @@ void acceptance('multi-window-smoke', async fixture => {
   await shot(first, 'note-window');
   fixture.check('A note opens in its own window, signed in, named after the note and without the main window’s jobs');
 
+  const file = await fixture.app!.evaluate(({ Menu }) => Menu.getApplicationMenu()!.items[1].submenu!.items.map(item => [item.label, item.accelerator]));
+  assert.deepEqual(file, [['New Window', 'CmdOrCtrl+N'], ['', null], ['Close Window', 'CmdOrCtrl+W']], 'The File menu, beside the app’s own');
   const home = await opened(() => fixture.app!.evaluate(({ Menu, BrowserWindow }) => {
     const item = Menu.getApplicationMenu()?.getMenuItemById('ri-new-window');
     if (!item?.enabled) throw new Error('No New Window command');
@@ -125,6 +127,30 @@ void acceptance('multi-window-smoke', async fixture => {
   await home.locator('aside:visible').first().waitFor();
   await shot(home, 'new-window');
   fixture.check('New Window opens Home beside the others');
+
+  // In the browser, the keys for Close Window close the tab, and the menu item still closes the window.
+  await main.getByRole('button', { name: 'More', exact: true }).first().click();
+  await main.getByRole('button', { name: 'Browser', exact: true }).click();
+  const browser = main.locator('.ri-browser');
+  const tabs = browser.getByRole('tab');
+  await browser.getByRole('button', { name: 'New tab', exact: true }).click();
+  await tabs.nth(1).waitFor();
+  const closeWindow = async (keys: boolean) => {
+    await browser.locator('.ri-browser-address').click();
+    await fixture.app!.evaluate(({ Menu, BrowserWindow }, { id, keys }) => {
+      const window = BrowserWindow.fromId(id)!;
+      Menu.getApplicationMenu()!.getMenuItemById('ri-hide-window')!.click({ triggeredByAccelerator: keys }, window, window.webContents);
+    }, { id: await nativeId(main), keys });
+  };
+  await closeWindow(true);
+  await eventually(async () => await tabs.count() === 1, 'the tab closed');
+  assert.equal(await native(main, window => window.isVisible()), true, 'The keys closed the window, not the tab');
+  await closeWindow(false);
+  await eventually(async () => !await native(main, window => window.isVisible()), 'Close Window closing the window');
+  assert.equal(await tabs.count(), 1);
+  await fixture.app!.evaluate(({ Menu }) => { const item = Menu.getApplicationMenu()!.getMenuItemById('ri-show-window')!; item.click(item, undefined, {} as never); });
+  await eventually(() => native(main, window => window.isVisible()), 'the window back');
+  fixture.check('In the browser, Close Window closes the window and its keys close the tab');
 
   await home.evaluate(href => { const link = document.createElement('a'); link.href = href; link.id = 'to-task'; link.textContent = 'Task'; link.style.cssText = 'position:fixed;z-index:9999;left:300px;top:200px'; document.body.append(link); }, `/task/${task.id}`);
   const taskWindow = await opened(() => home.locator('#to-task').click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] }));

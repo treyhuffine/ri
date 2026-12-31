@@ -96,7 +96,7 @@ remove a significant installation hurdle before broader distribution.
 
 The Windows desktop app starts the existing ordinary Node controller with an
 IPC channel. The controller keeps the existing SQLite ownership lock and
-supervises the Next server. Closing the last desktop window quits the app,
+supervises the Next server. Closing the main desktop window quits the app,
 ends that controller and closes its harnesses and terminals. IPC disconnect
 also ends the controller if the desktop helper exits unexpectedly. Forced
 shutdown uses Windows process-tree termination.

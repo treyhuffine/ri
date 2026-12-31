@@ -8,7 +8,7 @@ Some work needs more than one thing in view. You might watch an agent on one scr
 ## Open a window
 
 - **Something in particular:** right-click an agent, chat, note, or task and choose **Open in new window**. ⌘-click does the same (Ctrl-click on Windows and Linux).
-- **A fresh one:** press ⌘N, or choose **New Window** in the **Window** menu. It opens on your Home.
+- **A fresh one:** press ⌘N, or choose **New Window** in the **File** menu. It opens on your Home.
 
 In a browser, the same clicks open a new tab.
 
@@ -24,7 +24,9 @@ A message you're still writing works the same way. If a chat is open in two wind
 
 ## Close one, or quit
 
-Closing a window saves what's in it and leaves the others open. When you quit Ri, every window saves first. If one can't save, Ri tells you before anything closes.
+Closing a window saves what's in it and leaves the others open. The exception is the first window on Windows: closing it quits Ri, and all your windows come back next time.
+
+When you quit Ri, every window saves first. If one can't save, Ri tells you before anything closes.
 
 The next time you open Ri, your windows come back where you left them, with the same pages and tabs. A window you closed stays closed.
 
@@ -32,4 +34,4 @@ The next time you open Ri, your windows come back where you left them, with the 
 
 A few things happen in the window that opened first: Quick Capture from another app, what a notification opens, updates, and your own tabs in the [browser](/docs/guides/browser). In another window, Browser shows the one on your Home's computer.
 
-On a Mac, closing the first window puts it away and Ri keeps running in the menu bar. Click Ri in the Dock to bring it back. On Windows, closing it quits Ri, and all your windows come back next time.
+On a Mac, closing the first window puts it away and Ri keeps running in the menu bar. Click Ri in the Dock to bring it back.
