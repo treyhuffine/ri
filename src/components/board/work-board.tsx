@@ -13,7 +13,7 @@ import { HOTKEYS, matchesHotkey } from '@/constants/commands';
 import type { AnswerPlace } from '@/contexts/answered-context';
 import { useWorkNavigation } from '@/contexts/work-context';
 import { useActivityBuckets } from '@/hooks/use-activity-buckets';
-import { TAKE_BACK_MS, useArchiveExecution } from '@/hooks/use-archive-execution';
+import { TAKE_BACK_MS, useArchiveWithUndo } from '@/hooks/use-archive-execution';
 import { stillWaiting } from '@/hooks/use-execution';
 import { useMarkSessionRead, useMarkSessionUnread, useRailSessions, useSettleAsk, useWorkspaces } from '@/hooks/use-workspaces';
 import { startedByOfActivity } from '@/lib/sessions/activity-buckets';
@@ -272,7 +272,7 @@ function useWorkActions(finish: (key: string, answered?: string) => void) {
   const markRead = useMarkSessionRead();
   const markUnread = useMarkSessionUnread();
   const settleAsk = useSettleAsk();
-  const { archive } = useArchiveExecution({ undo: true });
+  const { archive } = useArchiveWithUndo();
   const read = (item: WorkItem) => { for (const id of unreadTabs(item)) markRead.mutate(id); };
   return {
     read,

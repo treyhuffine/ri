@@ -3,7 +3,8 @@ import { StatusBadge } from '@/components/system/status-badge';
 
 import { Button } from '@/components/system/button';
 import type { WorkspaceRecord } from '@/db/types';
-import { useArchiveExecution } from '@/hooks/use-archive-execution';
+import { useAnswerPlace } from '@/contexts/answered-context';
+import { useArchiveWithUndo } from '@/hooks/use-archive-execution';
 import { useExecutionActions, useHelpWithError, useSessionPr, type ActionState, type BaseInfo, type OpenablePr, type PrOpenSignal } from '@/hooks/use-execution-actions';
 import { apiErrorBody, apiErrorStatus, apiErrorText } from '@/lib/api/client';
 import type { ChatSessionWithExecution } from '@/lib/api/dto/records';
@@ -42,7 +43,7 @@ export function ExecutionActionBar({ session, workspace, fit = false }: Executio
     session,
     workspace?.isGit ?? false,
   );
-  const { archive, isPending: archivePending } = useArchiveExecution();
+  const { archive, isPending: archivePending } = useArchiveWithUndo(!!useAnswerPlace());
   const helpWithError = useHelpWithError(session.id);
 
   /**

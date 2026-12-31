@@ -6,7 +6,6 @@ import { toast } from 'sonner';
 import { useConfirm } from '@/components/system/confirm-dialog';
 import { archiveAnywayDialog } from '@/components/executions/uncommitted-files';
 import { requestWorkbenchView } from '@/components/executions/workbench/view-request';
-import { useAnswerPlace } from '@/contexts/answered-context';
 import { useWorkActivity, useWorkNavigation } from '@/contexts/work-context';
 import { useUndoArchive } from '@/hooks/use-execution';
 import { cachedRailSession, dirtyWorktreeOf, useArchiveSession, useBulkArchiveSessions } from '@/hooks/use-workspaces';
@@ -95,26 +94,19 @@ export function useReviewChanges() {
  *      doesn't move them. Archiving another execution leaves the view in
  *      place.
  *
- * On Board and in a chat open over it (`undo`), where one chat gives way to
- * the next, it also says so: at once, since clearing a folder away can take a
- * while, and with Undo when it's done.
- *
  * Returns `archive` (resolves `true` when the execution ended up archived,
  * `false` if the person kept it or it failed) plus the mutation's
  * `isPending` for driving button spinners.
  */
-export function useArchiveExecution({ undo }: { undo?: boolean } = {}) {
-  const qc = useQueryClient();
+export function useArchiveExecution() {
   const { mutateAsync, isPending } = useArchiveSession();
-  const { mutate: bringBack } = useUndoArchive();
-  const goesOn = !!useAnswerPlace();
-  const offersUndo = undo ?? goesOn;
   const confirm = useConfirm();
   const review = useReviewChanges();
   const leave = useLeaveArchivedChat();
 
-  const run = useCallback(
-    async ({ id, label }: ArchiveExecutionArgs): Promise<boolean> => {
+  const archive = useCallback(
+    async ({ id, executionId, workspaceId, label }: ArchiveExecutionArgs): Promise<boolean> => {
+      leave([{ id, executionId, workspaceId }]);
       const name = label?.trim();
       const failed = (err: unknown) => {
         toast.error(name ? `Couldn't archive "${name}"` : "Couldn't archive the chat", { description: errorMessage(err) });
@@ -143,27 +135,37 @@ export function useArchiveExecution({ undo }: { undo?: boolean } = {}) {
         }
       }
     },
-    [mutateAsync, confirm, review],
+    [mutateAsync, confirm, review, leave],
   );
 
-  const archive = useCallback(
+  return { archive, isPending };
+}
+
+/**
+ * {@link useArchiveExecution} where one chat gives way to the next: on Board,
+ * and in a chat open over it. It also says what went, at once, since clearing
+ * a folder away can take a while, and has Undo when it's done. With `says`
+ * false it's the plain one.
+ */
+export function useArchiveWithUndo(says = true) {
+  const qc = useQueryClient();
+  const { archive: plain, isPending } = useArchiveExecution();
+  const { mutate: bringBack } = useUndoArchive();
+  const withUndo = useCallback(
     async (chat: ArchiveExecutionArgs): Promise<boolean> => {
       const { id, executionId, label } = chat;
-      leave([chat]);
-      if (!offersUndo) return run(chat);
       // Pinned as a whole, and the rail's row for it can be another of its tabs.
       const pinned = !!cachedRailSession(qc, id, executionId)?.execution?.pinnedAt;
       const description = label?.trim() || undefined;
       const said = toast.loading('Archiving…', { description });
-      const archived = await run(chat);
+      const archived = await plain(chat);
       if (archived) toast('Archived', { id: said, description, duration: TAKE_BACK_MS, action: { label: 'Undo', onClick: () => bringBack({ id, pinned }) } });
       else toast.dismiss(said);
       return archived;
     },
-    [run, leave, offersUndo, qc, bringBack],
+    [plain, qc, bringBack],
   );
-
-  return { archive, isPending };
+  return { archive: says ? withUndo : plain, isPending };
 }
 
 /**
