@@ -12,6 +12,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { closeBrowsers, DESKTOP_SIZE, startBrowserHome, TestScreen } from '@/test/fixtures/browser-home';
 import { startTestSite, type TestSite } from '@/test/fixtures/browser-site';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
+import { PAGE_LOAD_MS } from '@/test/fixtures/browser-timeouts';
 import { setBrowserHandBack, tabControl, withAgentTurn } from './control';
 import { frontPage, getSession, tabOf } from './runtime';
 import { isRunningHidden } from './session';
@@ -612,7 +613,9 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     const screen = await open('sound', '/tone', { sound: 'on' });
     const other = await open('sound', undefined, { sound: 'on' });
     await screen.click(100, 44);
-    await screen.until('the tone', view => view.sounds.length > 3 && view.state!.playing);
+    // Tab capture and its encoder start asynchronously after the first click.
+    // Give that cold startup the existing page-start budget on slow runners.
+    await screen.until('the tone', view => view.sounds.length > 3 && view.state!.playing, PAGE_LOAD_MS);
     const [first] = screen.sounds;
     expect(first.channels).toBe(2);
     expect(first.packets).toHaveLength(3);

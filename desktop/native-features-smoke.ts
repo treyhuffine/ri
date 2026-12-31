@@ -14,7 +14,7 @@ import type { AwakeStatus } from '../src/lib/service/awake-settings';
 import { installedRuntime } from '../src/lib/service/runtime';
 import { serviceStatus } from '../src/lib/service/client';
 import { acceptance, api, bounded, eventually } from './acceptance-fixture';
-import { assertLocalIsolation, assertSameNativeWindow, localPage, settledWindowSnapshot } from './acceptance-surfaces';
+import { assertSameNativeWindow, nativeWindowSnapshot, settledWindowSnapshot } from './acceptance-surfaces';
 import { noteTitleField } from './renderer-locators';
 import { PACKAGED_STARTUP_MS } from './acceptance-readiness';
 
@@ -210,27 +210,35 @@ void acceptance('native-features-smoke', async fixture => {
       const contents = BrowserWindow.getAllWindows()[0].webContents;
       const previous = (globalThis as NativeGlobal).riNativeAcceptance.previousSettingsDocument;
       ipcMain.emit('desktop:settings-ready', { sender: contents, senderFrame: contents.mainFrame }, previous.value);
+      ipcMain.emit('desktop:settings-closed', { sender: contents, senderFrame: contents.mainFrame }, previous.value);
     });
     await menu('ri-desktop-preferences');
-    const desktopControls = await localPage(app, 'companion');
-    await desktopControls.locator('#settings:not([hidden])').waitFor();
+    const desktopControls = page.getByRole('dialog', { name: 'This computer', exact: true });
+    await desktopControls.waitFor();
+    await desktopControls.getByRole('region', { name: 'Agents on this computer', exact: true }).waitFor();
     await assertSameNativeWindow(app, beforeSettings);
-    await assertLocalIsolation(app, desktopControls, 'companion');
-    assert.equal(page.url(), url);
+    assert.equal((await nativeWindowSnapshot(app)).local.filter(view => view.visible).length, 0);
+    const publicStatus = await page.evaluate(() => window.riDesktop!.deviceSettings!({ type: 'status' }));
+    assert.equal(publicStatus.role, 'home');
+    assert.equal(publicStatus.serviceAvailable, true);
+    for (const key of ['service', 'deviceId']) assert.equal(key in publicStatus, false, `Settings must not expose ${key}`);
+    const settingsUrl = new URL(url); settingsUrl.searchParams.set('settings', 'this-computer');
+    assert.equal(page.url(), settingsUrl.href);
     assert.equal(await page.evaluate(() => performance.timeOrigin), timeOrigin, 'Desktop Settings must preserve the authenticated document');
-    assert.equal(await capture.locator('textarea').inputValue(), recoveredText, 'Opening local settings must preserve the live capture draft');
     const controlsOpen = await state();
     assert.equal(controlsOpen.filter(window => window.visible && !window.minimized).length, 1, 'Settings and the viewer must not appear as competing windows');
     assert.equal(controlsOpen.length, 1, 'Settings must not create a second native window');
     assert.equal(controlsOpen[0].id, windowId);
     assert.equal(controlsOpen[0].visible, true);
     assert.equal((await app.evaluate(() => (globalThis as NativeGlobal).riNativeAcceptance.dialogs)).length, 0);
+    await desktopControls.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.waitForURL(url);
     await menu('ri-quick-capture'); await foreground(); await capture.waitFor();
     assert.equal(await capture.locator('textarea').inputValue(), recoveredText);
     assert.equal(await page.evaluate(() => performance.timeOrigin), timeOrigin);
     await assertSameNativeWindow(app, beforeSettings);
-    fixture.check('Desktop Settings and capture share the identical native window, bounds and title bar while preserving the authenticated document, draft and local privilege boundary');
-    fixture.check('A delayed settings registration from the previous dashboard cannot swallow Desktop Settings on a note');
+    fixture.check('Desktop Settings opens in the note page and preserves the native window, authenticated document, capture draft and public status boundary');
+    fixture.check('Delayed settings registration and closure from the previous dashboard cannot replace the note page’s current Settings listener');
 
     // A genuine navigation still exercises the durable draft recovery path.
     // Settings opens from the address once the page loads. A capture opened

@@ -13,8 +13,8 @@ import { LONG_PATH, sticksOut } from '@/test/fixtures/sideways';
 import { CHAT_UI_EXAMPLES } from '@/components/chat-ui/gallery/catalog';
 import { galleryResource, isolatedGallery } from './build-chat-ui-gallery';
 
-/** Pages open at once. More saves little: they share one browser. */
-const PAGES = 4;
+/** Cold pages share one browser CPU, alongside the other file workers. */
+const PAGES = process.platform === 'darwin' ? 1 : 4;
 
 let fixture: Awaited<ReturnType<typeof browserFixture>>;
 beforeAll(async () => {
@@ -62,7 +62,7 @@ it('every chat interface fits a 320px phone, however long its text', async () =>
       await page.goto(`${fixture.url}/#example=${next.example}&state=${next.state}`);
       await page.locator('[data-gallery-example]').waitFor();
       // Its picture comes a moment later, and has a width of its own.
-      if (next.example === 'html') await page.locator('iframe[title^="Thumbnail:"]').waitFor();
+      if (next.example === 'html') await page.locator('iframe[title^="Thumbnail:"]').or(page.getByText('Open to preview', { exact: true })).waitFor();
       await page.waitForTimeout(100);
       const drawn = await sticksOut(page, '#root');
       await grow(page);

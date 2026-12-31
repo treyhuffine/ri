@@ -31,10 +31,11 @@ jobs:
         # Native builds, never cross-compiled native dependencies. Labels are
         # explicit so a change to a *-latest alias cannot silently change CPU.
         # https://docs.github.com/en/actions/reference/runners/github-hosted-runners
-        # `timeout` is each job's budget in minutes, and each platform has four
-        # jobs (desktop-target.yml). On Intel, the slowest, the tests take about
-        # 80 minutes, the build 30 and each half of the packaged-app steps 45
-        # to 50. The Apple-chip runner has 7 GB of memory, so building there
+        # `timeout` is each job's budget in minutes, and each platform has five
+        # jobs (desktop-target.yml), including two complete-suite test shards.
+        # On Intel, the slowest, the build takes 30 minutes and each half of
+        # the packaged-app steps 45 to 50. The Apple-chip runner has 7 GB of
+        # memory, so building there
         # swaps. `smoke_minutes` limits each packaged-app step and
         # `smokes_minutes` the step that runs four. A packaged first start that
         # copied the release took about 4 minutes on Apple chips and up to 14 on

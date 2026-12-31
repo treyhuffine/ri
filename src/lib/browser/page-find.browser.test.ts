@@ -65,6 +65,15 @@ describe.skipIf(!executablePath)('find on a page', () => {
     expect(await page.evaluate(() => document.body.innerHTML)).toBe(before);
   });
 
+  it('finds visible descendants and reads visibility again after the page changes', async () => {
+    await page.setContent('<div style="display:contents"><span data-hide>harbor</span></div><div style="visibility:hidden"><span style="visibility:visible">harbor</span></div><div hidden><span>harbor</span></div>');
+    expect(await find('harbor')).toEqual({ at: 1, of: 2 });
+    await page.locator('[data-hide]').evaluate(element => { (element as HTMLElement).style.display = 'none'; });
+    expect(await find('harbor')).toEqual({ at: 1, of: 1 });
+    await page.locator('[data-hide]').evaluate(element => { (element as HTMLElement).style.display = ''; });
+    expect(await find('harbor')).toEqual({ at: 2, of: 2 });
+  });
+
   it('is quick on a long page', async () => {
     await page.setContent(`<table>${Array.from({ length: 20_000 }, (_, row) => `<tr><td>Order ${row}</td><td>Harbor <i>Cafe</i></td></tr>`).join('')}</table>`);
     await page.evaluate(() => scrollTo(0, 0));

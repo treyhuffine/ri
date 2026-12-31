@@ -13,40 +13,48 @@ function findInPage(words: string, step: FindStep): FoundWords {
   const KEPT = Symbol.for('ri.find');
   type Kept = { sheet: CSSStyleSheet; node: Text | null; offset: number };
   const page = window as unknown as { [KEPT]?: Kept };
-  const roots = new Set<Document | ShadowRoot>();
+  const blocks = new WeakMap<Element, Element>();
   const nodes: Text[] = [];
   const starts: number[] = [];
   let text = '';
   let before: Element | null = null;
 
-  const blockOf = (node: Node): Element | null => {
-    let el = node.parentElement;
-    while (el?.parentElement && /^(inline|contents)/.test(getComputedStyle(el).display)) el = el.parentElement;
-    return el;
+  const blockOf = (el: Element): Element => {
+    const known = blocks.get(el);
+    if (known) return known;
+    const block = el.parentElement && /^(inline|contents)/.test(getComputedStyle(el).display) ? blockOf(el.parentElement) : el;
+    blocks.set(el, block);
+    return block;
   };
   const read = (root: Document | ShadowRoot) => {
+    // Install the sheet before the visibility reads cause layout, so the
+    // first search doesn't restyle the entire page a second time at the end.
+    if (!root.adoptedStyleSheets.includes(kept.sheet)) root.adoptedStyleSheets.push(kept.sheet);
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, node => {
       if (!(node instanceof Element)) return NodeFilter.FILTER_ACCEPT;
       if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|TEXTAREA|SELECT|IFRAME)$/i.test(node.tagName)) return NodeFilter.FILTER_REJECT;
-      return node.checkVisibility({ visibilityProperty: true }) || getComputedStyle(node).display === 'contents' || node.childElementCount ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+      // Visibility is checked on the text's parent below. Checking every
+      // table, row and cell too makes long pages stall on slower browsers.
+      // Hidden parents can also have descendants that restore visibility.
+      return NodeFilter.FILTER_ACCEPT;
     });
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (node instanceof Element) { if (node.shadowRoot) read(node.shadowRoot); continue; }
       const words = node as Text;
       if (!words.data || !words.parentElement?.checkVisibility({ visibilityProperty: true })) continue;
-      const block = blockOf(words);
+      const block = blockOf(words.parentElement);
       if (block !== before) text += '\n';
       before = block;
       nodes.push(words);
       starts.push(text.length);
       text += words.data.replace(/\s/g, ' ');
-      roots.add(root);
     }
   };
 
   for (const name of ['ri-find', 'ri-find-at']) CSS.highlights.delete(name);
   const kept: Kept = page[KEPT] ??= { sheet: new CSSStyleSheet(), node: null, offset: 0 };
   if (!words.trim()) { kept.node = null; return { at: 0, of: 0 }; }
+  if (!kept.sheet.cssRules.length) kept.sheet.replaceSync('::highlight(ri-find){background-color:#ffe27a;color:#000}::highlight(ri-find-at){background-color:#ff9a3d;color:#000}');
   read(document);
   const pattern = new RegExp(words.trim().split(/\s+/).map(word => word.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&')).join(' +'), 'giu');
   const matches = [...text.matchAll(pattern)].map(match => ({ from: match.index, to: match.index + match[0].length }));
@@ -84,8 +92,6 @@ function findInPage(words: string, step: FindStep): FoundWords {
   const one = new Highlight(at);
   one.priority = 1;
   CSS.highlights.set('ri-find-at', one);
-  kept.sheet.replaceSync('::highlight(ri-find){background-color:#ffe27a;color:#000}::highlight(ri-find-at){background-color:#ff9a3d;color:#000}');
-  for (const root of roots) if (!root.adoptedStyleSheets.includes(kept.sheet)) root.adoptedStyleSheets.push(kept.sheet);
 
   // The bar they type in covers the top of the page.
   const seen = () => { const box = at.getBoundingClientRect(); return box.top >= 64 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth; };

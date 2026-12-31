@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Attachment } from '../src/db/types';
 import { acceptance, api, eventually, hotkey, openWithHotkey } from './acceptance-fixture';
-import { noteTitleField } from './renderer-locators';
+import { noteTitleField, openNoteChat } from './renderer-locators';
 
 interface NativeDownloadState { phase: string; fileName?: string; totalBytes?: number; receivedBytes?: number; url?: string }
 type DownloadFixtureGlobal = typeof globalThis & { riDownloadAcceptance: NativeDownloadState };
@@ -64,7 +64,7 @@ void acceptance('interaction-smoke', async fixture => {
   assert.equal(await title.inputValue(), reloadTitle);
   fixture.check('Native Reload menu item retains the most recent title and reloads after save');
 
-  await page.locator('[contenteditable="true"][aria-label]').waitFor();
+  await openNoteChat(page);
   await app.evaluate(({ app, BrowserWindow }) => { BrowserWindow.getAllWindows()[0].show(); if (process.platform === 'darwin') app.focus({ steal: true }); BrowserWindow.getAllWindows()[0].focus(); });
   await page.evaluate(() => {
     const events: unknown[] = [];
@@ -72,8 +72,8 @@ void acceptance('interaction-smoke', async fixture => {
     document.addEventListener('keydown', event => events.push({ phase: 'capture', key: event.key, meta: event.metaKey, ctrl: event.ctrlKey, shift: event.shiftKey, prevented: event.defaultPrevented, target: (event.target as HTMLElement)?.tagName }), { capture: true });
     window.addEventListener('keydown', event => events.push({ phase: 'window-bubble', key: event.key, meta: event.metaKey, ctrl: event.ctrlKey, shift: event.shiftKey, prevented: event.defaultPrevented, target: (event.target as HTMLElement)?.tagName }));
   });
-  // The note page's own Back, which says so. The desktop title bar has an icon-only Back as well.
-  const pageBack = page.getByRole('button', { name: 'Back', exact: true }).filter({ hasText: 'Back' });
+  // Notes & tasks uses the app's history control in its title bar.
+  const pageBack = page.getByRole('button', { name: 'Back', exact: true });
   await pageBack.focus();
   await hotkey(page, 'focusChatInput');
   fixture.report.focusShortcut = await page.evaluate(() => ({

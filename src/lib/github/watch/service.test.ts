@@ -923,8 +923,9 @@ it('holds in any order', async () => {
     const show = () => set(pull({ checks: [check('test', test, `run-${seed}-${run}`)], mergeState: recheck ? 'UNKNOWN' : test === 'failed' ? 'UNSTABLE' : 'CLEAN' }, { headSha: sha(), state: merged ? 'MERGED' : 'OPEN' }));
     const push = () => { head++; run++; test = 'pending'; show(); };
     let watched = 0, release: (() => void) | null = null;
+    let started: (() => void) | null = null;
     agent(async turn => {
-      if (!turn.message.includes('Ri pull request watch.')) { const { held, finish } = hold(); release = finish; await held; await turn.say('Done.'); return; }
+      if (!turn.message.includes('Ri pull request watch.')) { const { held, finish } = hold(); release = finish; started?.(); await held; await turn.say('Done.'); return; }
       watched++;
       expect(stopped).toBe(false);
       expect(turn.message).toContain('> Fix what fails and merge it.');
@@ -938,7 +939,16 @@ it('holds in any order', async () => {
     const steps = [
       push, () => { if (test === 'pending') { test = roll(2) ? 'passed' : 'failed'; show(); } }, () => { if (test === 'pending') { test = roll(2) ? 'passed' : 'failed'; show(); } },
       () => { run++; test = 'pending'; show(); }, () => { recheck = !recheck; show(); }, look, look, look,
-      async () => { if (release || executor.isRunning(chat)) return; void executor.dispatch(chat, 'Something else', {}).catch(() => {}); await vi.waitFor(() => expect(release).toBeTruthy()); },
+      async () => {
+        if (release || executor.isRunning(chat)) return;
+        // The fake harness says when it starts. A busy Mac can take more
+        // than vi.waitFor's default second to deliver this queued turn.
+        await new Promise<void>((resolve, reject) => {
+          started = resolve;
+          void executor.dispatch(chat, 'Something else', {}).catch(reject);
+        });
+        started = null;
+      },
       async () => { if (release) { release(); release = null; await idle(); } },
       async () => { if (!release) executor._resetExecutorState(); },
       async () => { if (roll(6) === 0) { await act('stop_watching_pull_request', {}); stopped = true; } },

@@ -8,6 +8,20 @@ Quick navigation: [Status](#status-and-landing-boundary), [Implementation review
 
 ## Status and landing boundary
 
+### Nightly acceptance maintenance, 31 December 2026
+
+The document-page change in #253 intentionally moved notes into the full app. The version and interaction drivers now open the document chat when it is folded behind its button, and interaction uses the app's history Back control. The version driver opens the chat again after reload and still verifies recovery of document, chat, and capture drafts after rejected writes.
+
+Desktop Settings now opens over the note as the This computer dialog. The native-feature driver verifies the expected settings query parameter, unchanged document and native window, retained capture draft, and public-only device status. It replays both registration and closure from the previous document to verify that neither can replace the current listener.
+
+The voice driver waits for the complete microphone recording and scores the final transcript against its existing 8% word-error budget. A correct recording with one recognition error on the final word must not fail a separate exact-word assertion before that score is checked. Typed text preservation, cancellation, both real speech models, and helper lifetime remain checked.
+
+Two browser regressions also affected the Mac test jobs. Find avoids redundant visibility and block-style reads and installs its highlight stylesheet before reading layout, retaining the original three-second budget for 20,000 rows. The phone gallery verifies every example and state, accepting both a captured HTML thumbnail and its intentional Open to preview fallback. Macs open one page at a time so cold page compilation does not crowd out the other browser checks. The thumbnail's two-second budget stays unchanged, with slow-start and cancellation cleanup covered separately.
+
+The final Intel Tests job in that run exceeded its 150-minute budget while still progressing through the suite. The complete application suite now runs in two disjoint shards on every platform, retaining the existing job and outer test limits. Each Mac shard runs one file at a time, leaving CPU for browser interactions. Typechecking runs on one shard, and the desktop suite, render artifacts, and connector-engine suite run on the other. The randomized pull-watch test waits for its fake harness to enter a held turn, rather than assuming it starts within a one-second poll. Its 24 seeds and outer test limit remain unchanged. The browser audio check gives asynchronous tab capture the existing 30-second page-start budget instead of its 10-second event wait, retaining the stereo, Opus, mute, and per-screen routing assertions. The Browser view fixture also answers the health probe that slow socket startup triggers. Previously that probe returned 404 and failed console-error checks even when the clipboard assertions passed.
+
+An actual crash-recovery bug lost the personal tabs when Chromium opened only a blank startup tab. That placeholder cleared Ri's saved tab record before recovery could use it. Ri now restores the saved personal tabs before closing the placeholder. A regression removes Chromium's session file after a crash and verifies both saved tabs and the active tab.
+
 The native [Windows x64 preview](windows-first-version.md) has a separate
 qualification record. It runs its Home only while the app is open and has no
 login service or update feed. Historical platform qualification
