@@ -32,7 +32,7 @@ export function HomePageBar({ children }: { children?: ReactNode }) {
   const { homeTab, openHomeTab } = useDashboard();
   const needsYou = useNeedsYouCount();
   return (
-    <div data-slot="home-bar" className="flex h-10 shrink-0 items-center gap-3 border-b border-border px-3">
+    <div className="flex h-10 shrink-0 items-center gap-3 border-b border-border px-3">
       <SegmentedControl mode="choice" ariaLabel="Home" value={homeTab} onChange={openHomeTab} grow={false}
         options={[
           { value: 'today', label: HOME_TAB_LABELS.today },
