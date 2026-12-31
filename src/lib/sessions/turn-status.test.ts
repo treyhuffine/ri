@@ -154,7 +154,7 @@ describe('settling an ask without a reply', () => {
     // Another repository's, whatever its number: never this one's.
     expect(askedPulls('Merge site#41', [app])).toEqual({ pulls: [], known: false });
     for (const line of ['Merge site PR #41', 'Merge another/app#41', 'Merge another/app PR #41']) expect([line, askedPulls(line, [app])]).toEqual([line, { pulls: [], known: false }]);
-    for (const line of ['Merge PR#41', 'Merge app PR #41', 'Merge acme/app#41', 'Merge the login fix PR #41', 'OK to merge pull request #41?']) expect([line, askedPulls(line, [app])]).toEqual([line, { pulls: [app], known: true }]);
+    for (const line of ['Merge PR#41', 'Merge app PR #41', 'Merge acme/app#41', 'Merge the login fix PR #41', 'Merge the authentication PR #41', 'OK to merge pull request #41?', 'Say "merge #41": it is reviewed']) expect([line, askedPulls(line, [app])]).toEqual([line, { pulls: [app], known: true }]);
     // Moved to another owner, so recorded twice.
     expect(askedPulls('Merge #41', [app, { ...app, repo: 'old-owner/app' }])).toEqual({ pulls: [app], known: true });
     // None named: its only one, and only when merging is the whole ask.
@@ -163,17 +163,10 @@ describe('settling an ask without a reply', () => {
     expect(askedPulls('Test the login fix', [app]).pulls).toEqual([]);
   });
 
-  it('only when merging was the whole ask', async () => {
+  it('tells a merge from a merge and more, for what a card shows', async () => {
     const { asksOnlyToMerge } = await import('./turn-status');
-    for (const line of [
-      'Merge #41', 'Merge it', 'merge?', 'Review and merge the login fix', 'OK to merge PR #41?', 'Merge app#41 and site#12', 'Merge PRs #41, #42, and #43.', 'Merge #41, the login fix',
-      'Say go and I merge #41', 'Merge kit PR #14 when ready', 'Merge #41 (the login fix)', 'Can I merge these two?', 'Please review #41 and merge it',
-    ]) expect([line, asksOnlyToMerge(line)]).toEqual([line, true]);
-    for (const line of [
-      'Merge #41, then restart Ri', 'Merge #41 and deploy', 'Test the preview, then merge', 'Pick A or B before I merge', 'Try it on your phone', 'The merge failed, restart it',
-      'Merge #41 & tag v2', 'Merge #41 (also run migrations)', 'Merge #41 (170b328)', `${'check and '.repeat(16)}nothing`,
-      'Merge #41, notify QA', 'Merge #41: notify QA', 'Confirm the merge of #41 went live', 'Merge conflicts in #41 need your call', 'Merge queue is stuck on #41', "Don't merge #41 yet", 'Look at #41, it says merge',
-    ]) {
+    for (const line of ['Merge #41', 'Merge both', 'Review and merge the login fix', 'OK to merge PR #41?', 'Merge app#41 and site#12', 'Say go and I merge #41']) expect([line, asksOnlyToMerge(line)]).toEqual([line, true]);
+    for (const line of ['Merge #41, then restart Ri', 'Merge #41 and deploy', 'Test the preview, then merge', 'Pick A or B before I merge', 'Try it on your phone', 'The merge failed, restart it']) {
       expect([line, asksOnlyToMerge(line)]).toEqual([line, false]);
     }
   });

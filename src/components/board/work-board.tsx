@@ -94,7 +94,7 @@ export function WorkBoard({ chatId, agent, onShowChat }: {
     const onSent = () => {
       setReplying(null);
       // The other one still waits on you, so the card isn't done.
-      if (item === now) { hold(item.key); finish(item.key); }
+      if (item === now) { hold(item.key); finish(item.key, item.chatId); }
     };
     return <NearScreen key={item.key} estimate={CARD_HEIGHT} atOnce>
       {() => <WorkCard item={item} column={id} open={run.visible?.key === item.key} replying={replying?.key === item.key && id !== 'working'} sent={answered.has(item.key)}
@@ -217,7 +217,7 @@ function useAnswered(columns: WorkColumns) {
 }
 
 /** What a card or the open chat can do to its chat without a reply. `finish` moves the open chat on. */
-function useWorkActions(finish: (key: string) => void) {
+function useWorkActions(finish: (key: string, answered?: string) => void) {
   const markRead = useMarkSessionRead();
   const markUnread = useMarkSessionUnread();
   const settleAsk = useSettleAsk();
@@ -235,7 +235,7 @@ function useWorkActions(finish: (key: string) => void) {
         // Answered somewhere else meanwhile, or it has asked something else since, which stays.
         if (now?.at !== at) { if (now) toast('It has something new for you', { description: now.line }); return; }
         if (wasUnread) markRead.mutate(id);
-        finish(item.key);
+        finish(item.key, id);
         toast('Taken off Needs you', {
           description: line,
           duration: TAKE_BACK_MS,
@@ -309,14 +309,14 @@ function useRun(chatId: string | null, agent: { id: string; name: string } | nul
   useEffect(() => { latest.current = { chatId, run, item, visible, items, shown, everything }; });
   useEffect(() => () => { latest.current = null; }, []);
 
-  /** Done with a chat: bring up the next, or go back to the board after the last. */
-  const finish = useCallback((key: string) => {
+  /** Done with a chat: bring up the next, or go back to the board after the last. `answered` is the tab it was, when that's known: another tab you've gone to since stays. */
+  const finish = useCallback((key: string, answered?: string) => {
     const now = latest.current;
     if (!now?.run) return;
     const after = finishInRun(now.run, key);
     setRun(after);
     // You're looking at another one, which stays.
-    if (now.visible?.key !== key) return;
+    if (now.visible?.key !== key || (answered && now.chatId !== answered)) return;
     if (now.run.current !== key) {
       // One a link led to: back to the chat with the link.
       if (now.item) showChat(now.item.chatId);

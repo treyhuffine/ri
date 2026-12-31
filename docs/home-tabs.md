@@ -44,7 +44,7 @@ Areas were only a sheet before. The list in it is its own component now (`areas-
 | **Finished** | A new reply that asks nothing |
 | **Working** | A turn running |
 
-An ask stays after you've looked at it and leaves when it's answered or settled, however old it is. A day after it was asked its card says how long it has waited. The other columns' chats, once idle for longer than the **Inactive chats** setting, wait behind **Show older**, a column at a time. (Asks folded away with them at first. Half of one Home's asks were over a week old, so the fold hid the ones most in need of an answer and took them out of the count.) That's only this board's reading: read and unread stay what they are everywhere else.
+An ask stays after you've looked at it and leaves when it's answered or settled, however old it is. A day after it was asked its card says how long it has waited. The other columns' chats, once idle for longer than the **Inactive chats** setting, wait behind **Show older**, a column at a time. (Asks folded away with them at first, which hid the ones most in need of an answer and took them out of the count.) That's only this board's reading: read and unread stay what they are everywhere else.
 
 ### One agent at a time
 
@@ -84,7 +84,7 @@ A card that changes column travels there, and the cards around it close the gap 
 
 ### Asks that are already done
 
-**Done** takes a chat off Needs you without sending anything, with Undo. It's for the tab that asked, so news in another of the chat's tabs stays unread. When everything an ask names is merged or closed, its why line says so and Done shows without pointing. An ask that only wanted a merge leaves by itself ([chat-status-lines.md](chat-status-lines.md#asks-that-are-already-done)).
+**Done** takes a chat off Needs you without sending anything, with Undo. It's for the tab that asked, so news in another of the chat's tabs stays unread. When everything an ask names is merged or closed, its why line says so and Done shows without pointing. Nothing leaves by itself ([chat-status-lines.md](chat-status-lines.md#asks-that-are-already-done)).
 
 ## Addresses and state
 

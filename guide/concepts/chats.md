@@ -109,7 +109,7 @@ Cards move as your chats do. Answer one and it goes over to **Working** once its
 With a mouse, point at a card for a shorter way:
 
 - **Reply** answers right there. If the agent gave you choices, they're buttons.
-- **Done** takes it off **Needs you** without sending a message, for something you already did. If all a chat wanted was for you to merge its pull requests, it leaves by itself once they're merged.
+- **Done** takes it off **Needs you** without sending a message, for something you already did. When the pull requests a chat asked about are merged, its card says so and shows the button.
 - **Archive** puts the chat away.
 
 In the rail, the top bar, and Board, each chat counts once, however many tabs it has. Its dot shows what it most needs from you: a question in any tab first, then a new reply, then work going on. A new reply while another tab works is an amber dot with a green ring. Open the chat from any list and you land on the tab that needs you. The line on its row is what that tab's agent said. When several tabs have new replies, one that asks for something comes before one that only reports. Reading one tab leaves the others unread, and the tabs show which ones are left. **Mark as read** on a chat's row clears all its tabs.

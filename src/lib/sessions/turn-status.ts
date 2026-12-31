@@ -27,41 +27,32 @@ export interface ChatTurnStatus {
   watchId?: string;
   /**
    * When an ask was settled without a reply: the person marked it already done
-   * on Board, or Board found the pull requests it asked them to merge merged. It turns
-   * `needsYou` off, so every list reads it as no longer waiting on them.
+   * on Board. It turns `needsYou` off, so every list reads it as no longer
+   * waiting on them.
    */
   settledAt?: string;
 }
 
-/** Pull requests named in a row ("#41", "PR #41", "app#41 and site#12"), which count as one thing to merge. */
-const PULLS = /(?:\b(?:PRs?|pull requests?) ?)?[\w./-]*#\d+(?:(?:, and |, | and | & | \+ )(?:(?:PRs?|pull requests?) ?)?[\w./-]*#\d+)*/gi;
-
-/** What can come before "merge" without asking for more: "OK to", "Review and", "Say go and I'll". */
-const LEAD = String.raw`(?:(?:please|(?:review|check|approve)(?: [^,;:.()]*)? and|(?:ok(?:ay)?|ready|safe|good) (?:for (?:me|you) )?to|(?:can|could|should|shall|may) (?:I|you|we)|say (?:go|yes|ok)(?: (?:and I(?:['’]ll)?|to))?) ){0,2}`;
-/** What it can be a merge of: pull requests, "the login fix", "it". "Merge conflicts" and "Merge queue" aren't one. */
-const OBJECT = String.raw`(?: (?:(?:[\w./-]+ )?(?:#|(?:PRs?|pull requests?)\b)|(?:the|this|that|these|those|both|all|it|them|my|our|your|an?)\b)[^,;:.()]*)?`;
-const ONLY_A_MERGE = new RegExp(String.raw`^${LEAD}merge\b${OBJECT}(?:, (?:the|an?|this|my|our) [^,;:.()]*)?(?: \((?:the|an?|this|my|our) [^,;:()]*\))?[.?!]*$`, 'i');
-
-/** More than a merge to do, so a merged pull request doesn't settle it. */
-const ALSO_ASKS = /\b(then|after|once|and (?!(?:I |I['’]ll )?merge\b)\w+|deploy|release|restart|update|install|publish|test|try|pick|choose|decide|answer|confirm|tell|notify|also|run)\b|[&+]/i;
+/** More than a merge to do. */
+const ALSO_ASKS = /\b(then|after|once|and (?!(?:I |I['’]ll )?merge\b|[\w.-]+#\d)\w+|deploy|release|restart|update|install|publish|test|try|pick|choose|decide|answer)\b/i;
 
 /**
- * Whether the line asks for a merge and nothing else ("Merge #41", "Review and
- * merge the login fix", "OK to merge PR #41?"). Once that pull request is
- * merged, nothing is left to do. It has to read as one of those from start to
- * end: a line with anything more in it ("Merge #41, then restart", "Merge #41,
- * notify QA") stays until the person says so, since a missed ask costs more
- * than one that lingers.
+ * Whether a line or a button asks for a merge and nothing else ("Merge #41",
+ * "Review and merge the login fix"). It only decides what a card shows: which
+ * pull request a line without a number means, and that a button to merge one
+ * that's in has nothing left to do. It's a guess at someone's words, so it
+ * never takes an ask off anyone's list.
  */
 export function asksOnlyToMerge(line: string): boolean {
-  const said = line.trim().replace(PULLS, '#');
-  return ONLY_A_MERGE.test(said) && !ALSO_ASKS.test(said);
+  return /\bmerge\b/i.test(line) && !ALSO_ASKS.test(line);
 }
 
-/** A pull request a line names: "#12", "site#12", "acme/site#12", "PR #12", or "site PR #12". */
-const NAMED = /(?:(?:([\w./-]+) )?\b(?:PRs?|pull requests?) ?|([\w./-]*))#(\d+)\b/gi;
-/** Words before "PR #12" that aren't its repository. Any other might be, and then it has to match. */
-const NOT_A_REPO = /^(?:merge|review|approve|check|open|close|and|or|the|this|that|my|our|your|both|to|of|for|in|on|with|from|draft|new|fix|change|feature|then|after|once)$/i;
+/** A pull request a line names: "#12", "site#12", "acme/site#12", "PR #12", or "site PR #12", with the two words before "PR". */
+const NAMED = /(?:(?:(?:([\w./-]+),? )?([\w./-]+) )?\b(?:PRs?|pull requests?) ?|([\w./-]*))#(\d+)\b/gi;
+/** Words before "PR #12" that aren't its repository. */
+const NOT_A_REPO = /^(?:merge|review|approve|check|open|close|and|or|the|this|that|my|our|your|both|to|of|for|in|on|with|from|draft|new|then|after|once)$/i;
+/** What comes before a repository's name there: "Merge site PR #12", but not "the login PR #12". */
+const BEFORE_A_REPO = /^(?:merge|review|approve|check|close|and|or|in|on|from|\d+)$/i;
 
 /**
  * The pull requests an ask is about, of the ones its chat made or handed off:
@@ -71,9 +62,10 @@ const NOT_A_REPO = /^(?:merge|review|approve|check|open|close|and|or|the|this|th
  * of two, so what's left can't be judged.
  */
 export function askedPulls<T extends { repo: string; number: number }>(line: string, made: readonly T[]): { pulls: T[]; known: boolean } {
-  const named = [...line.matchAll(NAMED)].map(([, before, attached, number]) => ({
-    repo: (attached || (before && !NOT_A_REPO.test(before) ? before : '')).toLowerCase(), number: Number(number),
-  }));
+  const named = [...line.matchAll(NAMED)].map(([, lead, before = '', attached, number]) => {
+    const isRepo = before.includes('/') || (!!before && !NOT_A_REPO.test(before) && (!lead || BEFORE_A_REPO.test(lead)));
+    return { repo: (attached || (isRepo ? before : '')).toLowerCase(), number: Number(number) };
+  });
   if (!named.length) return asksOnlyToMerge(line) && made.length === 1 ? { pulls: [...made], known: true } : { pulls: [], known: false };
   const nameOf = (pull: T) => pull.repo.split('/')[1]?.toLowerCase();
   const found = named.map(({ repo, number }) => {

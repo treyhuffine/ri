@@ -1,7 +1,6 @@
 /**
  * `sessions.askPullsGet`: where the pull requests a chat's ask names stand on
- * GitHub, and the ask that settles once they're merged
- * (docs/chat-status-lines.md, "Asks that are already done").
+ * GitHub (docs/chat-status-lines.md, "Asks that are already done").
  */
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
@@ -52,24 +51,17 @@ it('reads every pull request the ask names, and a whole board in one request', a
   expect([one.asks(), two.asks()]).toEqual([true, true]);
 });
 
-it('settles an ask that was only waiting on merges, once they are all in', async () => {
-  const ask = await chat((a, b) => `Merge app#${a} and site#${b}`, ['acme/app', 'acme/site']);
-  github({ [ask.keys[0]]: 'MERGED' });
-  expect((await read(ask.id)).over).toBe(false);
-  expect(ask.asks()).toBe(true);
+it("says when everything the ask named is merged or closed, and leaves what that means to the person", async () => {
+  const both = await chat((a, b) => `Merge app#${a} and site#${b}`, ['acme/app', 'acme/site']);
+  github({ [both.keys[0]]: 'MERGED' });
+  expect((await read(both.id)).over).toBe(false);
   const { processState } = await import('@/lib/process-state');
   processState('board.askPulls', () => ({ seen: new Map() })).seen.clear();
-  github({ [ask.keys[0]]: 'MERGED', [ask.keys[1]]: 'MERGED' });
-  expect((await read(ask.id)).over).toBe(true);
-  expect(ask.asks()).toBe(false);
-});
-
-it('leaves an ask for more than the merge to the person, and one closed without merging', async () => {
   const more = await chat((a) => `Merge #${a}, then restart`, ['acme/app']);
   const closed = await chat((a) => `Merge #${a}`, ['acme/app']);
-  github({ [more.keys[0]]: 'MERGED', [closed.keys[0]]: 'CLOSED' });
-  expect([(await read(more.id)).over, (await read(closed.id)).over]).toEqual([true, true]);
-  expect([more.asks(), closed.asks()]).toEqual([true, true]);
+  github({ [both.keys[0]]: 'MERGED', [both.keys[1]]: 'MERGED', [more.keys[0]]: 'MERGED', [closed.keys[0]]: 'CLOSED' });
+  for (const { id } of [both, more, closed]) expect((await read(id)).over).toBe(true);
+  expect([both.asks(), more.asks(), closed.asks()]).toEqual([true, true, true]);
 });
 
 it("says nothing it doesn't know: hidden, not the chat's, or GitHub not answering", async () => {

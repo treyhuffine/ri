@@ -1,12 +1,11 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { getRequestKey } from '@/lib/auth/request-key';
 import { sessionAuthority, executionOperationFailure } from '@/lib/workspaces/access';
-import { chatChanges, getChatSession, settleChatTurnStatus } from '@/lib/db/queries';
+import { chatChanges, getChatSession } from '@/lib/db/queries';
 import { pullStates, type Address, type PullState } from '@/lib/github/review/github';
 import { isTeamAuthority } from '@/lib/home/authority';
 import { processState } from '@/lib/process-state';
-import { publishSessionLifecycle } from '@/lib/realtime/bus';
-import { askedPulls, asksOnlyToMerge } from '@/lib/sessions/turn-status';
+import { askedPulls } from '@/lib/sessions/turn-status';
 import { reply, type OperationContext } from '@/lib/server/operation';
 import { z as rpcZ } from 'zod/v4';
 
@@ -47,11 +46,9 @@ async function whereItStands(ref: Address): Promise<PullState | null> {
 /**
  * The pull requests a chat's ask is about, and where each stands on GitHub
  * (docs/chat-status-lines.md, "Asks that are already done"). `over` once every
- * one it names is merged or closed: there may be nothing left to do.
- *
- * This is also where Ri learns one was merged somewhere else, so an ask that
- * was only waiting on that settles here. Without GitHub there's nothing to
- * say, which is not an error: the card shows the ask as it is.
+ * one it names is merged or closed: there may be nothing left to do, which is
+ * the person's to say. Without GitHub there's nothing to tell them, which is
+ * not an error: the card shows the ask as it is.
  */
 export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: OperationContext) {
   try {
@@ -63,7 +60,6 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: Operat
     const asked = askedPulls(ask.line, chatChanges(id));
     const pulls = (await Promise.all(asked.pulls.map((ref) => whereItStands(ref).catch(() => null)))).filter((pull) => pull !== null);
     const all = asked.known && pulls.length === asked.pulls.length;
-    if (all && asksOnlyToMerge(ask.line) && pulls.every((pull) => pull.state === 'MERGED') && settleChatTurnStatus(id, ask.at, true)?.settledAt) publishSessionLifecycle(id);
     return reply({ pulls, over: all && pulls.every((pull) => pull.state !== 'OPEN') });
   } catch (err) {
     const denied = executionOperationFailure(err);
