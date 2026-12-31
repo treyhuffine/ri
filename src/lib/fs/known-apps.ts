@@ -7,8 +7,10 @@
  *    `/System/...`). When set, we skip the normal /Applications scan.
  *  - macAppName: bundle basename to look for in `/Applications` and
  *    `~/Applications`.
- *  - cliCommand: PATH binary, used as the cross-platform fallback (and
- *    the only signal on Linux/Windows since we don't probe app stores).
+ *  - cliCommand / cliAliases: launcher names to look for on PATH.
+ *  - macCliPaths: launchers inside the app bundle.
+ *  - windowsInstallNames / windowsExeNames: standard install folders and GUI executables.
+ *  - linuxCliPaths: launchers from common distro installations.
  *  - alwaysShow: include even when nothing was detected. Used for
  *    Finder/Terminal on non-mac platforms — there's always *some* file
  *    manager and terminal, even if we can't render a real icon for it.
@@ -26,6 +28,11 @@ export interface KnownApp {
   macBundlePath?: string;
   macAppName?: string;
   cliCommand?: string;
+  cliAliases?: readonly string[];
+  macCliPaths?: readonly string[];
+  windowsInstallNames?: readonly string[];
+  windowsExeNames?: readonly string[];
+  linuxCliPaths?: readonly string[];
   alwaysShow?: boolean;
   platforms?: ('darwin' | 'linux' | 'win32')[];
 }
@@ -53,12 +60,40 @@ export const KNOWN_APPS: KnownApp[] = [
   },
 
   // Editors
-  { target: 'vscode',      label: 'Open in VS Code',          macAppName: 'Visual Studio Code', cliCommand: 'code' },
-  { target: 'cursor',      label: 'Open in Cursor',           macAppName: 'Cursor',             cliCommand: 'cursor' },
-  { target: 'antigravity', label: 'Open in Antigravity',      macAppName: 'Antigravity',        cliCommand: 'antigravity' },
-  { target: 'zed',         label: 'Open in Zed',              macAppName: 'Zed',                cliCommand: 'zed' },
-  { target: 'sublime',     label: 'Open in Sublime Text',     macAppName: 'Sublime Text',       cliCommand: 'subl' },
-  { target: 'webstorm',    label: 'Open in WebStorm',         macAppName: 'WebStorm',           cliCommand: 'webstorm' },
+  {
+    target: 'vscode', label: 'Open in VS Code', macAppName: 'Visual Studio Code', cliCommand: 'code',
+    macCliPaths: ['Contents/Resources/app/bin/code'],
+    windowsInstallNames: ['Microsoft VS Code'], windowsExeNames: ['Code.exe'],
+    linuxCliPaths: ['/usr/share/code/bin/code', '/snap/bin/code'],
+  },
+  {
+    target: 'cursor', label: 'Open in Cursor', macAppName: 'Cursor', cliCommand: 'cursor',
+    macCliPaths: ['Contents/Resources/app/bin/cursor', 'Contents/Resources/app/bin/code'],
+    windowsInstallNames: ['Cursor'], windowsExeNames: ['Cursor.exe'],
+    linuxCliPaths: ['/opt/cursor/resources/app/bin/cursor', '/opt/Cursor/resources/app/bin/cursor', '/usr/share/cursor/resources/app/bin/cursor'],
+  },
+  {
+    target: 'antigravity', label: 'Open in Antigravity', macAppName: 'Antigravity IDE', cliCommand: 'antigravity-ide',
+    cliAliases: ['agy-ide'], macCliPaths: ['Contents/Resources/app/bin/antigravity-ide', 'Contents/Resources/app/bin/code'],
+    windowsInstallNames: ['Antigravity IDE'], windowsExeNames: ['Antigravity IDE.exe', 'antigravity-ide.exe'],
+    linuxCliPaths: ['/usr/share/antigravity-ide/bin/antigravity-ide', '/opt/antigravity-ide/resources/app/bin/antigravity-ide'],
+  },
+  {
+    target: 'zed', label: 'Open in Zed', macAppName: 'Zed', cliCommand: 'zed', cliAliases: ['zeditor'],
+    macCliPaths: ['Contents/MacOS/cli'], windowsInstallNames: ['Zed'], windowsExeNames: ['zed.exe'],
+    linuxCliPaths: ['/usr/bin/zeditor', '/usr/local/bin/zeditor'],
+  },
+  {
+    target: 'sublime', label: 'Open in Sublime Text', macAppName: 'Sublime Text', cliCommand: 'subl',
+    macCliPaths: ['Contents/SharedSupport/bin/subl'],
+    windowsInstallNames: ['Sublime Text', 'Sublime Text 3'], windowsExeNames: ['sublime_text.exe'],
+    linuxCliPaths: ['/opt/sublime_text/sublime_text', '/usr/bin/subl'],
+  },
+  {
+    target: 'webstorm', label: 'Open in WebStorm', macAppName: 'WebStorm', cliCommand: 'webstorm', cliAliases: ['webstorm.sh'],
+    macCliPaths: ['Contents/MacOS/webstorm'], windowsInstallNames: ['WebStorm'], windowsExeNames: ['webstorm64.exe', 'webstorm.exe'],
+    linuxCliPaths: ['/opt/webstorm/bin/webstorm.sh', '/snap/bin/webstorm'],
+  },
 ];
 
 /**

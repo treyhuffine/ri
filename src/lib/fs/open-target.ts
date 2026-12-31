@@ -5,17 +5,16 @@
  * as soon as the dispatch succeeds (we don't wait for the user to close
  * the editor).
  *
- * "Available" here means: the command for the current platform exists.
- * We don't probe the binary at request time — if the user picks an app
- * they don't have, the spawn fails quickly with ENOENT and the route
- * surfaces it as `not_installed`. That's the same fail-shape every other
- * IDE-launcher in the wild has.
+ * Editors use the same launcher resolution as the installed-app menu.
  */
 
 import { spawn } from 'node:child_process';
 import { dirname } from 'node:path';
 import { sanitizeChildEnv } from '@/lib/utils/sanitize-child-env';
 import os from 'node:os';
+import { detectInstalledApp } from './detect-apps';
+import { isEditorTarget } from './known-apps';
+import { untraced } from '@/lib/utils/untraced';
 
 export type OpenTarget =
   | 'finder'      // Reveal in default file manager
@@ -110,9 +109,10 @@ function resolveCommand(target: OpenTarget, path: string, opts?: OpenInOptions):
     case 'vscode':
     case 'cursor':
     case 'antigravity': {
-      const bin = target === 'vscode' ? 'code' : target;
+      const bin = target === 'vscode' ? 'code' : target === 'antigravity' ? 'antigravity-ide' : target;
       const gotoArgs = opts?.line ? ['--goto', gotoSuffix(path, opts)] : [path];
-      return { bin, args: withProject(gotoArgs, path, opts) };
+      const args = withProject(gotoArgs, path, opts);
+      return { bin, args: target === 'cursor' ? ['--classic', ...args] : args };
     }
 
     // Zed and Sublime accept `path:line:col` directly as a positional arg.
@@ -144,10 +144,10 @@ function resolveCommand(target: OpenTarget, path: string, opts?: OpenInOptions):
 function spawnDetached(bin: string, args: string[]): Promise<OpenInTargetResult> {
   return new Promise((resolve) => {
     try {
-      const child = spawn(bin, args, {
+      const child = spawn(untraced(bin), args, {
         detached: true,
         stdio: 'ignore',
-        env: sanitizeChildEnv(),
+        env: sanitizeChildEnv({ ELECTRON_RUN_AS_NODE: undefined }),
       });
 
       // Spawn errors fire async (e.g. ENOENT when the binary isn't
@@ -194,6 +194,13 @@ export async function openInTarget(
       reason: 'unsupported',
       message: `${target} isn't supported on ${os.platform()}`,
     };
+  }
+  if (isEditorTarget(target)) {
+    const app = await detectInstalledApp(target);
+    if (!app?.command) {
+      return { ok: false, reason: 'not_installed', message: `The ${target} editor could not be found.` };
+    }
+    cmd.bin = app.command;
   }
   return spawnDetached(cmd.bin, cmd.args);
 }
