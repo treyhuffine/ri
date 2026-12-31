@@ -60,7 +60,7 @@ The first version put the answer on every card at once: a reply box, buttons, pi
 
 - **At rest:** whose chat it is and how big the ask is (Stopped, Quick, Few min, Long) with its age after a day, what it asks or says, and one line of why. Finished and Working cards show their age instead of a size.
 - **Pointed at, or tabbed into:** Reply, Done, and Archive take the place of the size. Nothing else moves.
-- **Replying:** that card opens to the agent's own options or next step as buttons, the pull requests the ask names with their checks, and a box. One stopped on a question shows the chat's own question. Opening another closes it. What you typed stays (this tab's `sessionStorage`), a question's answer too, until it's sent. The answer goes to the chat you opened it for, even if another of that chat's tabs comes to be the one behind the card meanwhile. An agent stopped on several questions gets them one after another.
+- **Replying:** that card opens to the agent's own options or next step as buttons, the pull requests the ask names with their checks, and a box. One stopped on a question shows the chat's own question. Opening another closes it. What you typed stays until it's sent: a reply through a reload (this tab's `sessionStorage`), a question's answer while the page is open. The answer goes to the chat you opened it for, even if another of that chat's tabs comes to be the one behind the card meanwhile. An agent stopped on several questions gets them one after another.
 - **A click:** the chat slides over the board, whole. It's the same chat as beside an agent (`AgentBesideChat`).
 
 A touch screen has no pointing, so there a card opens its chat.

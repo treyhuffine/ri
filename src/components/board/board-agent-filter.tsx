@@ -8,7 +8,7 @@ import { useDashboard } from '@/contexts/dashboard-context';
 import type { WorkspaceWithCounts } from '@/db/types';
 import { useActivityBuckets } from '@/hooks/use-activity-buckets';
 import { useWorkspaces } from '@/hooks/use-workspaces';
-import { agentsOnBoard, workColumns } from '@/lib/sessions/work-board';
+import { agentsOnBoard, boardColumns } from '@/lib/sessions/work-board';
 
 const ALL = 'all';
 
@@ -27,18 +27,18 @@ export function useBoardAgent(): WorkspaceWithCounts | null {
  */
 export function BoardAgentFilter() {
   const { setBoardAgentId } = useDashboard();
-  const { recent } = useActivityBuckets();
+  const { recent, all } = useActivityBuckets();
   const { data: agents } = useWorkspaces({ status: 'active' });
   const shown = useBoardAgent();
   const listed = useMemo(() => {
-    const here = agentsOnBoard(workColumns(recent));
+    const here = agentsOnBoard(boardColumns(recent, all));
     // The one picked stays in the list once its last chat has left the board.
     if (shown && !here.some(({ id }) => id === shown.id)) here.push({ id: shown.id, needsYou: 0 });
     return here.flatMap(({ id, needsYou }) => {
       const agent = agents?.find((other) => other.id === id);
       return agent ? [{ agent, needsYou }] : [];
     });
-  }, [recent, agents, shown]);
+  }, [recent, all, agents, shown]);
   // With one agent there's nothing to pick.
   if (listed.length < 2 && !shown) return null;
   return (

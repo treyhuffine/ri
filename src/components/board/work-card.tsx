@@ -19,7 +19,7 @@ import { useTouchFirst } from '@/hooks/use-touch-first';
 import type { AskPulls, BoardCard } from '@/lib/api/sessions';
 import { chatTitle, placeholderTitleClass } from '@/lib/sessions/chat-title';
 import { asksOnlyToMerge } from '@/lib/sessions/turn-status';
-import { askSize, type AskSize, type BoardColumnId, type WorkItem } from '@/lib/sessions/work-board';
+import { askedAt, askSize, type AskSize, type BoardColumnId, type WorkItem } from '@/lib/sessions/work-board';
 import { formatCompactRelative } from '@/lib/utils/relative-time';
 import { latestActivityAt } from '@/lib/utils/session-sort';
 import { cn } from '@/lib/utils';
@@ -78,10 +78,10 @@ export function WorkCard({ item, column, open, replying, sent, onOpen, onReplyin
   const { turnStatus, pending, chatId } = item;
   const idle = column !== 'working';
   const { data } = useBoardCard(item, idle);
-  const reply = useCardReply(chatId);
+  const reply = useCardReply();
   const controls = idle && !sent && !replying;
   const send = async (text: string) => {
-    await reply.mutateAsync(text);
+    await reply.mutateAsync({ chatId, text, to: askedAt(item) });
     onSent();
   };
 

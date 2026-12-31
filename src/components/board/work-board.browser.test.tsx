@@ -90,6 +90,8 @@ afterAll(async () => { await fixture?.close(); });
 const LONG = 'a-name-with-no-spaces-in-it-at-all-'.repeat(8);
 interface Row { id: string; label: string; turnStatus: ChatTurnStatus | null; lastActivityAt: string; lastOutcomeEventAt: string | null; lastViewedAt: string | null; [key: string]: unknown }
 interface Sent { id: string; content: string; sentFrom?: string }
+/** The IDs messages came with, in order. The same one twice is the same message. */
+let eventIds: string[];
 let rows: Row[];
 let agents: { id: string; name: string; attachments: []; emoji: string; areaId: null }[];
 let pending: Set<string>;
@@ -97,6 +99,7 @@ let running: Set<string>;
 let sent: Sent[];
 let answered: unknown[];
 let failSend: boolean;
+let failSettle: boolean;
 /** Its agent takes a while to start: the message is in, and nothing runs yet. */
 let startsLate: boolean;
 let cards: Record<string, object>;
@@ -132,7 +135,9 @@ beforeEach(() => {
   pending = new Set(['seeds']);
   running = new Set(['tests']);
   sent = [];
+  eventIds = [];
   answered = [];
+  failSettle = false;
   unknown = [];
   errors.length = 0;
   failSend = false;
@@ -165,9 +170,10 @@ async function home(route: Route) {
     case 'sessions.boardCardGet': return reply(cards[id] ?? { lastReply: null, nextStep: null, decision: null });
     case 'sessions.askPullsGet': return reply(asked[id] ?? { pulls: [], over: false });
     case 'sessions.runtimeStatusGet': return reply({ canAnswer: true, canApprove: true });
-    case 'sessions.pendingInputGet': return reply(pending.has(id) ? ['Which tomato goes in the second bed?', ...alsoPending].map((question, n) => ({ kind: 'question', requestId: `q${n + 1}`, sessionId: id, toolUseId: `t${n + 1}`, originalInput: {}, createdAt: day(4), questions: [{ header: 'Tomatoes', question, options: [{ label: 'Sungold' }, { label: 'San Marzano' }] }] })) : []);
+    case 'sessions.pendingInputGet': return reply(pending.has(id) ? ['Which tomato goes in the second bed?', ...alsoPending].map((question) => ({ kind: 'question', requestId: question, sessionId: id, toolUseId: question, originalInput: {}, createdAt: day(4), questions: [{ header: 'Tomatoes', question, options: [{ label: 'Sungold' }, { label: 'San Marzano' }] }] })) : []);
     case 'sessions.pendingInputRequestIdPost': answered.push(input.body); if (!alsoPending.pop()) take(id); return reply({ ok: true });
     case 'sessions.messagesPost':
+      eventIds.push(input.body.id);
       if (failSend) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { message: 'The Home is asleep', code: -32603, data: { code: 'INTERNAL_SERVER_ERROR', httpStatus: 500 } } }) });
       sent.push({ id, content: input.body.content, sentFrom: input.body.sentFrom }); take(id);
       await slow;
@@ -175,6 +181,7 @@ async function home(route: Route) {
     case 'sessions.readPost': Object.assign(find(id), { lastViewedAt: day(0) }); return reply({ ok: true });
     case 'sessions.settleAskPost': {
       const chat = find(id);
+      if (failSettle) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { message: 'The Home is asleep', code: -32603, data: { code: 'INTERNAL_SERVER_ERROR', httpStatus: 500 } } }) });
       if (chat.turnStatus?.at === input.body.at) chat.turnStatus = { ...chat.turnStatus!, needsYou: !input.body.settled };
       return reply({ turnStatus: chat.turnStatus });
     }
@@ -360,6 +367,24 @@ it('keeps your words when a reply fails, or the page reloads', async () => {
   await box.press('Enter');
   await column(page, 'Working').getByRole('article', { name: 'Coffee shop: Landing page' }).waitFor();
   expect(sent).toHaveLength(1);
+  // The same message both times, so one that had landed isn't there twice. The same word to its next question is a new one.
+  failSend = true;
+  running.delete('page');
+  Object.assign(find('page'), ask('Merge PR #13 too?', 0));
+  await changed(page);
+  box = await reply(page, 'Landing page');
+  await box.fill('Yes');
+  await box.press('Enter');
+  await expect.poll(() => eventIds.length).toBe(3);
+  failSend = false;
+  Object.assign(find('page'), ask('Delete the branch?', 0));
+  await page.reload();
+  box = await reply(page, 'Landing page');
+  await card(page, 'Landing page').getByText('Delete the branch?').waitFor();
+  await box.press('Enter');
+  await expect.poll(() => eventIds.length).toBe(4);
+  expect(eventIds[1]).toBe(eventIds[0]);
+  expect(new Set(eventIds).size).toBe(3);
   await closed(page);
 });
 
@@ -408,6 +433,12 @@ it('takes an ask off without a reply, and puts it back', async () => {
   await card(page, 'Fix the sync').getByRole('button', { name: 'Open the PR, or test it first?' }).click();
   await page.locator('[data-board-chat]').getByRole('button', { name: 'Done' }).click();
   await chat(page, 'page').waitFor();
+  // When the Home doesn't take it, you stay where you are, and the ask does too.
+  failSettle = true;
+  await page.locator('[data-board-chat]').getByRole('button', { name: 'Done' }).click();
+  await page.getByText("Couldn't update the chat").waitFor();
+  await chat(page, 'page').waitFor();
+  await column(page, 'Needs you').getByRole('article', { name: 'Coffee shop: Landing page' }).waitFor();
   await closed(page);
 });
 
@@ -471,11 +502,14 @@ it('comes back with Back after the full view, and picks up at the same chat afte
 
 it('keeps replies gone quiet for a week behind one line, and never an ask', async () => {
   const week = 24 * 9;
-  rows.push(row('ages', 'Old ask', week, ask('Pick a name', week)), row('gone', 'Old reply', week, unread(week)));
+  rows.push(row('ages', 'Old ask', week, { ...garden, ...ask('Pick a name', week) }), row('gone', 'Old reply', week, unread(week)));
   const page = await open();
   // An ask is yours until it's dealt with, so it stays, counts, and says how long it has waited.
-  await card(page, 'Old ask').getByText('Quick · 1w').waitFor();
+  await page.getByRole('article', { name: 'Garden club: Old ask' }).getByText('Quick · 1w').waitFor();
   await tab(page, 'Board, 5 need you').waitFor();
+  await agentMenu(page, 'All agents').click();
+  await page.getByRole('menuitemradio', { name: 'Garden club, 1 needs you' }).waitFor();
+  await page.keyboard.press('Escape');
   expect(await column(page, 'Needs you').getByRole('button', { name: /older/ }).count()).toBe(0);
   expect(await titles(page, 'Finished')).not.toContain('Old reply');
   await column(page, 'Finished').getByRole('button', { name: 'Show 1 older' }).click();
@@ -530,6 +564,23 @@ it('archives the chat on screen, not the one whose link opened it, and goes back
   await closed(page);
 });
 
+it('stays on a chat a link led to when an answer sent before that lands', async () => {
+  let land = () => {};
+  slow = new Promise((resolve) => { land = resolve; });
+  const page = await open();
+  const box = await reply(page, 'Fix the sync');
+  await box.fill('Open it');
+  await box.press('Enter');
+  await expect.poll(() => sent.length).toBe(1);
+  await card(page, 'Fix the sync').locator('[data-board-open]').click();
+  await chat(page, 'sync').getByRole('button', { name: 'A link to Price tiers' }).click();
+  await chat(page, 'plan').waitFor();
+  land();
+  await page.waitForTimeout(400);
+  expect(await address(page, 'chat')).toBe('plan');
+  await closed(page);
+});
+
 it("takes off one ask with Done, and leaves another tab's news unread", async () => {
   rows.unshift(withTab('duo', 'Two tabs', { ...ask('Send the invoice?', 1), ...unread(1) }, { ...unread(2), turnStatus: { line: 'The report is ready', needsYou: false, effort: null, unblocks: null, at: day(2) } }));
   const page = await open();
@@ -573,11 +624,15 @@ it('goes through every question an agent is stopped on, on its card and over the
   await reply(page, 'Seed order');
   const answer = async (scope = card(page, 'Seed order')) => { await scope.getByText('Sungold').click(); await scope.getByRole('button', { name: 'Submit' }).click(); };
   await card(page, 'Seed order').getByText('And which one in the third?').waitFor();
+  // One more comes in while you answer, which nothing here has heard of yet.
+  alsoPending = ['And in the fourth?', ...alsoPending];
+  await answer();
+  await card(page, 'Seed order').getByText('And in the fourth?').waitFor();
   await answer();
   await card(page, 'Seed order').getByText('Which tomato goes in the second bed?').last().waitFor();
   await answer();
   await card(page, 'Seed order').getByText("Sent. It's on it.").waitFor();
-  expect(answered).toHaveLength(2);
+  expect(answered).toHaveLength(3);
   await closed(page);
 
   // The open chat stays for the second, and goes on after it.

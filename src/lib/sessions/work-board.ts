@@ -207,6 +207,11 @@ function lastSaid({ row, chatId }: WorkItem): string {
   return chats.find((chat) => chat.id === chatId)?.lastOutcomeEventAt ?? '';
 }
 
+/** Which of its agent's messages an answer to this card is an answer to. */
+export function askedAt(item: WorkItem): string {
+  return `${item.turnStatus?.at ?? ''}|${lastSaid(item)}`;
+}
+
 /**
  * Whether an answered chat has gone somewhere since: to work, or back to you
  * with something new. Until its agent has said more, a list that still has its

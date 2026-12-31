@@ -235,6 +235,7 @@ function useWorkActions(finish: (key: string) => void) {
         // Answered somewhere else meanwhile, or it has asked something else since, which stays.
         if (now?.at !== at) { if (now) toast('It has something new for you', { description: now.line }); return; }
         if (wasUnread) markRead.mutate(id);
+        finish(item.key);
         toast('Taken off Needs you', {
           description: line,
           duration: TAKE_BACK_MS,
@@ -244,7 +245,6 @@ function useWorkActions(finish: (key: string) => void) {
           } },
         });
       }, () => { /* It says so, and the ask is back. */ });
-      finish(item.key);
     },
     /** Null for a main chat, which isn't archived from here. */
     archiver: (item: WorkItem) => {
@@ -315,9 +315,11 @@ function useRun(chatId: string | null, agent: { id: string; name: string } | nul
     if (!now?.run) return;
     const after = finishInRun(now.run, key);
     setRun(after);
+    // You're looking at another one, which stays.
+    if (now.visible?.key !== key) return;
     if (now.run.current !== key) {
       // One a link led to: back to the chat with the link.
-      if (now.visible?.key === key && now.item) showChat(now.item.chatId);
+      if (now.item) showChat(now.item.chatId);
       return;
     }
     const next = runPlace(after, now.shown, now.everything).afterDone;

@@ -54,24 +54,25 @@ export function useAskPulls({ chatId, turnStatus }: WorkItem, enabled: boolean) 
 /**
  * Send a reply from a chat's card. The chat isn't loaded here, so the message
  * goes straight to it rather than through its transcript, and nothing is left
- * behind in a transcript nobody has open. A retry of the same words keeps the
- * same message ID, through a reload too, so a send that did land is never sent
- * twice. Once it has landed, its draft is gone, whether or not its box is still
- * on screen.
+ * behind in a transcript nobody has open. Retrying the same words to the same
+ * ask keeps the same message ID, through a reload too, so a send that did land
+ * is never sent twice. Once it has landed, its draft is gone, whether or not
+ * its box is still on screen.
  */
-export function useCardReply(chatId: string) {
+export function useCardReply() {
   const qc = useQueryClient();
   const markRead = useMarkSessionRead();
   return useMutation({
     // Typed words the Home doesn't have yet.
     meta: { carriesInput: true },
-    mutationFn: (text: string) => {
-      const attempt = attemptAt(chatId, text) ?? uuidv7();
-      keep(ATTEMPT_KEY + chatId, JSON.stringify({ text, id: attempt }));
-      return sessionsApi.sendMessage(chatId, text, { eventId: attempt, sentFrom: 'board_card' });
+    // Everything it needs is in what it's called with: a send that waits for the connection outlives what its card was about.
+    mutationFn: ({ chatId, text, to }: CardReply) => {
+      const id = attemptAt(chatId, { text, to }) ?? uuidv7();
+      keep(ATTEMPT_KEY + chatId, JSON.stringify({ text, to, id }));
+      return sessionsApi.sendMessage(chatId, text, { eventId: id, sentFrom: 'board_card' });
     },
-    onSuccess: (_sent, text) => {
-      if (attemptAt(chatId, text)) keep(ATTEMPT_KEY + chatId, null);
+    onSuccess: (_sent, { chatId, text, to }) => {
+      if (attemptAt(chatId, { text, to })) keep(ATTEMPT_KEY + chatId, null);
       if (kept(DRAFT_KEY + chatId)?.trim() === text) keep(DRAFT_KEY + chatId, null);
       markRead.mutate(chatId);
       void qc.invalidateQueries({ queryKey: ['session', chatId] });
@@ -82,8 +83,15 @@ export function useCardReply(chatId: string) {
   });
 }
 
+interface CardReply {
+  chatId: string;
+  text: string;
+  /** What it answers (`askedAt`): "Yes" to the next question is a new message. */
+  to: string;
+}
+
 const DRAFT_KEY = 'ri.board.reply.';
-/** The last send that hasn't been heard back about: its words, and the ID they went with. */
+/** The last send that hasn't been heard back about, and the ID it went with. */
 const ATTEMPT_KEY = 'ri.board.attempt.';
 
 function kept(key: string): string | null {
@@ -95,10 +103,10 @@ function keep(key: string, value: string | null) {
     else window.sessionStorage.removeItem(key);
   } catch { /* Storage is unavailable: the words hold while the card is on screen. */ }
 }
-function attemptAt(chatId: string, text: string): string | null {
+function attemptAt(chatId: string, { text, to }: Omit<CardReply, 'chatId'>): string | null {
   try {
-    const attempt = JSON.parse(kept(ATTEMPT_KEY + chatId) ?? 'null') as { text: string; id: string } | null;
-    return attempt?.text === text ? attempt.id : null;
+    const attempt = JSON.parse(kept(ATTEMPT_KEY + chatId) ?? 'null') as { text: string; to: string; id: string } | null;
+    return attempt?.text === text && attempt.to === to ? attempt.id : null;
   } catch { return null; }
 }
 

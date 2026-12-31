@@ -1152,12 +1152,13 @@ export function useResolvePendingInput(sessionId: string) {
   return useMutation({
     mutationFn: ({ requestId, body }: { requestId: string; body: ResolvePendingBody }) =>
       sessionsApi.resolvePendingInput(sessionId, requestId, body),
-    onSuccess: (_data, { requestId, body }) => {
-      // The chat's stream says so too, but a Board card has no stream, and either can be first.
-      qc.setQueryData<PendingInput[]>(PENDING_INPUT_KEY(sessionId), (prev) => prev?.filter((one) => one.requestId !== requestId));
-      void qc.invalidateQueries({ queryKey: PENDING_INPUT_KEY(sessionId) });
+    onSuccess: async (_data, { requestId, body }) => {
       if (body.enableAutoMode) void qc.invalidateQueries({ queryKey: SESSION_KEY(sessionId), exact: true });
-      place?.onAnswered(sessionId, 'request');
+      if (!place) return;
+      // Whether it was the last one waiting. A Board card has no stream to say so, and one may have come in since.
+      await qc.invalidateQueries({ queryKey: PENDING_INPUT_KEY(sessionId) });
+      qc.setQueryData<PendingInput[]>(PENDING_INPUT_KEY(sessionId), (prev) => prev?.filter((one) => one.requestId !== requestId));
+      place.onAnswered(sessionId, 'request');
     },
     // Both the overlay disappearance (pending_input publish from
     // resolveRequest) and the resulting transcript event (publishChatEvent

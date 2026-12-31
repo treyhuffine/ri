@@ -25,22 +25,16 @@ interface Draft {
   at: number;
 }
 const EMPTY: Draft = { selections: {}, otherText: {}, at: 0 };
-const DRAFT_KEY = 'ri.question.';
+/**
+ * Answers in progress, by request. A card off screen (another chat, another
+ * card on Board) keeps its answer until it's sent. Only for as long as the page
+ * is open, so nothing typed is left behind in the browser.
+ */
+const drafts = new Map<string, Draft>();
 
-function savedDraft(requestId: string): Draft {
-  try { return (JSON.parse(window.sessionStorage.getItem(DRAFT_KEY + requestId) ?? 'null') as Draft | null) ?? EMPTY; } catch { return EMPTY; }
-}
-function forgetDraft(requestId: string) {
-  try { window.sessionStorage.removeItem(DRAFT_KEY + requestId); } catch { /* Nothing was kept. */ }
-}
-
-/** An answer in progress. It's kept while its card is off screen (another chat, another card on Board) and through a reload, until it's sent. */
 function useDraft(requestId: string) {
-  const [draft, setDraft] = useState(() => savedDraft(requestId));
-  useEffect(() => {
-    if (draft === EMPTY) return;
-    try { window.sessionStorage.setItem(DRAFT_KEY + requestId, JSON.stringify(draft)); } catch { /* It holds while the card is on screen. */ }
-  }, [requestId, draft]);
+  const [draft, setDraft] = useState(() => drafts.get(requestId) ?? EMPTY);
+  useEffect(() => { if (draft !== EMPTY) drafts.set(requestId, draft); }, [requestId, draft]);
   return [draft, setDraft] as const;
 }
 
@@ -111,7 +105,7 @@ export function QuestionCard({
       requestId: pending.requestId,
       body: { allow: true, answers },
     });
-    forgetDraft(pending.requestId);
+    drafts.delete(pending.requestId);
   };
 
   const handleNext = () => {
