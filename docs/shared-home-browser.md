@@ -85,7 +85,7 @@ So a profile is a name the person gave a separate browser (`browser_profiles`, o
 
 **In the desktop app** each profile has its own pages and shares sign-ins with the same profile on the Home, when both are on one computer or the person said yes to it. The switcher's names are the ones on this computer. When a chat was asked to use one, its page is on the Home, so "Chats in Work" shows up beside "Work" while there's a page open there.
 
-T3 Code has the same idea since September 2026. It shows a profile's name only when it isn't the default, which is where the rule above comes from. It gives a profile to a tab, so one window can mix them. Ours belongs to the whole view: with agents' browsers in the same switcher, one place to say whose browser this is reads better than a label on each tab.
+**A profile belongs to the whole view, not to one tab.** Giving each tab its own would let one window mix them. With agents' browsers in the same switcher, one place to say whose browser this is reads better than a label on each tab.
 
 ## Bringing sign-ins in
 
