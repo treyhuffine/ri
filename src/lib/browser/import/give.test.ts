@@ -4,10 +4,10 @@ import { cookieKey, type JarCookie } from '../sign-ins/model';
 import { fromRaw } from '../sign-ins/jar';
 import { giveSignIns } from './give';
 
-/** `domain name=value`, one a site's scripts can read with a `~` in front. */
+/** `domain name=value`. In front, `~` is one a site's scripts can read, `-` one that ends with the browser, and `!` one that's over in 8 hours. */
 function made(text: string): JarCookie {
-  const [, open, domain, name, value] = /^(~?)(\S+) ([^=]+)=(.*)$/.exec(text)!;
-  return { name, value, domain, path: '/', expires: null, httpOnly: !open, secure: true, sameSite: null, partition: null };
+  const [, open, ends, domain, name, value] = /^(~?)([-!]?)(\S+) ([^=]+)=(.*)$/.exec(text)!;
+  return { name, value, domain, path: '/', expires: ends === '-' ? null : ends ? Math.round(Date.now() / 1000) + 8 * 3600 : 4_000_000_000, httpOnly: !open, secure: true, sameSite: null, partition: null };
 }
 
 /** A browser that has these, and what it has once the other one's are in. */
@@ -42,6 +42,24 @@ it('never signs them out where the other browser only looked around', async () =
   const { given, now } = await after(here, ['.northwind.example visit=b', '~.pages.example theme=light', '.new.example sid=Robin']);
   expect(given).toBe(1);
   expect(now).toEqual(['.new.example sid=Robin', ...here.map(text => text.replace('~', ''))].sort());
+});
+
+it('takes another account from a browser that was closed when they ask for that site, though it has fewer cookies for it by then', async () => {
+  expect((await after(['.northwind.example sid=Robin', '-.northwind.example visit=a'], ['.northwind.example sid=Sam'], 'northwind.example')).now).toEqual(['.northwind.example sid=Sam']);
+});
+
+// Microsoft after "No" to "Stay signed in?", a work sign-in for the day, and either on a site first opened weeks ago.
+it.each([
+  [['.northwind.example fpc=a', '-.northwind.example ESTSAUTH=Robin']],
+  [['.northwind.example fpc=a', '!.northwind.example sid=Robin']],
+  [['!.northwind.example fpc=a', '-.northwind.example ESTSAUTH=Robin']],
+])('keeps a short sign-in when they bring in everything from a browser that only looked around: %j', async here => {
+  expect(await after(here, ['.northwind.example fpc=b', '.other.example sid=Sam'])).toEqual({ given: 1, now: [...here.map(text => text.replace(/^[-!]/, '')), '.other.example sid=Sam'].sort() });
+});
+
+it('takes a sign-in from there over what a sign-in page left here', async () => {
+  const theirs = ['.northwind.example fpc=b', '.northwind.example user_session=Sam'];
+  expect((await after(['.northwind.example fpc=a', '-.northwind.example _gh_sess=a', '!.northwind.example step=1', '!.northwind.example nonce=1'], theirs)).now).toEqual(theirs);
 });
 
 it('says so when that\'s the one site they asked for', async () => {

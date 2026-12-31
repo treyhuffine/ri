@@ -1,8 +1,9 @@
 /**
- * Keeps one profile of the desktop app's own browser, and the same one on a
- * Home on this computer, signed in to the same sites (docs/shared-home-browser.md, "One set of
- * sign-ins"). A Home on another computer only hears which pages they visited,
- * so Recent is one list.
+ * Keeps one profile of the desktop app's own browser, and the same one on the
+ * Home, signed in to the same sites (docs/shared-home-browser.md, "One set of
+ * sign-ins"). With a Home on another computer that takes the person's yes
+ * (browser-sharing.ts), and they're locked on the way. Without it, that Home
+ * only hears which pages they visited, so Recent is one list.
  *
  * This is the only part of the app that touches them. They go from the
  * browser's own session straight to the Home with the person's key, and never
@@ -13,12 +14,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { giveSignIns, type GiveOptions } from '../src/lib/browser/import/give';
 import { createSignInJar, HIDDEN_PAGE, type CookieAccess, type HiddenPage, type Send, type SignInJar } from '../src/lib/browser/sign-ins/jar';
+import { askLocked, makeKeys, type LockedAnswer } from '../src/lib/browser/sign-ins/lock';
 import type { JarCookie } from '../src/lib/browser/sign-ins/model';
 import { createReplica, newReplica, type Replica, type ReplicaState, type SignInAnswer, type SignInRequest } from '../src/lib/browser/sign-ins/replica';
 
 export const signInsEndpoint = (profile: string | null) => `/api/browser/sign-ins${profile ? `?profile=${profile}` : ''}`;
 /** What the Home answers for a profile that was deleted. */
 export const GONE = 410;
+/** What it answers to something locked with a key that isn't its own any more. */
+const WRONG_KEY = 412;
 /** Sites set several cookies as someone signs in. */
 const SETTLE_MS = 1_500;
 /** Signing in needn't load a page, so the one in front is looked at again this often. */
@@ -55,8 +59,10 @@ export interface SignInsHome {
   session: Session;
   /** The Home's address, whose own sign-in is never shared. */
   origin: string;
-  /** It runs on this computer. Sign-ins never leave the one they were made on. */
-  here: boolean;
+  /** The two are one set of sign-ins. Otherwise it only hears where they've been. */
+  shares: boolean;
+  /** The key of a Home on another computer, for what goes there to be locked with. Null for one on this computer. */
+  key: ((again?: boolean) => Promise<string>) | null;
   request: (path: string, init: RequestInit) => Promise<Response>;
 }
 
@@ -70,7 +76,9 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
   const started = new Set<string>();
 
   function begin(home: SignInsHome) {
-    let reach = home.request;
+    let { request: reach, key: homeKey } = home;
+    /** This side's half of the lock, made again each time and never kept. */
+    const keys = makeKeys();
     const file = path.join(options.directory, `${home.id}-sign-ins.json`);
     const state = readState(file);
     const over = new AbortController();
@@ -127,22 +135,28 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
     };
     const jar: SignInJar = createSignInJar({
       page, cookies,
-      skip: host => !home.here || host === homeHost,
+      skip: host => !home.shares || host === homeHost,
     });
     const exchange = async (request: SignInRequest): Promise<SignInAnswer> => {
       const seen = [...visits].slice(0, MAX_VISITS).map(([url, title]) => ({ url, title }));
-      const told = reach(endpoint, {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...request, visits: seen }),
-        signal: AbortSignal.any([over.signal, AbortSignal.timeout(ANSWER_MS)]),
-      });
+      const asked = { ...request, visits: seen };
+      const tell = async (again: boolean) => {
+        const locked = home.shares && homeKey ? askLocked(keys, await homeKey(again), options.profile, asked) : null;
+        const response = await reach(endpoint, {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(locked ? locked.request : asked),
+          signal: AbortSignal.any([over.signal, AbortSignal.timeout(ANSWER_MS)]),
+        });
+        return { response, open: (answer: unknown) => (locked ? locked.open(answer as LockedAnswer) : answer) as SignInAnswer };
+      };
+      const told = tell(false).then(answer => (answer.response.status === WRONG_KEY ? tell(true) : answer));
       telling = told.catch(() => {});
-      const response = await told;
+      const { response, open } = await told;
       if (response.status === GONE) options.gone();
       if (!response.ok) throw new Error(`The Home answered ${response.status}`);
       for (const { url, title } of seen) if (visits.get(url) === title) visits.delete(url);
-      return await response.json() as SignInAnswer;
+      return open(await response.json());
     };
-    const replica: Replica = home.here ? createReplica({
+    const replica: Replica = home.shares ? createReplica({
       jar, state, save: () => { saving ??= setTimeout(save, 1_000); }, dropped: !started.has(home.id),
       upToDate: () => !visits.size && heard?.store === state.store && heard.rev === state.rev,
       exchange,
@@ -203,10 +217,12 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
       }
     }
 
-    if (home.here) home.session.cookies.on('changed', changed);
+    if (home.shares) home.session.cookies.on('changed', changed);
     const front = setInterval(() => { const url = options.front(); if (url && jar.touch(url)) changed(); }, FRONT_MS);
     started.add(home.id);
-    if (home.here) void follow();
+    // What they keep outside cookies counts too when two browsers meet, and only an open page can show it.
+    for (const url of options.open()) jar.touch(url);
+    if (home.shares) void follow();
     const first = sync();
 
     return {
@@ -215,10 +231,12 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
       ready: Promise.race([first, new Promise<void>(resolve => setTimeout(resolve, FIRST_MS))]),
       /** The same Home, after a while without it. What happened here meanwhile is still remembered. */
       carryOn(next: SignInsHome): void {
-        reach = next.request;
+        ({ request: reach, key: homeKey } = next);
         again.abort();
         again = new AbortController();
         failures = 0;
+        // It may have moved on since. What's old here mustn't look like the latest.
+        heard = null;
         soon(0);
       },
       visited(url: string, title: string, from: string | null) {
@@ -229,7 +247,7 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
         jar.touch(url);
         changed();
       },
-      /** From another browser on this computer. A Home here has them too by the time they look. */
+      /** From another browser on this computer. A Home that shares has them too by the time they look. */
       async give(some: JarCookie[], from: GiveOptions): Promise<number> {
         // Until it's in step with the Home, what's put in it counts as old.
         await this.ready;
@@ -265,7 +283,7 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
   return {
     /** Start with a Home, or carry on with it after a reconnect. Pages opened before it's done would be signed out of too much. */
     start(home: SignInsHome): Promise<void> {
-      if (current && current.home.id === home.id && current.home.session === home.session && current.home.origin === home.origin && current.home.here === home.here) current.carryOn(home);
+      if (current && current.home.id === home.id && current.home.session === home.session && current.home.origin === home.origin && current.home.shares === home.shares) current.carryOn(home);
       else {
         current?.stop();
         current = begin(home);

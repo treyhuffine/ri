@@ -37,6 +37,7 @@ if (process.isMainFrame) {
       browser: {
         profiles: true,
         imports: true,
+        sharing: true,
         act: (action: DesktopBrowserAction, profile: string | null = null): Promise<unknown> => ipcRenderer.invoke('desktop:browser', action, profile),
         onEvent: (callback: (event: DesktopBrowserEvent & { profile: string | null }) => void) => {
           const listener = (_event: Electron.IpcRendererEvent, event: DesktopBrowserEvent & { profile: string | null }) => callback(event);

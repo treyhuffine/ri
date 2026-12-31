@@ -34,6 +34,17 @@ export interface DesktopBrowserState {
   zoom: number;
 }
 
+/**
+ * Whether this computer and the Home are one set of sign-ins. `here` is a Home
+ * on this computer, which always is. `unknown` is one that can't, or that
+ * hasn't said, so there's nothing to ask.
+ */
+export interface DesktopBrowserSharing {
+  state: 'here' | 'unknown' | 'ask' | 'on' | 'off';
+  /** What the Home's computer is called, once it said. */
+  computer?: string;
+}
+
 const id = z.string().min(1).max(128);
 const pixels = z.number().finite().min(-20_000).max(20_000);
 export const desktopBrowserActionSchema = z.discriminatedUnion('type', [
@@ -71,6 +82,9 @@ export const desktopBrowserActionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('import'), source: z.string().min(1).max(4096), site: z.string().min(1).max(253).optional() }).strict(),
   /** They cancelled while it waited for an answer. */
   z.object({ type: z.literal('import-stop') }).strict(),
+  /** Whether this computer and the Home share sign-ins, and their answer to that. */
+  z.object({ type: z.literal('sharing') }).strict(),
+  z.object({ type: z.literal('share'), on: z.boolean() }).strict(),
   /** Where macOS lets an app read Safari's. */
   z.object({ type: z.literal('disk-access') }).strict(),
 ]);
@@ -84,6 +98,7 @@ export type DesktopBrowserEvent =
   | { type: 'address' }
   /** A link from another app opened here, so the Browser should come up. `take-link` says whether it still should. */
   | { type: 'show' }
+  | { type: 'sharing'; sharing: DesktopBrowserSharing }
   /** The profile was deleted, here or on another device, and what this computer had of it is gone. */
   | { type: 'deleted' };
 
@@ -92,6 +107,8 @@ export interface DesktopBrowserBridge {
   profiles?: true;
   /** It can bring in sign-ins from another browser on this computer. */
   imports?: true;
+  /** It can share sign-ins with a Home on another computer. */
+  sharing?: true;
   /** `profile`: which of theirs. Null is their own. */
   act(action: DesktopBrowserAction, profile?: string | null): Promise<unknown>;
   onEvent(callback: (event: DesktopBrowserEvent & { profile?: string | null }) => void): () => void;

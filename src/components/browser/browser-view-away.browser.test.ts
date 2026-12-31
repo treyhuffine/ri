@@ -68,8 +68,8 @@ describe.skipIf(!chromium)('the Browser view from another device', () => {
   }
   /** They see what the page shows, at their screen's resolution. Taking a screenshot of it disturbs the view for a moment, so not too often. */
   const same = (page: Page, remote: Page, scale = 1) => page.waitForTimeout(1_000).then(() => expect.poll(async () => ({ ...await apart(page, remote), scale: await canvas(page).evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.clientWidth) }), { timeout: 12_000, interval: 2_500 })
-    // Words are drawn a little differently in a JPEG. Anything left behind would be over a hundred.
-    .toEqual({ average: expect.closeTo(0, 0), worst: expect.toSatisfy((by: number) => by < 25, 'close'), scale }));
+    // Words are drawn a little differently in a JPEG, and Linux now and then draws all of them 27 off. Anything left behind is over 150.
+    .toEqual({ average: expect.closeTo(0, 0), worst: expect.toSatisfy((by: number) => by < 50, 'close'), scale }));
   /** But for the last bit of a few colors, which Brave flips as the test reads the picture. */
   const untouched = (a: Buffer, b: Buffer) => a.length === b.length && a.every((value, i) => Math.abs(value - b[i]) <= 1);
   /** Move the page about, long enough for the video to begin and to be what's drawn. */

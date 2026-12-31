@@ -1,6 +1,6 @@
 /** Puts sign-ins from another browser in one of Ri's, on the Home or in the desktop app. */
 import { fromRaw, toRaw, type CookieAccess } from '../sign-ins/jar';
-import { cookieKey, isLikelySignIn, isSignInCookie, sitesOf, type JarCookie } from '../sign-ins/model';
+import { cookieKey, isLess, isLikelySignIn, isSignInCookie, signInNames, sitesOf, type JarCookie } from '../sign-ins/model';
 import { ImportProblem, unlessStopped } from './read';
 
 /** One a browser won't take makes it refuse the lot it came in. */
@@ -17,15 +17,20 @@ function bySite(cookies: JarCookie[], siteOf: (host: string) => string): Map<str
   return sites;
 }
 
+const lasts = ({ expires }: JarCookie) => expires !== null;
+const likelyNames = (cookies: JarCookie[]) => new Set(cookies.filter(isLikelySignIn).map(({ name }) => name));
+
 /**
- * Whether the other browser only looked around where someone is signed in here.
- * A site gives everyone some of what it gives someone who signs in, so then it
- * has part of what's here and nothing more.
+ * Whether a site's sign-in here stays. With everything brought in, it does
+ * unless the other browser clearly has one: not when all it has is here too,
+ * beside more. A short sign-in, or one that ends with the browser, is only
+ * told by that. For a site they asked for by name, the ones that end with the
+ * browser don't count, since the other one's file seldom has them.
  */
-function isLess(theirs: JarCookie[], ours: JarCookie[]): boolean {
-  const names = (cookies: JarCookie[]) => new Set(cookies.filter(isLikelySignIn).map(({ name }) => name));
-  const [coming, here] = [names(theirs), names(ours)];
-  return coming.size < here.size && [...coming].every(name => here.has(name));
+function staysHere(theirs: JarCookie[], ours: JarCookie[], byName: boolean): boolean {
+  if (byName) return isLess(signInNames(theirs.filter(lasts)), signInNames(ours.filter(lasts)));
+  const [there, here] = [likelyNames(theirs), likelyNames(ours)];
+  return (here.size > there.size && [...there].every(name => here.has(name))) || isLess(signInNames(theirs), signInNames(ours));
 }
 
 export interface GiveOptions { browser: string; site?: string; signal?: AbortSignal }
@@ -44,7 +49,7 @@ export async function giveSignIns({ read, write }: CookieAccess, cookies: JarCoo
   const had = (await read()).filter(raw => !raw.partitionKeyOpaque).map(fromRaw).filter(cookie => !cookie.partition && isSignInCookie(cookie));
   const siteOf = sitesOf([...had, ...cookies].map(({ domain }) => domain));
   const here = bySite(had, siteOf);
-  const coming = [...bySite(cookies, siteOf)].filter(([name, theirs]) => !isLess(theirs, here.get(name) ?? []));
+  const coming = [...bySite(cookies, siteOf)].filter(([name, theirs]) => !staysHere(theirs, here.get(name) ?? [], !!site));
   if (site && !coming.length) throw new ImportProblem(`You aren't signed in to ${site} in ${browser}, or only until you close it. Your sign-in here stays as it is.`);
   const given = coming.flatMap(([, theirs]) => theirs);
   const put = async (all: object[]) => {

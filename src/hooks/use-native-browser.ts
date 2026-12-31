@@ -8,6 +8,7 @@ import type { DesktopBrowserAction, DesktopBrowserAsk, DesktopBrowserState } fro
 import { browserTRPCClient } from '@/lib/trpc/client';
 import type { BrowserHandle } from './use-browser-view';
 import { useClientLocation } from './use-client-location';
+import { useSignInSharing } from './use-sign-in-sharing';
 
 /** The person's own browser, made of real pages in the desktop app's window. Not a profile on the Home. */
 export const HERE = '@here';
@@ -67,8 +68,9 @@ export function useNativeBrowser({ profile, onAddress, onError }: { profile: str
   const mute = useCallback((muted: boolean) => { void act({ type: 'mute', muted }); }, [act]);
   const items = useCallback(() => act({ type: 'items' }) as Promise<PageItems | null>, [act]);
   const describe = useCallback((index: number) => act({ type: 'describe', index }) as Promise<ItemDetails | null>, [act]);
-  // Sign-ins stay on one computer, so they reach the agents when the Home is this one.
-  const sharesSignIns = useClientLocation().kind === 'host' && profile === null;
+  // Agents have them when the Home is on this computer, or shares them with the one that is.
+  const { state: sharing } = useSignInSharing();
+  const sharesSignIns = (useClientLocation().kind === 'host' || sharing === 'on') && profile === null;
 
   return useMemo(() => {
     const view: BrowserViewState | null = state && {
