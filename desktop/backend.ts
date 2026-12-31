@@ -55,10 +55,11 @@ async function stageFirstRuntime(resources: string) {
   try { return stageFirstDesktopRuntime(resources); }
   finally { send({ type: 'prepared' }); }
 }
-/** Which Home it was, when the Home itself said this computer was removed. */
-const removedFrom = (error: unknown) => ((error as Partial<HomeRequestError> | null)?.removed ? readConnection()?.homeId : undefined);
-/** It has been told. A refusal reads the same whatever is behind it, so that alone doesn't say. */
-let toldRemoved = false;
+/** The Home itself said this computer was removed. Any other refusal reads the same to a person, and clears nothing. */
+function tellRemoved(error: unknown): void {
+  const homeId = (error as Partial<HomeRequestError> | null)?.removed ? readConnection()?.homeId : undefined;
+  if (homeId) send({ type: 'removed', homeId });
+}
 let retrySession = false;
 let ownsService = false;
 let stopping = false;
@@ -159,7 +160,7 @@ void (async () => {
   // An unavailable Home does not stop its local worker/controller. Retry the
   // verified connection while retaining the existing renderer and its drafts.
   try { if (awaitingRetry(status)) startRetrying(status); else await connect(status); }
-  catch (error) { const issue = connectionFailure(error); reportedFailure = issue.detail; const from = removedFrom(error); toldRemoved = !!from; send({ type: 'error', message: reportedFailure, issue, removedFrom: from }); }
+  catch (error) { const issue = connectionFailure(error); reportedFailure = issue.detail; tellRemoved(error); send({ type: 'error', message: reportedFailure, issue }); }
   // Once the window is up: it's minutes of hashing when there's anything to do, and nothing waits on it.
   setTimeout(() => { try { offerOwnRelease(); } catch (error) { console.warn('[desktop] Could not store this app\'s release:', error instanceof Error ? error.message : 'Failed'); } }, 60_000).unref();
   const monitor = setInterval(async () => {
@@ -180,10 +181,9 @@ void (async () => {
       else if (!last && awaitingRetry(current)) startRetrying(current);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Cannot reach your Ri.';
-      const from = removedFrom(error);
-      if (message !== reportedFailure || (from && !toldRemoved)) send({ type: 'error', message, issue: connectionFailure(error), removedFrom: from });
+      tellRemoved(error);
+      if (message !== reportedFailure) send({ type: 'error', message, issue: connectionFailure(error) });
       reportedFailure = message;
-      toldRemoved = !!from;
     } finally { checking = false; }
   }, remote ? 5000 : 2000);
   monitor.unref();

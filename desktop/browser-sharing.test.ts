@@ -39,6 +39,18 @@ it('asks once, keeps the answer, and hands over the key it was given for', async
   expect((await open(home(publicKey))).sharing.state()).toEqual({ state: 'off', computer: 'Studio Mac' });
 });
 
+it.each([[true], [false]])('still does and says what it did when a change can\'t be saved (from %s)', async on => {
+  const { sharing, changed } = await open(home(makeKeys().publicKey));
+  await sharing.set(on);
+  const before = [sharing.isOn(), sharing.state()];
+  changed.mockClear();
+  // Nothing can be written over a folder.
+  fs.mkdirSync(`${file}.tmp`);
+  await expect(sharing.set(!on)).rejects.toThrow();
+  expect([sharing.isOn(), sharing.state()]).toEqual(before);
+  expect(changed).not.toHaveBeenCalled();
+});
+
 it('has nothing to ask on the Home\'s own computer, or with a Home that can\'t', async () => {
   const own = await open(home(null, { here: true }));
   expect([own.sharing.state(), own.sharing.isOn()]).toEqual([{ state: 'here' }, true]);

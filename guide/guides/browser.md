@@ -89,7 +89,7 @@ Sign-ins are locked before they leave your computer, so they never show up in th
 
 The sites you've been to are one list everywhere, whichever you choose. Sign-ins aren't in your [backups](/docs/guides/backups). A few sites, such as some banks, tie a sign-in to one browser, so those can still ask an agent to sign in.
 
-If you lose a computer, [remove it](/docs/getting-started/devices) from your devices. That stops the sharing at once, and Ri clears its browser there the next time it's opened and online.
+If you lose a computer, [remove it](/docs/getting-started/devices) from your devices. If it was sharing sign-ins, that stops at once, and Ri clears its browser there the next time it's opened and online. If you kept it separate, its own sign-ins stay on it. Either way, also open your most important accounts and sign out your other devices there.
 
 ## When you and an agent use the same page
 

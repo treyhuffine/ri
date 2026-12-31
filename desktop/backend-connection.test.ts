@@ -46,7 +46,7 @@ it('reports typed remote failures and announces recovery even when the Home sess
   expect(messages('ready')).toHaveLength(2);
 });
 
-it('says which Home removed this computer, only when the Home said so, and after any other refusal', async () => {
+it('says which Home removed this computer, only when the Home said so, and until it\'s cleared up', async () => {
   const refuse = (more: object) => f.setup.mockImplementation(async ({ action }) => {
     if (action === 'session') throw Object.assign(new Error('Refused'), { problem: 'unauthorized', ...more });
     return { role: 'viewer' };
@@ -55,9 +55,11 @@ it('says which Home removed this computer, only when the Home said so, and after
   refuse({});
   await vi.advanceTimersByTimeAsync(5_000);
   refuse({ removed: true });
-  // Once is enough.
+  expect(messages('removed')).toEqual([]);
+  // It reads the same to a person, so they're told once. Clearing up can fail, so the app hears it each time.
   await vi.advanceTimersByTimeAsync(10_000);
-  expect(messages('error').map(message => (message as { removedFrom?: string }).removedFrom)).toEqual([undefined, 'home']);
+  expect(messages('error')).toHaveLength(1);
+  expect(messages('removed')).toEqual([{ type: 'removed', homeId: 'home' }, { type: 'removed', homeId: 'home' }]);
 });
 
 it('recovers a local session probe failure without requiring a controller restart', async () => {

@@ -347,6 +347,52 @@ describe('sharing sign-ins', () => {
     expect(store.rev).toBe(rev);
   });
 
+  it.each([[false], [true]])('ends up as one person when both sign in at once (away from each other: %s)', async away => {
+    const store = fresh();
+    const home = browser(store), desk = browser(store);
+    const who = (one: typeof home) => [one.value(SID), one.value(cookie('token', ''))];
+    const both = async (first: [typeof home, string], last: [typeof home, string]) => {
+      desk.offline(away);
+      for (const [one, name] of [first, last]) {
+        clock += 2_000;
+        one.set(cookie('sid', name), cookie('token', name));
+        await one.sync().catch(() => {});
+      }
+      desk.offline(false);
+      clock += 5_000;
+      for (let round = 0; round < 2; round++) { await desk.sync(); await home.sync(); }
+      expect(who(desk)).toEqual(who(home));
+      return who(home);
+    };
+    await home.sync(); await desk.sync();
+    // Neither had been there. A site gives strangers one too, so the first the Home hears of stays, and all of it.
+    expect(await both([home, 'Robin'], [desk, 'Sam'])).toEqual(['Robin', 'Robin']);
+    // Signed in before, so a new one is them, and the last one counts.
+    expect(await both([home, 'Alex'], [desk, 'Sam'])).toEqual(['Sam', 'Sam']);
+    expect(await both([desk, 'Kim'], [home, 'Lee'])).toEqual(['Lee', 'Lee']);
+  });
+
+  it('wakes up days later with what the Home has by then, and signs nobody out', async () => {
+    const store = fresh();
+    const home = browser(store), desk = browser(store);
+    const KEPT = (value: string) => cookie('remember', value, { expires: clock / 1000 + 86_400 * 30 });
+    desk.set(SID, KEPT('day 0'), cookie('left', 'x', { domain: '.wingtip.example' }));
+    await desk.sync(); await home.sync();
+    // An agent uses it every day, and the site hands out a new one each time. It's signed out somewhere else meanwhile.
+    for (let day = 1; day <= 5; day++) { clock += 86_400_000; home.set(cookie('sid', `day ${day}`), KEPT(`day ${day}`)); await home.sync(); }
+    home.drop(cookie('left', '', { domain: '.wingtip.example' })); await home.sync();
+    desk.offline(true);
+    await desk.sync().catch(() => {});
+    desk.offline(false);
+    await desk.sync(); await home.sync();
+    for (const one of [desk, home]) expect([one.value(SID), one.value(KEPT('')), one.value(cookie('left', '', { domain: '.wingtip.example' }))]).toEqual(['day 5', 'day 5', undefined]);
+    // The same after it was quit for those days, which takes the cookies that end with it.
+    for (let day = 6; day <= 8; day++) { clock += 86_400_000; home.set(cookie('sid', `day ${day}`), KEPT(`day ${day}`)); await home.sync(); }
+    desk.restart();
+    await desk.sync(); await home.sync();
+    for (const one of [desk, home]) expect([one.value(SID), one.value(KEPT(''))]).toEqual(['day 8', 'day 8']);
+  });
+
   it('starts over when the Home has another record, losing nothing', async () => {
     const desk = browser(fresh());
     desk.set(SID);
@@ -446,7 +492,7 @@ describe('the record on the Home', () => {
     const file = path.join(getBrowserProfileDir('kept'), 'ri-sign-ins.json');
     expect(fs.statSync(file).mode & 0o777).toBe(0o600);
     const text = fs.readFileSync(file, 'utf8');
-    for (const said of ['northwind', 'sid', store.id]) expect(text).not.toContain(said);
+    for (const said of ['northwind', store.id]) expect(text).not.toContain(said);
     // Read again the way a restart does.
     fs.cpSync(path.dirname(file), getBrowserProfileDir('copied'), { recursive: true });
     const again = signInStore('copied');
@@ -455,7 +501,7 @@ describe('the record on the Home', () => {
     fs.cpSync(path.dirname(file), getBrowserProfileDir('taken'), { recursive: true });
     const key = path.join(getConfigDir(), 'sign-ins-key.json');
     expect(fs.statSync(key).mode & 0o777).toBe(0o600);
-    fs.writeFileSync(file.replace('/kept/', '/taken/'), text.replace(/"locked":"../, '"locked":"xx'));
+    fs.writeFileSync(file.replace('/kept/', '/taken/'), text.replace(/"locked":"(.)/, (_all, first) => `"locked":"${first === 'x' ? 'y' : 'x'}`));
     expect(signInStore('taken')).toMatchObject({ rev: 0, replica: null });
   });
 

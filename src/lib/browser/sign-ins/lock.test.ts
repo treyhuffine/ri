@@ -15,9 +15,9 @@ describe('the lock between two computers', () => {
     expect(JSON.stringify(asked.request)).not.toMatch(/Robin|changes/);
     const opened = openLocked(home, null, asked.request);
     expect(opened.question).toEqual(question);
-    const answer = opened.answer({ rev: 7, changes: ['sid=Sam'] });
-    expect(JSON.stringify(answer)).not.toMatch(/Sam|rev/);
-    expect(asked.open(answer)).toEqual({ rev: 7, changes: ['sid=Sam'] });
+    const answer = opened.answer({ rev: 7, changes: ['sid=Northwind'] });
+    expect(JSON.stringify(answer)).not.toMatch(/Northwind|changes/);
+    expect(asked.open(answer)).toEqual({ rev: 7, changes: ['sid=Northwind'] });
   });
 
   it('is never the same twice', () => {

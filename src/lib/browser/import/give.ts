@@ -17,6 +17,22 @@ function bySite(cookies: JarCookie[], siteOf: (host: string) => string): Map<str
   return sites;
 }
 
+const lasts = ({ expires }: JarCookie) => expires !== null;
+const likelyNames = (cookies: JarCookie[]) => new Set(cookies.filter(isLikelySignIn).map(({ name }) => name));
+
+/**
+ * Whether a site's sign-in here stays. With everything brought in, it does
+ * unless the other browser clearly has one: not when all it has is here too,
+ * beside more. A short sign-in, or one that ends with the browser, is only
+ * told by that. For a site they asked for by name, the ones that end with the
+ * browser don't count, since the other one's file seldom has them.
+ */
+function staysHere(theirs: JarCookie[], ours: JarCookie[], byName: boolean): boolean {
+  if (byName) return isLess(signInNames(theirs.filter(lasts)), signInNames(ours.filter(lasts)));
+  const [there, here] = [likelyNames(theirs), likelyNames(ours)];
+  return (here.size > there.size && [...there].every(name => here.has(name))) || isLess(signInNames(theirs), signInNames(ours));
+}
+
 export interface GiveOptions { browser: string; site?: string; signal?: AbortSignal }
 
 /**
@@ -33,10 +49,7 @@ export async function giveSignIns({ read, write }: CookieAccess, cookies: JarCoo
   const had = (await read()).filter(raw => !raw.partitionKeyOpaque).map(fromRaw).filter(cookie => !cookie.partition && isSignInCookie(cookie));
   const siteOf = sitesOf([...had, ...cookies].map(({ domain }) => domain));
   const here = bySite(had, siteOf);
-  // The other browser's file seldom has those that end with it. So having them here may be all that tells who is signed in,
-  // or nothing at all. With everything brought in, what works here stays. A site they asked for by name comes over.
-  const names = (of: JarCookie[] = []) => signInNames(site ? of.filter(({ expires }) => expires !== null) : of);
-  const coming = [...bySite(cookies, siteOf)].filter(([name, theirs]) => !isLess(names(theirs), names(here.get(name))));
+  const coming = [...bySite(cookies, siteOf)].filter(([name, theirs]) => !staysHere(theirs, here.get(name) ?? [], !!site));
   if (site && !coming.length) throw new ImportProblem(`You aren't signed in to ${site} in ${browser}, or only until you close it. Your sign-in here stays as it is.`);
   const given = coming.flatMap(([, theirs]) => theirs);
   const put = async (all: object[]) => {

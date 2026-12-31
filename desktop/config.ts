@@ -63,5 +63,7 @@ export interface BackendReady {
 }
 
 /** `preparing` and `prepared` bracket a first launch's staging of the bundled
- * release, which takes minutes on a slow disk and has its own time limit. */
-export type BackendMessage = BackendReady | { type: 'preparing' } | { type: 'prepared' } | { type: 'setup'; status: import('./connection-setup').ConnectionSetupStatus } | { type: 'status'; status: import('../src/lib/service/client').ServiceStatus } | { type: 'certificate'; origin: string; certificate: string } | { type: 'error'; message: string; issue?: import('../src/lib/connection/desktop-contract').DesktopConnectionIssue; /** The Home that says this computer was removed from it. */ removedFrom?: string };
+ * release, which takes minutes on a slow disk and has its own time limit.
+ * `removed` is that Home saying this computer isn't its device any more. It
+ * comes each time it's asked, since clearing up can fail. */
+export type BackendMessage = BackendReady | { type: 'preparing' } | { type: 'prepared' } | { type: 'setup'; status: import('./connection-setup').ConnectionSetupStatus } | { type: 'status'; status: import('../src/lib/service/client').ServiceStatus } | { type: 'certificate'; origin: string; certificate: string } | { type: 'error'; message: string; issue?: import('../src/lib/connection/desktop-contract').DesktopConnectionIssue } | { type: 'removed'; homeId: string };

@@ -109,6 +109,22 @@ export function createBrowserPanes(options: BrowserPanesOptions) {
     return Promise.all([left.clearStorageData(), left.clearCache(), left.clearAuthCache()]).then(() => true, () => false);
   };
 
+  /** Clearing up after a Home that removed this computer. It says so every few seconds. */
+  let clearing: Promise<void> | null = null;
+  async function clearHome(homeId: string): Promise<void> {
+    const name = folderOf(homeId);
+    if (!everShared(fileOf(name, '-sharing'))) return;
+    if (home?.id === homeId) {
+      for (const { pane, signIns } of all()) { signIns?.stop(); pane.stopDownloads(); pane.close(); }
+      others.clear();
+      home = sharing = null;
+    }
+    const cleared = await Promise.all(profilesOf(homeId).map(profile => clearSession(profile ? `${name}-${profile}` : name)));
+    // The files say what there is to clear, so they stay for the next time it's told.
+    if (cleared.includes(false)) return;
+    for (const file of filesOf(homeId)) fs.rmSync(path.join(directory, file), { force: true });
+  }
+
   /** A profile that was deleted. What's left of it on this computer goes too. */
   async function forget(profile: string): Promise<void> {
     if (!home) return;
@@ -169,19 +185,7 @@ export function createBrowserPanes(options: BrowserPanesOptions) {
      * sign-ins from there, and whoever has it now may not be the person
      * (docs/shared-home-browser.md, "A computer you lost").
      */
-    async removed(homeId: string): Promise<void> {
-      const name = folderOf(homeId);
-      if (!everShared(fileOf(name, '-sharing'))) return;
-      if (home?.id === homeId) {
-        for (const { pane, signIns } of all()) { signIns?.stop(); pane.stopDownloads(); pane.close(); }
-        others.clear();
-        home = sharing = null;
-      }
-      const cleared = await Promise.all(profilesOf(homeId).map(profile => clearSession(profile ? `${name}-${profile}` : name)));
-      // The files say what there is to clear, so they stay for the next time it's told.
-      if (cleared.includes(false)) return;
-      for (const file of filesOf(homeId)) fs.rmSync(path.join(directory, file), { force: true });
-    },
+    removed: (homeId: string): Promise<void> => (clearing ??= clearHome(homeId).finally(() => { clearing = null; })),
     /** What Ri's page asked for, already known to come from Ri's page. */
     async handle(raw: unknown, profile: unknown = null): Promise<unknown> {
       if (profile !== null && profile !== INCOGNITO && !(typeof profile === 'string' && isNamedProfile(profile))) throw new Error('There is no such profile.');
@@ -193,7 +197,7 @@ export function createBrowserPanes(options: BrowserPanesOptions) {
       if (action.type === 'share') {
         if (!sharing) throw new Error('The browser opens once Ri is connected.');
         try { await sharing.set(action.on); return sharing.state(); }
-        catch { return { error: 'Your Home didn\'t answer. Try again in a moment.' }; }
+        catch { return { error: action.on ? 'Your Home didn\'t answer. Try again in a moment.' : 'That couldn\'t be saved. Try again in a moment.' }; }
       }
       if (action.type === 'disk-access') { await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles'); return true; }
       return of(profile).pane.handle(action);

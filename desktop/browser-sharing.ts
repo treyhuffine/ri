@@ -64,10 +64,12 @@ export function createSharing(options: { file: string; home: SharingHome; /** It
       if (home.here) return;
       // Only a Home that can, or they'd think it's on.
       if (share) await key();
-      saved = { share, shared: saved.shared || share };
+      const next = { share, shared: saved.shared || share };
       fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-      fs.writeFileSync(`${file}.tmp`, JSON.stringify(saved), { mode: 0o600 });
+      fs.writeFileSync(`${file}.tmp`, JSON.stringify(next), { mode: 0o600 });
       fs.renameSync(`${file}.tmp`, file);
+      // What it does and what it says only change together, and once it would still be so after a restart.
+      saved = next;
       changed();
     },
   };
