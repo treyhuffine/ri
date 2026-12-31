@@ -7,7 +7,8 @@ import { planAlpha } from './alpha-plan.mjs';
 import { PLATFORMS } from './alpha-release.mjs';
 
 const COMMIT = 'a'.repeat(40), OLD = 'b'.repeat(40);
-const qualified = () => Object.fromEntries(PLATFORMS.map(({ target }) => [target, { commit: COMMIT, installerChecked: true }]));
+const published = () => [...PLATFORMS.flatMap(platform => platform.files.map(([, name]) => name)), 'SHA256SUMS', 'downloads.json'].map(name => ({ name: String(name), size: 5, digest: `sha256:${'c'.repeat(64)}` }));
+const qualified = () => Object.fromEntries(PLATFORMS.map(({ target }) => [target, { commit: COMMIT, installerChecked: true, run: 7 }]));
 
 it('keeps manual builds available for all platforms or one target', () => {
   expect(planAlpha({ target: '' })).toMatchObject({ needed: true, installerChecks: false });
@@ -30,7 +31,7 @@ it('waits for Checks before reserving nightly runners', () => {
 });
 
 it('skips a commit only after every current installer passed its lifecycle checks', () => {
-  expect(planAlpha({ nightly: true, commit: COMMIT, checksPassed: true, builds: qualified() }).needed).toBe(false);
+  expect(planAlpha({ nightly: true, commit: COMMIT, checksPassed: true, publicationPassed: true, assets: published(), builds: qualified() }).needed).toBe(false);
 });
 
 it.each(['missing', 'older', 'unchecked'])('retries a nightly when one installer is %s', condition => {
@@ -38,7 +39,15 @@ it.each(['missing', 'older', 'unchecked'])('retries a nightly when one installer
   if (condition === 'missing') delete builds['windows-x64'];
   else if (condition === 'older') builds['windows-x64'].commit = OLD;
   else builds['windows-x64'].installerChecked = false;
-  expect(planAlpha({ nightly: true, commit: COMMIT, checksPassed: true, builds }).needed).toBe(true);
+  expect(planAlpha({ nightly: true, commit: COMMIT, checksPassed: true, publicationPassed: true, assets: published(), builds }).needed).toBe(true);
+});
+
+it.each(['missing installer', 'missing manifest', 'missing digest', 'failed publication'])('repairs a qualified preview after %s', failure => {
+  const assets = published();
+  if (failure === 'missing installer') assets.shift();
+  if (failure === 'missing manifest') assets.pop();
+  if (failure === 'missing digest') assets[0].digest = '';
+  expect(planAlpha({ nightly: true, commit: COMMIT, checksPassed: true, publicationPassed: failure !== 'failed publication', assets, builds: qualified() }).needed).toBe(true);
 });
 
 it('retains the explicit opt-in when manually retesting existing bytes', () => {
@@ -57,6 +66,7 @@ const args=process.argv.slice(2);fs.appendFileSync(process.env.API_LOG,JSON.stri
 if(process.env.API_ERROR){console.error(process.env.API_ERROR);process.exit(1)}
 if(args[0]!=='api')process.exit(2);
 if(args[1].includes('/checks.yml/runs?'))console.log(process.env.CHECKS_RESPONSE);
+else if(args[1].endsWith('/actions/runs/7'))console.log(process.env.PUBLICATION_RESPONSE);
 else if(args[1].endsWith('/releases/tags/alpha')){if(process.env.RELEASE_RESPONSE)console.log(process.env.RELEASE_RESPONSE);else{console.error('gh: Not Found (HTTP 404)');process.exit(1)}}
 else process.exit(3);
 `;
@@ -68,6 +78,7 @@ else process.exit(3);
       encoding: 'utf8', env: { ...process.env, PATH: `${root}${path.delimiter}${process.env.PATH}`, GH_TOKEN: 'test', GITHUB_EVENT_NAME: 'schedule', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'example/ri', GITHUB_SHA: COMMIT,
         GITHUB_OUTPUT: path.join(root, 'output'), GITHUB_STEP_SUMMARY: path.join(root, 'summary'), API_LOG: path.join(root, 'api'),
         CHECKS_RESPONSE: JSON.stringify({ workflow_runs: [{ head_sha: COMMIT, head_branch: 'main', event: 'push', status: 'completed', conclusion: 'success' }] }),
+        PUBLICATION_RESPONSE: JSON.stringify({ head_sha: COMMIT, head_branch: 'main', path: '.github/workflows/alpha.yml', status: 'completed', conclusion: 'success' }),
         TARGET: '', INSTALLER_RUN: '', INSTALLER_CHECKS: '', ...env },
     });
     const output = fs.existsSync(path.join(root, 'output')) ? fs.readFileSync(path.join(root, 'output'), 'utf8') : '';
@@ -95,10 +106,18 @@ else process.exit(3);
   });
 
   it('skips already qualified unchanged installers, preserving their existing downloads', () => {
-    const result = run({ RELEASE_RESPONSE: JSON.stringify({ body: `<!-- alpha-builds ${JSON.stringify(qualified())} -->` }) });
+    const result = run({ RELEASE_RESPONSE: JSON.stringify({ body: `<!-- alpha-builds ${JSON.stringify(qualified())} -->`, assets: published() }) });
     expect(result.status, result.stderr).toBe(0);
     expect(result.output).toContain('needed=false');
     expect(fs.readFileSync(path.join(root, 'summary'), 'utf8')).toContain('already passed');
+  });
+
+  it('retries if the earlier publication failed after recording its installer results', () => {
+    const result = run({ RELEASE_RESPONSE: JSON.stringify({ body: `<!-- alpha-builds ${JSON.stringify(qualified())} -->`, assets: published() }),
+      PUBLICATION_RESPONSE: JSON.stringify({ head_sha: COMMIT, head_branch: 'main', path: '.github/workflows/alpha.yml', status: 'completed', conclusion: 'failure' }) });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.output).toContain('needed=true');
+    expect(result.calls).toHaveLength(3);
   });
 
   it('fails on an API permission or network error instead of treating it as a missing release', () => {

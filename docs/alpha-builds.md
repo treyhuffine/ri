@@ -29,7 +29,8 @@ on the default branch.
 
 The planner requires a successful **Checks** push run for the exact `main`
 commit. It skips native runners when every published installer for that
-commit already passed lifecycle checks. Missing, older, and unchecked files
+commit already passed lifecycle checks, its files are present, and its publishing
+run completed successfully. Missing, older, and unchecked files
 are tried again on the next night. A manual run can still rebuild a commit.
 
 Every scheduled run builds all five targets and enables the real installer
