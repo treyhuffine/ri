@@ -734,8 +734,8 @@ export function useRailSessions() {
 }
 
 /** A rail row as the cache has it now, for a handler that needs it once without re-rendering on every rail update. */
-export function cachedRailSession(qc: QueryClient, id: string) {
-  return qc.getQueryData<RailResponse>(RAIL_KEY)?.sessions.find((s) => s.id === id);
+export function cachedRailSession(qc: QueryClient, id: string, executionId?: string | null) {
+  return qc.getQueryData<RailResponse>(RAIL_KEY)?.sessions.find((s) => s.id === id || (!!executionId && s.executionId === executionId));
 }
 
 /**

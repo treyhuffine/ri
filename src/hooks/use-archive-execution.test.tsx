@@ -191,8 +191,8 @@ it('a failure after leaving the open execution makes no second move', async () =
   expect(navigations()).toEqual(LEFT_FOR_AGENT);
 });
 
-it('says it is archiving in a chat open over Board, then offers the way back, with the pin it had', async () => {
-  client.setQueryData(RAIL_KEY, { sessions: [{ id: 'chat', execution: { pinnedAt: '2026-12-01T10:00:00Z' } }] });
+it.each(['chat', 'another-tab'])('says it is archiving in a chat open over Board, then offers the way back, with the pin it had (its row is %s)', async (row) => {
+  client.setQueryData(RAIL_KEY, { sessions: [{ id: row, executionId: 'execution', execution: { pinnedAt: '2026-12-01T10:00:00Z' } }] });
   mocks.continueWork.mockResolvedValue({ worktreePath: null });
   const request = heldRequest();
   const result = archiveHook({}, { overBoard: true }).archive(chat);

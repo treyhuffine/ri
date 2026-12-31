@@ -148,10 +148,11 @@ export function useArchiveExecution({ undo }: { undo?: boolean } = {}) {
 
   const archive = useCallback(
     async (chat: ArchiveExecutionArgs): Promise<boolean> => {
-      const { id, label } = chat;
+      const { id, executionId, label } = chat;
       leave([chat]);
       if (!offersUndo) return run(chat);
-      const pinned = !!cachedRailSession(qc, id)?.execution?.pinnedAt;
+      // Pinned as a whole, and the rail's row for it can be another of its tabs.
+      const pinned = !!cachedRailSession(qc, id, executionId)?.execution?.pinnedAt;
       const description = label?.trim() || undefined;
       const said = toast.loading('Archiving…', { description });
       const archived = await run(chat);
