@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { Request, WebSocketRoute } from 'playwright-core';
 import { acceptance, api, bounded, eventually, hydrated, type AcceptanceFixture } from './acceptance-fixture';
 import { API_PROTOCOL, apiCompatibilityIssue } from '../src/lib/releases/api-contract';
-import { noteTitleField } from './renderer-locators';
+import { noteTitleField, openNoteChat } from './renderer-locators';
 
 async function openCapture(fixture: AcceptanceFixture) {
   await bounded(fixture.app!.evaluate(({ Menu, BrowserWindow }) => {
@@ -77,11 +77,10 @@ void acceptance('version-smoke', async fixture => {
   await fixture.navigate(`/note/${note.id}`);
   const title = noteTitleField(page);
   await title.waitFor();
-  const composer = page.locator('[contenteditable="true"][aria-label]').first();
-  await composer.waitFor();
   // Tiptap focuses the body after mount. Do not race that deferred autofocus
   // while Playwright is inserting into the separate title textarea.
   await page.waitForFunction(() => document.activeElement?.classList.contains('rich-editor-body'));
+  const composer = await openNoteChat(page);
   const retainedTitle = 'An edit retained across an incompatible Home update';
   assert(sockets.size > 0, 'The note view opened no Home WebSocket to drop');
   // From here on this page is the old client. Ri's API client calls the global fetch for each
@@ -235,6 +234,7 @@ void acceptance('version-smoke', async fixture => {
   assert.equal((await api<{ title: string }>(page, `/api/notes/${note.id}`)).title, 'Before Home update');
   await page.getByRole('button', { name: 'Restore draft', exact: true }).click();
   await eventually(async () => (await api<{ title: string }>(page, `/api/notes/${note.id}`)).title === retainedTitle, 'explicit document draft recovery');
+  await openNoteChat(page);
   await eventually(async () => (await composer.innerText()).includes('Chat draft retained through the Home update.'), 'chat draft recovery');
   capture = await openCapture(fixture);
   await capture.getByRole('button', { name: 'Restore capture', exact: true }).click();
