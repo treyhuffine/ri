@@ -97,7 +97,7 @@ Things you can ask for:
 
 It can see all of your agents' work, so it can hand a job to the right one. If you've used OpenClaw or Hermes, it will feel familiar. It runs in the background, remembers things, and can work on a schedule.
 
-### Works with the tools you already use
+### Works with the apps you already use
 
 Connect Gmail, your calendar, Slack, or any of about 70 other services once, and your agents can read, draft, and update there. They ask you first before anything that's hard to take back, and you can [turn that off](https://www.ri.app/docs/concepts/connectors#asking-before-it-acts) for the actions you trust. Any tool with an MCP server works too.
 
