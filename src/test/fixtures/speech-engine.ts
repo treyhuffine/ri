@@ -34,11 +34,15 @@ interface Behavior {
   loadMs: number;
   /** Milliseconds of computing per second of sound. */
   pace: number;
+  /** Reads the whole recording, but doesn't answer until this is false again. */
+  holds: boolean;
   streaming: boolean;
   /** Says it runs on a graphics chip. */
   gpu: boolean;
   /** Names words by their place (one, two, three), for sound that has been through a real microphone path. */
   count: boolean;
+  /** What's said, a word for each second: as it's heard live, and as the whole recording reads afterwards. */
+  says: { live: string; whole: string } | null;
   /** Stops listening after this many seconds of sound, unless silence comes first (as Parakeet V3 can). */
   stopsAfter: number | null;
 }
@@ -57,11 +61,11 @@ function meet(step, seconds = 0) {
   return now.pace * seconds;
 }
 const NUMBERS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
-const words = (pcm) => {
+const words = (pcm, heard = 'live') => {
   const said = [];
-  const { count } = behavior();
-  for (let at = 0; at + 16000 <= pcm.length; at += 16000) said.push(count ? NUMBERS[said.length] ?? 'more' : 'word' + Math.round(pcm[at] * 32768));
-  return said.join(' ');
+  const { count, says } = behavior();
+  for (let at = 0; at + 16000 <= pcm.length; at += 16000) said.push(says ? says[heard].split(' ')[said.length] ?? '' : count ? NUMBERS[said.length] ?? 'more' : 'word' + Math.round(pcm[at] * 32768));
+  return said.join(' ').trim();
 };
 export class TranscribeModel {
   static async load(file, options) {
@@ -79,14 +83,14 @@ export class TranscribeModel {
         const length = pcm.length / 16000;
         log(['run', length, ...(options.vocabulary ?? [])].join(' '));
         const until = performance.now() + meet('run', length);
-        while (performance.now() < until) { options.signal.throwIfAborted(); await new Promise((next) => setTimeout(next, 5)); }
-        if (options.timestamps !== 'token') return { text: words(pcm) };
-        const { stopsAfter, count } = behavior();
+        while (performance.now() < until || behavior().holds) { options.signal.throwIfAborted(); await new Promise((next) => setTimeout(next, 5)); }
+        if (options.timestamps !== 'token') return { text: words(pcm, 'whole') };
+        const { stopsAfter, count, says } = behavior();
         const tokens = [];
         for (let at = 0; at + 16000 <= pcm.length; at += 16000) {
-          if (!count && !pcm[at]) continue;
+          if (!count && !says && !pcm[at]) continue;
           if (stopsAfter !== null && pcm[0] && at / 16000 >= stopsAfter) break;
-          tokens.push({ text: ' ' + (count ? NUMBERS[tokens.length] ?? 'more' : 'word' + Math.round(pcm[at] * 32768)), t0Ms: at / 16, t1Ms: at / 16 + 1000 });
+          tokens.push({ text: ' ' + (says ? says.whole.split(' ')[tokens.length] ?? '' : count ? NUMBERS[tokens.length] ?? 'more' : 'word' + Math.round(pcm[at] * 32768)), t0Ms: at / 16, t1Ms: at / 16 + 1000 });
         }
         return { text: tokens.map((token) => token.text).join('').trim(), tokens };
       },
@@ -99,6 +103,7 @@ export class TranscribeModel {
             log('feed ' + pcm.length / 16000);
             spend(meet('feed', pcm.length / 16000));
             const all = new Float32Array(heard.length + pcm.length); all.set(heard); all.set(pcm, heard.length); heard = all;
+            return { audioCommittedMs: Math.floor(heard.length / 16000) * 1000 };
           },
           async finalize() { log('finalize'); meet('finalize'); },
           reset() { log('close'); },
@@ -112,8 +117,8 @@ export class TranscribeModel {
 export function fakeEngine(folder: string): FakeEngine {
   fs.mkdirSync(folder, { recursive: true });
   const at = (name: string) => path.join(folder, name);
-  let behavior: Behavior = { crash: null, hang: null, refuse: null, loadMs: 0, pace: 0, streaming: true, gpu: false, count: false, stopsAfter: null };
-  const behave = (how: Partial<Behavior>) => { behavior = { ...behavior, ...how }; fs.writeFileSync(at('behavior.json'), JSON.stringify(behavior)); };
+  let behavior: Behavior = { crash: null, hang: null, refuse: null, loadMs: 0, pace: 0, holds: false, streaming: true, gpu: false, count: false, says: null, stopsAfter: null };
+  const behave = (how: Partial<Behavior>) => { behavior = { ...behavior, ...how }; fs.writeFileSync(at('next.json'), JSON.stringify(behavior)); fs.renameSync(at('next.json'), at('behavior.json')); };
   behave({});
   fs.writeFileSync(at('log'), '');
   fs.writeFileSync(at('engine.mjs'), SOURCE);

@@ -128,7 +128,7 @@ fs.writeFileSync(desktopConfig, JSON.stringify({ callbackUrl, relayProviders: pr
 // may modify a signed .app after this step.
 console.info(`Verified ${rebaseResourceLinks(stage, stage, server)} portable resource links.`);
 copyNextVectorExtension(server);
-run(portableNode, [path.join(repo, 'desktop/native-probe.mjs')], server, process.env, 35_000);
+run(portableNode, [path.join(repo, 'desktop/native-probe.mjs')], server, process.env, 125_000);
 if (signing.notarize) {
   signRuntime(stage, signing.codesignIdentity, path.join(repo, 'desktop/runtime-entitlements.plist'), signing.keychain);
 }

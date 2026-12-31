@@ -5,7 +5,7 @@ import { MAX_RECORDING_SECONDS, voiceAudioSchema, type VoiceEvent } from './cont
 import { finishListening, listen, takeSound } from './listen';
 
 /** The one place this touches the engine. */
-const engine = vi.hoisted(() => ({ made: [] as Array<{ model: string; events: { onText?: (text: string) => void; onLive?: (live: boolean) => void }; heard: number; finished: boolean; cancelled: boolean; settle: (text: string) => void; fail: (error: Error) => void }>, refuse: null as Error | null }));
+const engine = vi.hoisted(() => ({ made: [] as Array<{ model: string; events: { onText?: (text: string, since: number) => void; onLive?: (live: boolean) => void }; heard: number; finished: boolean; cancelled: boolean; settle: (text: string) => void; fail: (error: Error) => void }>, refuse: null as Error | null }));
 vi.mock('@/lib/stt/managed/manager', () => ({
   managedSpeech: () => ({
     listen(model: string, events: DictationEvents) {
@@ -19,6 +19,7 @@ vi.mock('@/lib/stt/managed/manager', () => ({
         finish: () => { made.finished = true; return promise.promise; },
         cancel: () => { made.cancelled = true; promise.reject(new Error('The recording was cancelled.')); },
         result: promise.promise,
+        settledMs: 1_120,
       };
     },
   }),
@@ -49,14 +50,14 @@ describe('a recording coming in', () => {
     expect(dictation.model).toBe(MODEL);
     dictation.events.onLive!(true);
     takeSound({ recording, index: 0, sound: sound() }, 'phone');
-    dictation.events.onText!('hello'); await turn();
+    dictation.events.onText!('hello', 0); await turn();
     takeSound({ recording, index: 1, sound: sound() }, 'phone');
-    dictation.events.onText!('hello there'); await turn();
+    dictation.events.onText!('hello there', 560); await turn();
     finishListening({ recording, samples: 3200 }, 'phone');
     expect(dictation).toMatchObject({ heard: 6400, finished: true });
     dictation.settle('Hello there.');
     await over;
-    expect(events).toEqual([{ type: 'ready' }, { type: 'live', live: true }, { type: 'text', text: 'hello' }, { type: 'text', text: 'hello there' }, { type: 'done', text: 'Hello there.' }]);
+    expect(events).toEqual([{ type: 'ready' }, { type: 'live', live: true }, { type: 'text', text: 'hello', since: 0 }, { type: 'text', text: 'hello there', since: 560 }, { type: 'done', text: 'Hello there.', since: 1_120 }]);
     // It's gone, so late sound has nowhere to go.
     expect(() => takeSound({ recording, index: 2, sound: sound() }, 'phone')).toThrow('has ended');
   });
@@ -65,8 +66,9 @@ describe('a recording coming in', () => {
     const abort = new AbortController(); aborts.push(abort);
     const iterator = listen({ recording: randomUUID(), model: MODEL }, 'phone', abort.signal);
     await iterator.next();
-    for (const text of ['a', 'a b', 'a b c']) engine.made[0].events.onText!(text);
-    expect((await iterator.next()).value).toEqual({ type: 'text', text: 'a b c' });
+    for (const [n, text] of ['a', 'a b', 'a b c'].entries()) engine.made[0].events.onText!(text, 560 * (n + 1));
+    // Some of them were said that long ago.
+    expect((await iterator.next()).value).toEqual({ type: 'text', text: 'a b c', since: 560 });
   });
 
   it('is dropped when its connection goes away, and says nothing more', async () => {
@@ -74,7 +76,7 @@ describe('a recording coming in', () => {
     await turn();
     takeSound({ recording, index: 0, sound: sound() }, 'phone');
     abort.abort();
-    engine.made[0].events.onText!('too late');
+    engine.made[0].events.onText!('too late', 0);
     await over;
     expect(engine.made[0].cancelled).toBe(true);
     expect(events).toEqual([{ type: 'ready' }]);

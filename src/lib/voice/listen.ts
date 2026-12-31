@@ -30,12 +30,12 @@ function mine(recording: string, owner: string): Listening {
 export async function* listen(input: { recording: string; model: string }, owner: string, signal: AbortSignal | undefined): AsyncGenerator<VoiceEvent> {
   if (listening.has(input.recording)) throw new TRPCError({ code: 'CONFLICT', message: 'That recording is already going.' });
   // Only the newest text matters, so a slow connection never builds up a line of old ones.
-  let text: string | undefined;
+  let text: { text: string; since: number } | undefined;
   let live: boolean | undefined;
   let result: { text: string } | { error: Error } | undefined;
   let wake = () => {};
   const dictation = managedSpeech().listen(input.model, {
-    onText: (words) => { text = words; wake(); },
+    onText: (words, since) => { text = { text: words, since: text?.since ?? since }; wake(); },
     onLive: (now) => { live = now; wake(); },
   });
   const entry: Listening = { owner, dictation, next: 0, samples: 0, heardAt: Date.now(), finishing: false };
@@ -54,10 +54,10 @@ export async function* listen(input: { recording: string; model: string }, owner
       if (live !== undefined) { const now = live; live = undefined; yield { type: 'live', live: now }; continue; }
       if (result) {
         if ('error' in result) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: result.error.message, cause: result.error });
-        yield { type: 'done', text: result.text };
+        yield { type: 'done', text: result.text, since: dictation.settledMs };
         return;
       }
-      if (text !== undefined) { const now = text; text = undefined; yield { type: 'text', text: now }; continue; }
+      if (text !== undefined) { const now = text; text = undefined; yield { type: 'text', ...now }; continue; }
       await new Promise<void>((resolve) => { wake = resolve; });
     }
   } finally {

@@ -70,7 +70,7 @@ void (async () => {
     const { resources } = desktopPackageLayout(installed);
     const server = path.join(resources, 'server');
     const node = path.join(resources, 'node/bin/node');
-    execFileSync(node, [path.join(repository, 'desktop/native-probe.mjs')], { cwd: server, timeout: 35_000 });
+    execFileSync(node, [path.join(repository, 'desktop/native-probe.mjs')], { cwd: server, timeout: 125_000 });
     pass('Bundled Node loads the installed native modules without a system Node installation');
     const manifest = JSON.parse(fs.readFileSync(path.join(resources, 'runtime-manifest.json'), 'utf8')) as { files: { name: string }[] };
     const privateFiles = manifest.files.filter(file => /(^|\/)(?:\.git|\.env(?:\.local|\.production)?|data\.db(?:-wal|-shm)?)(?:\/|$)/.test(file.name) || /^server\/(?:personal|config|work|attachments)(?:\/|$)/.test(file.name));

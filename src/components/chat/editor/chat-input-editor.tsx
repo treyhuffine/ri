@@ -62,7 +62,7 @@ import { uploadAttachment } from '@/lib/attachments/client';
 import { attachmentUrl } from '@/lib/attachments/view';
 import { HOTKEYS, matchesHotkey } from '@/constants/commands';
 import type { Attachment } from '@/db/types';
-import { cancelDictation, DictationExtension, finishDictation, isDictating, showDictation, startDictation } from './dictation';
+import { DictationExtension, discardDictation, endDictation, finishDictation, isDictating, noteDictation, showDictation, startDictation } from './dictation';
 import { FileChipNode, FILE_CHIP_NAME, type FileChipAttrs } from './file-chip-node';
 import { hasPendingFileChip, withoutPendingFiles, type ProseMirrorJSONNode } from './pending-uploads';
 import {
@@ -138,10 +138,12 @@ export interface ChatInputEditorHandle {
   insertTextAtCursor(text: string): void;
   /**
    * Words being spoken into the draft (see `dictation.ts`): `start` marks the
-   * caret's place, `show` draws the words so far there, and `finish` puts the
-   * finished text in, once. `cancel` leaves the draft as it was.
+   * caret's place, `show` puts in the words so far and `finish` the finished
+   * text. `since` is when the new ones were said, at the earliest. `note` says
+   * that words are coming. `discard` takes out what was said, and `end` leaves
+   * it as it is and returns what was heard of it.
    */
-  dictation: { start(): void; active(): boolean; show(text: string): void; finish(text: string): boolean; cancel(): void };
+  dictation: { start(): void; active(): boolean; note(text: string): void; show(text: string, since: number): void; finish(text: string, since: number): boolean; discard(): void; end(): string };
   /**
    * Put an app's prompt in the draft at the caret: the app's chip (so its
    * tools come with the message), then its text, titled items and files, as
@@ -1203,18 +1205,20 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
         dictation: {
           active: () => !!editor && isDictating(editor),
           start: () => { if (editor && !editor.isDestroyed) startDictation(editor); },
-          show: (text) => { if (editor && !editor.isDestroyed) showDictation(editor, text); },
-          finish: (text) => {
+          note: (text) => { if (editor && !editor.isDestroyed) noteDictation(editor, text); },
+          show: (text, since) => { if (editor && !editor.isDestroyed) showDictation(editor, text, since); },
+          finish: (text, since) => {
             if (!editor || editor.isDestroyed) return false;
             resetHistoryNav();
-            const placed = finishDictation(editor, text);
+            const placed = finishDictation(editor, text, since);
             // Ready to go on typing, where a key press can send. Never taken from
             // another field the person went to meanwhile, or raising a phone's keyboard.
             const typingIn = document.activeElement?.closest('input, textarea, [contenteditable="true"]');
             if (submitOnEnterRef.current && !typingIn) editor.view.focus();
             return placed;
           },
-          cancel: () => { if (editor && !editor.isDestroyed) cancelDictation(editor); },
+          discard: () => { if (editor && !editor.isDestroyed) discardDictation(editor); },
+          end: () => editor && !editor.isDestroyed ? endDictation(editor) : '',
         },
         insertAppPrompt: (sourceRef, parts) => {
           if (!editor || editor.isDestroyed) return;
@@ -1313,8 +1317,8 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
           '[&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none',
           '[&_.ProseMirror_p.is-editor-empty:first-child::before]:w-full',
           '[&_.ProseMirror_p.is-editor-empty:first-child::before]:-mr-[100%]',
-          // Spoken words take the placeholder's place before they're in the draft.
-          '[&_.ProseMirror_p.is-editor-empty:has([data-voice-words]:not(:empty))::before]:hidden',
+          // "Transcribing…" takes the placeholder's place before the words are there.
+          '[&_.ProseMirror_p.is-editor-empty:has([data-voice-note]:not(:empty))::before]:hidden',
           className,
         )}
       /></EditorSourceProvider>

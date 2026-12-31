@@ -6,13 +6,14 @@ import { TextArea } from '@/components/system/text-area';
 
 import { IconButton } from '@/components/system/icon-button';
 import { Button } from '@/components/system/button';
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
 import { VisuallyHidden } from 'radix-ui';
 import { X, Download, Mic, Square, Loader2, Zap, ImagePlus, ArrowUp, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { useCreateStream } from '@/hooks/use-stream';
 import { VoiceSetup } from '@/components/voice/voice-setup';
 import { useVoiceInput } from '@/hooks/use-voice-input';
+import { useSpokenText } from '@/hooks/use-spoken-text';
 import { useCaptureDraft } from '@/hooks/use-capture-draft';
 import { LiveWaveform } from '@/components/ui/live-waveform';
 import { api, apiErrorText } from '@/lib/api/client';
@@ -77,8 +78,14 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
   const hasInput = !!text.trim() || images.length > 0;
   const hasDraft = !!text || images.length > 0 || draft.missingFiles.length > 0;
   const activeVoice = voice.isRecording || voice.isTranscribing;
-  const joinedTranscript = `${text}${text && !/\s$/.test(text) ? ' ' : ''}${voice.transcript}`;
-  const transcriptOverflow = !!voice.transcript && joinedTranscript.length > CAPTURE_MAX_TEXT_LENGTH;
+  /** Whether any of the draft was spoken before this recording. */
+  const spokenBefore = useRef(false);
+  const spoken = useSpokenText({
+    area: textareaRef, text, limit: CAPTURE_MAX_TEXT_LENGTH,
+    onText: (next, words) => edit({ text: next, usedVoice: words || spokenBefore.current }),
+  });
+  const { start: startWords, show: showWords, finish: finishWords, end: endWords } = spoken;
+  const transcriptOverflow = !!voice.transcript && !!spoken.unadded;
   const pristine = !hasInput && !activeVoice;
   const canSubmit = hasInput && !busy && !activeVoice && !voice.failed && !savedRemotely && !draft.missingFiles.length && !transcriptOverflow;
 
@@ -88,16 +95,17 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
     return () => retainCaptureDraft(owner, false);
   }, [imageUploading, createStream.isPending, voice.transcript, voice.failed]);
 
-  // A transcript arrives whole, once its recording is done (browser speech
-  // included), and joins the draft after what's typed. A canceled one never
-  // arrives.
-  useEffect(() => {
-    if (!voice.transcript) return;
-    const joined = `${text}${text && !/\s$/.test(text) ? ' ' : ''}${voice.transcript}`;
-    if (joined.length <= CAPTURE_MAX_TEXT_LENGTH) {
-      edit({ text: joined, usedVoice: true }); voice.clearTranscript();
-    }
-  }, [voice, text, edit]);
+  // Words join the draft after what's typed as they come, to be corrected
+  // while the person speaks on. The finished text settles the ones they left
+  // alone. A model that shows none until the end brings them all with it.
+  const { transcript, liveText, wordsSince, clearTranscript } = voice;
+  const wasSpoken = useRef(usedVoice);
+  useLayoutEffect(() => { wasSpoken.current = usedVoice; });
+  useLayoutEffect(() => { if (voice.isRecording) { spokenBefore.current = wasSpoken.current; startWords(); } }, [voice.isRecording, startWords]);
+  useLayoutEffect(() => { if (activeVoice && liveText) showWords(liveText, wordsSince); }, [activeVoice, liveText, wordsSince, showWords]);
+  // Again whenever the draft changes: what didn't fit may now.
+  useLayoutEffect(() => { if (transcript && !activeVoice && finishWords(transcript, wordsSince)) clearTranscript(); }, [transcript, wordsSince, activeVoice, text, finishWords, clearTranscript]);
+  useLayoutEffect(() => { if (!activeVoice && !voice.failed && !transcript) endWords(); }, [activeVoice, voice.failed, transcript, endWords]);
 
   useEffect(() => { if (!open) { setDragging(false); dragDepth.current = 0; } }, [open]);
   // Closing ends a recording, whichever way it's closed. What was said joins
@@ -247,6 +255,7 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
                 value={text}
                 onChange={(event) => draft.edit({ text: event.target.value })}
                 onKeyDown={handleKeyDown}
+                {...spoken.keyboard}
                 placeholder={placeholder}
                 maxLength={CAPTURE_MAX_TEXT_LENGTH}
                 disabled={busy || savedRemotely}
@@ -255,8 +264,6 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
                 className="w-full"
                 purpose="embedded"
               />
-                {/* Words as they're spoken. They join the draft once they're final. */}
-                {activeVoice && voice.liveText && <p data-voice-words className="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-sm text-muted-foreground">{voice.liveText}</p>}
               </div>
               <div className="space-y-1 px-4 pb-3 text-xs">
                 {draft.save.phase === 'loading' && <p role="status" className="text-muted-foreground">Preparing capture…</p>}
@@ -283,7 +290,7 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
                     aria-label="Unadded voice transcript"
                     rows={2}
                     readOnly
-                    value={voice.transcript}
+                    value={spoken.unadded}
                     className="w-full"
                   />
                   <Button
@@ -303,11 +310,11 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
               {/* One row from the mic until the words are in the draft: the
                   waveform (or Listening… for browser speech), then
                   Transcribing… from Stop. Cancel and Stop keep their places
-                  throughout, and a canceled transcript never reaches the draft. */}
+                  throughout, and canceling takes what was said out again. */}
               {voice.failed && <div data-voice-failed role="alert" className="mx-3 mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-muted/50 py-2 pr-2 pl-3 text-xs">
-                <p className="min-w-0 flex-1 basis-48">Your recording is kept, but it isn’t text yet. {voice.failed}</p>
+                <p className="min-w-0 flex-1 basis-48">{voice.failedPartly ? 'The rest of your recording is kept, but it isn’t text yet.' : 'Your recording is kept, but it isn’t text yet.'} {voice.failed}</p>
                 <Button type="button" onClick={voice.retryRecording} variant="secondary" size="sm">Try again</Button>
-                <Button type="button" onClick={voice.cancelRecording} variant="ghost" size="sm">Discard</Button>
+                <Button type="button" onClick={voice.cancelRecording} variant="ghost" size="sm">{voice.failedPartly ? 'Discard the rest' : 'Discard'}</Button>
               </div>}
               {activeVoice && <div data-voice-panel className={cn('mx-3 mb-3 flex min-h-[52px] items-center gap-2 rounded-xl py-2 pr-2 pl-3', voice.isTranscribing ? 'bg-muted/50' : 'bg-red-400/5')}>
                 {voice.isTranscribing
@@ -318,7 +325,7 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
                 <Tip label={voice.isTranscribing ? 'Stop transcribing and discard it' : 'Discard this recording'}>
                   <Button
                     type="button"
-                    onClick={voice.cancelRecording}
+                    onClick={() => { spoken.discard(); voice.cancelRecording(); }}
                     variant="ghost"
                     size="sm"
                     className="flex items-center gap-1"

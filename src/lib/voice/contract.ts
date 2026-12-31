@@ -15,10 +15,10 @@ export type VoiceEvent =
   | { type: 'ready' }
   /** Whether words come while the person speaks. If not, they come when the recording ends. */
   | { type: 'live'; live: boolean }
-  /** All the words so far. Each one takes the place of the last. */
-  | { type: 'text'; text: string }
+  /** All the words so far. Each one takes the place of the last. `since`: the new ones were said after this much of the recording, in milliseconds. */
+  | { type: 'text'; text: string; since?: number }
   /** The finished text. The last thing sent. */
-  | { type: 'done'; text: string };
+  | { type: 'done'; text: string; since?: number };
 
 const recording = z.uuid();
 export const voicePrepareSchema = z.object({ model: z.string().min(1).max(100) }).strict();

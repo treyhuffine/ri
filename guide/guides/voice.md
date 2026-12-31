@@ -35,13 +35,25 @@ If you speak English, choose Parakeet Unified English. It's the most accurate of
 
 ## Speaking
 
-Tap the microphone and speak. With Parakeet Unified English your words appear in lighter text where your cursor was. They're a preview, and they become part of your message when you stop. The box stays yours the whole time, so you can keep typing around them.
+Tap the microphone and speak. With Parakeet Unified English your words go into your message as you say them, about a second behind you on a fast computer and a few seconds on others.
 
-Tap stop when you're done. You see **Transcribing…** or **Finishing…** until the final words are in. They can differ a little from the preview, because Ri reads the whole recording once more to get them right. To stop and send in one step, press Enter.
+You don't have to wait until you're done to fix something. While you speak you can:
 
-**Cancel** stays in the same place the whole time. Tap it while recording or transcribing and nothing you said is kept or sent.
+- **Correct a word.** Tap it and type. New words keep going to the end, never into the middle of what you're writing, and your cursor stays where you put it.
+- **Type instead of saying it.** A name or a link is often easier to type. Type it at the end and keep talking, and your next words go after it. If your words are running a few seconds behind, give them a moment to catch up first, or some may land on the wrong side of it.
+- **Keep typing anywhere else** in the message, or attach a file.
 
-Opening another chat while you speak turns the microphone off, just like stop. Your words go in the draft of the chat you said them in, and wait there for you to read and send. Closing Quick Capture works the same way. There's one microphone, so if you start speaking in a second place, the first one stops and keeps its words.
+Tap stop when you're done. You see **Transcribing…** or **Finishing…** for a moment while Ri listens to the whole recording once more, which can fix a word it got wrong. Whatever you corrected or typed stays the way you left it. To stop and send in one step, press Enter.
+
+If you go back into the message after you stop, it waits for you to send it, so nothing goes out while you're fixing a word. Press Enter or tap send when it's right.
+
+If you don't like how it came out, undo in a chat takes out everything you said in one step and leaves what you typed.
+
+With the other models your words appear when you stop. You can type while you speak with those too.
+
+**Cancel** stays in the same place the whole time. Tap it while recording or transcribing and what you said comes out of the message again, along with your corrections to it. What you typed yourself stays.
+
+Opening another chat while you speak turns the microphone off, just like stop. Your words stay in the draft of the chat you said them in, the last ones join them there, and they wait for you to read and send. They're part of that draft from then on, so **Cancel** no longer takes them out. Closing Quick Capture works the same way. There's one microphone, so if you start speaking in a second place, the first one stops and keeps its words.
 
 You can talk to an app too, if it has a button for it. See [Talk and take photos in an app](/docs/concepts/apps#talk-and-take-photos-in-an-app).
 
@@ -51,9 +63,9 @@ With auto-send on, Ri sends everything in the box, what you typed and what you s
 
 ## When something goes wrong
 
-If your words can't be turned into text, because the connection dropped or the model had a problem, Ri keeps the recording and says so. Click **Try again**, or **Discard** to let it go. The recording lives in that page only, so it's gone if you close or reload it.
+If your words can't be turned into text, because the connection dropped or the model had a problem, Ri keeps the recording and says so. Click **Try again**, or **Discard** to let it go. Words that were in your message already stay there. The recording lives in that page only, so it's gone if you close or reload it.
 
-If the computer can't keep up while you speak, the preview stops. The box says so, and the rest of your words arrive when you stop. Nothing you said is lost.
+If the computer can't keep up while you speak, new words stop appearing. The box says so, and the rest of them arrive when you stop, in front of anything you typed at the end in the meantime. Nothing you said is lost.
 
 ## Local speech
 

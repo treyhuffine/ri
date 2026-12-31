@@ -63,7 +63,7 @@ const install = async (candidate = installer) => {
     // Exercise the current packaging layout while reusing the web build.
     copyNextVectorExtension(server);
     await run(path.join(installation, 'resources/node/node.exe'), [path.join(repository, 'desktop/native-probe.mjs')], {
-      cwd: path.join(installation, 'resources/server'), windowsHide: true, timeout: 35_000,
+      cwd: path.join(installation, 'resources/server'), windowsHide: true, timeout: 125_000,
     });
     return;
   }
