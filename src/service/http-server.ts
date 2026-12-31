@@ -14,7 +14,8 @@ import { DEFAULT_PORT } from '@/lib/auth/port';
 import { beginPerfScope, stopPerfRecorder } from '@/lib/perf/recorder';
 import { startServerPerfLog } from '@/lib/perf/server';
 import { requestLabel } from '@/lib/perf/labels';
-import { pinServedRelease } from '@/lib/releases/runtime-identity';
+import { pinServedRelease, runtimeRepository } from '@/lib/releases/runtime-identity';
+import { createInterfaceHandler } from './interface';
 
 process.env.RI_TRPC_WS_HOST = '1';
 Object.assign(process.env, { NODE_ENV: process.env.RI_DESKTOP_MODE === 'development' ? 'development' : 'production' });
@@ -37,6 +38,7 @@ async function start() {
   // Before Next reads BUILD_ID, so /version names the build actually served.
   pinServedRelease();
   await application.prepare();
+  const answerInterface = createInterfaceHandler(runtimeRepository());
   const server = http.createServer((request, response) => {
     let pathname: string;
     try { pathname = new URL(request.url ?? '/', 'http://localhost').pathname; }
@@ -128,7 +130,10 @@ async function start() {
       if (safeRead && String(this.getHeader('content-type')).includes('text/event-stream')) { perf.end(); finish(true); }
       return result;
     };
-    void perf.run(() => handle(request, response)).then(() => { handlerDone = true; finish(); }).catch(error => {
+    void perf.run(() => {
+      const answered = answerInterface(request, response, pathname);
+      return answered ? answered.then(done => done ? undefined : handle(request, response)) : handle(request, response);
+    }).then(() => { handlerDone = true; finish(); }).catch(error => {
       handlerDone = true; finish();
       console.error('[service] Request failed', error instanceof Error ? error.name : 'Error');
       if (!response.headersSent) response.writeHead(500);

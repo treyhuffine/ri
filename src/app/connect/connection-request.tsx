@@ -11,8 +11,8 @@ import { Button } from '@/components/system/button';
 import { apiErrorText } from '@/lib/api/client';
 import { integrationEndpointReady, type HostedEndpointSelection } from '@/lib/client/integration-endpoint';
 import { openIntegrationAuthorization } from '@/lib/client/desktop';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import Link from '@/lib/navigation/link';
+import { useRouter } from '@/lib/navigation';
 import { useState, type FormEvent } from 'react';
 import { requestConnection, selectRequestAccount, type ConnectionRequestOptions } from './request-connection';
 

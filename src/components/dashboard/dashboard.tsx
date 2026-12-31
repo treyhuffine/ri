@@ -51,7 +51,7 @@ import { TaskLaunchIntent } from '@/components/tasks/task-launch-intent';
 import { HomeShell } from '@/components/home/home-shell';
 import { HomeBoundary, useHomeContext } from '@/components/home/home-context';
 import { TeamSettings } from '@/components/team/team-settings';
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams } from '@/lib/navigation';
 import { MobileAgentsView } from '@/components/mobile/mobile-agents-view';
 import { TeamSearch } from '@/components/team/team-search';
 import { ScratchpadColumn, ScratchpadSheet, ScratchpadShortcut } from '@/components/scratchpad/scratchpad-host';

@@ -4,7 +4,7 @@ import { Card } from '@/components/system/card';
 import { NativeSelect } from '@/components/system/native-select';
 import { Field } from '@/components/system/field';
 
-import dynamic from 'next/dynamic';
+import { lazyComponent } from '@/lib/lazy-component';
 import { PluginSetupHelpButton } from '@/components/plugins/setup-help-button';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Loader2, Plus } from 'lucide-react';
@@ -26,7 +26,7 @@ import { slackMcpAccessIssue } from '@/lib/integrations/slack-account-setup';
 import { connectionIdentity, isRegisteredMcp, type Connection, type HostedMcpAccount, type HostedConnectIntent } from './types';
 
 // What the server's screens may reach on the network, which the page asks the Home once it shows in the browser.
-const McpAppNetwork = dynamic(() => import('./mcp-app-network').then(module => module.McpAppNetwork), { ssr: false });
+const McpAppNetwork = lazyComponent(() => import('./mcp-app-network').then(module => module.McpAppNetwork));
 
 /** Account-scoped controls for built-in services, including unfinished sign-ins. */
 export function HostedProviderDetail(props: ProviderDetailProps) {

@@ -13,7 +13,7 @@ import { closeCalendarModal } from '@/lib/client/calendar-modal';
 import { closeTaskBoard, openBoard, syncBoardFromUrl, useBoardState } from '@/lib/client/task-board';
 import { AgentActivityBoard } from '@/components/board/agent-activity-board';
 import { } from '@/components/shared/list-toolbar';
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import { TaskKanban } from './task-kanban';
 import { useOptionalHomeContext } from '@/components/home/home-context';

@@ -7,7 +7,7 @@ import { usePullWatches } from '@/hooks/use-code-review';
 import { useStartedSummary } from '@/hooks/use-started-chats';
 
 import { Button } from '@/components/system/button';
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams } from '@/lib/navigation';
 import { LinkedChatView } from '@/components/chat-ui/messages/linked-chat-view';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';

@@ -45,7 +45,7 @@ import type { AnyPanelTab } from '@/types/dashboard';
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/navigation';
 import { useResultCapabilities } from '@/hooks/use-results';
 
 
@@ -175,6 +175,11 @@ export function SearchOverlay() {
       case 'theme-dark':
         setThemePreference(THEME_COMMANDS.find(command => command.id === cmd.id)!.theme);
         setOpen(false);
+        break;
+      case 'choose-interface':
+        // The Home's own page, outside either interface.
+        setOpen(false);
+        window.location.assign('/interface');
         break;
       case 'voice-chat':
         setOpen(false);

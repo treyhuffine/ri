@@ -20,7 +20,7 @@ const shareBuild = process.argv.includes('--share');
 const signing = macSigning({ release: releaseBuild, share: shareBuild });
 const { build, Platform, Arch } = await import('electron-builder');
 const tar = await import('tar');
-const { copyNextVectorExtension, copySpeechCppRuntime, appPartId, assertCompanionPackage, assertShellDependencies, assertWindowPreloadsShipped, electronFuses, LINUX_ICON_RELATIVE_PATH, MAC_DOCUMENT_TYPES, MAC_MINIMUM_SYSTEM_VERSION, MAC_SIGN_IGNORE, MAC_USAGE, PROTOCOLS, pruneDependencySourceMaps, pruneForeignSearchEngines, pruneSpeechGraphicsBuild, removeUnusedPackageCopy, removeWhatInstallersDrop, SERVER_FOLDERS, SHELL_ENTRYPOINTS, rebaseResourceLinks } = await import('./package-files.mjs');
+const { copyNextVectorExtension, copySpeechCppRuntime, appPartId, assertCompanionPackage, assertShellDependencies, assertWindowPreloadsShipped, electronFuses, keepCurrentInterface, LINUX_ICON_RELATIVE_PATH, MAC_DOCUMENT_TYPES, MAC_MINIMUM_SYSTEM_VERSION, MAC_SIGN_IGNORE, MAC_USAGE, PROTOCOLS, pruneDependencySourceMaps, pruneForeignSearchEngines, pruneSpeechGraphicsBuild, removeUnusedPackageCopy, removeWhatInstallersDrop, SERVER_FOLDERS, SHELL_ENTRYPOINTS, rebaseResourceLinks } = await import('./package-files.mjs');
 const { signRuntime } = await import('./sign-runtime.mjs');
 const { notarizeApp } = await import('./notarize.mjs');
 
@@ -72,6 +72,7 @@ fs.rmSync(deployed, { recursive: true, force: true });
 fs.mkdirSync(path.join(server, 'src/styles'), { recursive: true });
 fs.copyFileSync(path.join(repo, 'src/styles/theme.css'), path.join(server, 'src/styles/theme.css'));
 for (const name of SERVER_FOLDERS) fs.cpSync(path.join(repo, name), path.join(server, name), { recursive: true });
+keepCurrentInterface(server);
 fs.cpSync(path.join(repo, '.next-desktop'), path.join(server, '.next-desktop'), {
   recursive: true,
   // Turbopack's hashed externals link into ../node_modules. Keep those relative.

@@ -27,7 +27,7 @@ import { cn } from '@/lib/utils';
 import { isSessionUnread } from '@/lib/utils/session-sort';
 import { useQuery } from '@tanstack/react-query';
 import { AlertCircle, Clock, FileText, Flame, Layers, LayoutList, Loader2, SquareTerminal, Target, Users, Zap } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/navigation';
 import { type ReactNode } from 'react';
 import { documentsView, executionView } from '@/lib/client/active-view'
 import { opensInWindow } from '@/lib/client/open-window'

@@ -12,7 +12,7 @@ import { SelectField } from '@/components/system/select-field';
  * message. Buttons run a server tool, or open its interface in a dialog.
  */
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import dynamic from 'next/dynamic';
+import { lazyComponent } from '@/lib/lazy-component';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, AppWindow, Loader2, Play, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/system/button';
@@ -27,7 +27,7 @@ import type { SettingField, SettingValue, SettingsItem, SettingsView } from '@/l
 import { GroupHeading } from './parts';
 
 // The app host loads only when a settings button opens an interface.
-const ConnectedView = dynamic(() => import('@/components/mcp-apps/view').then(module => module.ConnectedView), { ssr: false });
+const ConnectedView = lazyComponent(() => import('@/components/mcp-apps/view').then(module => module.ConnectedView));
 
 const errorText = (error: unknown, fallback: string) => error instanceof Error && error.message ? error.message : fallback;
 const without = <T,>(entries: Record<string, T>, key: string) => Object.fromEntries(Object.entries(entries).filter(([name]) => name !== key));

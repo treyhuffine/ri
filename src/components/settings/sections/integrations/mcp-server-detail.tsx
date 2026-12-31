@@ -14,7 +14,7 @@ import { IconButton } from '@/components/system/icon-button';
  * treatment as a provider: status and controls up top, every tool listed below
  * with server-wide permissions and individual On and Ask first switches.
  */
-import dynamic from 'next/dynamic';
+import { lazyComponent } from '@/lib/lazy-component';
 import { useId, type FormEvent, type ReactNode } from 'react';
 import { AlertCircle, Loader2, LogIn, Plus, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import { Button } from '@/components/system/button';
@@ -33,7 +33,7 @@ import { Tip } from '@/components/ui/tip';
 import { cn } from '@/lib/utils';
 
 // What the server's screens may reach on the network, which the page asks the Home once it shows in the browser.
-const McpAppNetwork = dynamic(() => import('./mcp-app-network').then(module => module.McpAppNetwork), { ssr: false });
+const McpAppNetwork = lazyComponent(() => import('./mcp-app-network').then(module => module.McpAppNetwork));
 
 const AUTH_LABEL: Record<McpServerEntry['auth']['kind'], string> = {
   none: 'No auth',

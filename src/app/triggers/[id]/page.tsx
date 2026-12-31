@@ -8,7 +8,7 @@ import { IconButton } from '@/components/system/icon-button';
  * field edits in place.
  */
 
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter } from '@/lib/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { useTrigger } from '@/hooks/use-triggers';
 import { describeFrequency } from '@/lib/scheduler/frequency';

@@ -16,7 +16,7 @@ import { CalendarPanel } from '@/components/calendar/calendar-panel';
 import { openSettings } from '@/components/settings/settings-store';
 import { openFeedback } from '@/components/feedback/feedback-store';
 import { cn } from '@/lib/utils';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/navigation';
 import { useResultCapabilities } from '@/hooks/use-results';
 import { SAVED_RESULTS_COMMAND } from '@/constants/commands';
 import { openResultsModal } from '@/lib/client/results-modal';

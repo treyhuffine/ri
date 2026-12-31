@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useCallback, useContext, useMemo } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from '@/lib/navigation';
 import { useOptionalDashboard } from '@/contexts/dashboard-context';
 import type { AgentTab } from '@/types/dashboard';
 import { isAgentTab } from '@/lib/client/active-view';

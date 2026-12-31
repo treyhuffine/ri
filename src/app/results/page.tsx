@@ -2,7 +2,7 @@
 
 import { Suspense } from 'react';
 import { HomeLink as Link } from '@/components/home/home-link';
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams } from '@/lib/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { ResultList } from '@/components/results/result-list';
 

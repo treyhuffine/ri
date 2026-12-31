@@ -1,6 +1,6 @@
 'use client';
 import { useMemo, useState, type ReactNode } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/navigation';
 import { WorkContext } from '@/contexts/work-context';
 import { useHomeContext } from './home-context';
 import { useSpace } from '@/components/spaces/space-root';

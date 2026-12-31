@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useSearchParams, useRouter } from 'next/navigation';
+import { useSearchParams, useRouter } from '@/lib/navigation';
 import { useTask } from '@/hooks/use-tasks';
 import { myRiClient } from '@/lib/spaces/my-ri-client';
 import { StartWithAgentButton } from './start-with-agent-button';

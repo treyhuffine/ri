@@ -5,7 +5,7 @@
  */
 
 import { headers } from 'next/headers';
-import { getTeamConnection } from '@/lib/db/queries';
+import { spacePageFor } from '@/lib/home/document-context';
 import type { TeamConnectionStatus } from '@/db/types';
 import { SPACE_HEADER, SPACE_ID_PATTERN } from './document';
 
@@ -18,7 +18,5 @@ export interface SpacePage {
 
 export async function spacePage(): Promise<SpacePage | null> {
   const id = (await headers()).get(SPACE_HEADER);
-  if (!id || !SPACE_ID_PATTERN.test(id)) return null;
-  const connection = getTeamConnection(id);
-  return { id, name: connection?.name ?? null, status: connection?.status ?? null };
+  return id && SPACE_ID_PATTERN.test(id) ? spacePageFor(id) : null;
 }

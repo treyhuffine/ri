@@ -2,7 +2,7 @@
 import { trpc } from '@/lib/trpc/client';
 import { apiErrorStatus, apiErrorText } from '@/lib/api/client';
 import { trpcClient } from '@/lib/trpc/client';
-import Link from 'next/link';
+import Link from '@/lib/navigation/link';
 
 /**
  * /dev/execution-chat — playground for the execution-chat surface.

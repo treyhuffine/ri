@@ -1,6 +1,6 @@
 'use client';
 
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter } from '@/lib/navigation';
 import { useEffect, type ReactNode } from 'react';
 
 /** The pages a team space has. Everything else is a personal page. */

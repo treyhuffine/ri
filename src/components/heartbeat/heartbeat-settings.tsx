@@ -14,7 +14,7 @@ import { Button } from '@/components/system/button';
  */
 
 import { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/lib/navigation/link';
 import { Loader2, Play } from 'lucide-react';
 import { Switch } from '@/components/ui/switch';
 

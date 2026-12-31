@@ -18,9 +18,25 @@ const capitalLabelSelector = {
 };
 const uiSystemSelectors = [...titleSelectors, capitalLabelSelector];
 
+// The browser code draws in the Next and the Vite interface, and only Next has
+// these (docs/vite-interface.md). A later block replaces an earlier one's
+// restrictions, so every block below repeats this list.
+const nextInTheBrowser = [
+  { name: "next/navigation", importNames: ["useRouter", "usePathname", "useSearchParams", "useParams"], message: "Import it from '@/lib/navigation', which works in both interfaces." },
+  { name: "next/link", message: "Import Link from '@/lib/navigation/link', which works in both interfaces." },
+  { name: "next/dynamic", message: "Use lazyComponent from '@/lib/lazy-component', which works in both interfaces." },
+  { name: "next/image", message: "Use <img>. The Vite interface has no image service." },
+  { name: "next/script", message: "The Vite interface has no script loader. Import the module instead." },
+];
+
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  {
+    files: ["src/**/*.tsx"],
+    ignores: ["src/components/**", "src/hooks/**"],
+    rules: { "no-restricted-imports": ["error", { paths: nextInTheBrowser }] },
+  },
   {
     // Keep `node:crypto` out of the client bundle.
     //
@@ -35,7 +51,7 @@ const eslintConfig = defineConfig([
     files: ["src/components/**/*.{ts,tsx}", "src/hooks/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": ["error", {
-        paths: [{
+        paths: [...nextInTheBrowser, {
           name: "@/lib/auth/tokens",
           message:
             "Pulls node:crypto (~457KB) into the client bundle. Import tokenDisplay from '@/lib/auth/token-display' instead; hashing and generation are server-only.",
@@ -53,13 +69,18 @@ const eslintConfig = defineConfig([
     ignores: ["src/components/**", "src/hooks/**"],
     rules: {
       "no-restricted-imports": ["error", {
-        paths: ["node:timers/promises", "timers/promises"].map((name) => ({
+        paths: [...nextInTheBrowser, ...["node:timers/promises", "timers/promises"].map((name) => ({
           name,
           importNames: ["setImmediate"],
           message: "Overflows the stack inside the server. Use yieldToRequests from '@/lib/utils/yield-to-requests'.",
-        })),
+        }))],
       }],
     },
+  },
+  {
+    // The one place Next's own are allowed. The Vite build swaps these files for its own.
+    files: ["src/lib/navigation/{index,link}.ts"],
+    rules: { "no-restricted-imports": "off" },
   },
   {
     files: ["src/**/*.tsx"],

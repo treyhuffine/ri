@@ -2,7 +2,7 @@
 import { Card } from '@/components/system/card';
 
 import { useChatCapabilities } from '@/components/chat-ui/chat-capabilities';
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams } from '@/lib/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { trpcClient } from '@/lib/trpc/client';
 import { ExecutionEvent } from '@/components/chat-ui/activity/execution-event';

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { build } from 'tsup';
-import { copyNextVectorExtension, copySpeechCppRuntime, appPartId, assertCompanionPackage, assertShellDependencies, pruneDependencySourceMaps, pruneForeignSearchEngines, pruneSpeechGraphicsBuild, removeUnusedPackageCopy, removeWhatInstallersDrop, assertWindowPreloadsShipped, SERVER_FOLDERS, SHELL_ENTRYPOINTS, rebaseResourceLinks } from './package-files.mjs';
+import { copyNextVectorExtension, copySpeechCppRuntime, appPartId, assertCompanionPackage, assertShellDependencies, keepCurrentInterface, pruneDependencySourceMaps, pruneForeignSearchEngines, pruneSpeechGraphicsBuild, removeUnusedPackageCopy, removeWhatInstallersDrop, assertWindowPreloadsShipped, SERVER_FOLDERS, SHELL_ENTRYPOINTS, rebaseResourceLinks } from './package-files.mjs';
 import { guideRoot, loadGuide } from '@/lib/guide/guide';
 
 const dirs: string[] = [];
@@ -332,6 +332,20 @@ it('leaves out the speech engine build for graphics cards, wherever pnpm put it'
   expect(fs.readdirSync(windows).sort()).toEqual(['ggml-cpu-x64.dll', 'transcribe.dll']);
   expect(pruneSpeechGraphicsBuild(hoisted)).toBe(0);
   expect(pruneSpeechGraphicsBuild(path.join(root, 'elsewhere'))).toBe(0);
+});
+it('ships the current build of the Vite interface and no earlier one, or stops', () => {
+  const server = fs.mkdtempSync(path.join(os.tmpdir(), 'ri-package-interface-')); dirs.push(server);
+  const folder = path.join(server, 'dist/interface');
+  expect(() => keepCurrentInterface(server)).toThrow('pnpm interface:build');
+  for (const id of ['0123456789abcdef', 'fedcba9876543210']) {
+    fs.mkdirSync(path.join(folder, id), { recursive: true });
+    fs.writeFileSync(path.join(folder, id, 'build.json'), '{}');
+  }
+  fs.writeFileSync(path.join(folder, 'current'), 'fedcba9876543210');
+  expect(keepCurrentInterface(server)).toBe(1);
+  expect(fs.readdirSync(folder).sort()).toEqual(['current', 'fedcba9876543210']);
+  fs.rmSync(path.join(folder, 'fedcba9876543210/build.json'));
+  expect(() => keepCurrentInterface(server)).toThrow('pnpm interface:build');
 });
 it('ships the newest Visual C++ runtime beside the speech engine on Windows, or stops', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ri-speech-runtime-')); dirs.push(root);

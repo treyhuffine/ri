@@ -13,7 +13,7 @@ import { trpcClient } from '@/lib/trpc/client';
 import { ENTITY_HEADER_LABEL } from '@/components/entities/entity-header';
 import { cn } from '@/lib/utils';
 import { Bot, Loader2 } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/navigation';
 
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';

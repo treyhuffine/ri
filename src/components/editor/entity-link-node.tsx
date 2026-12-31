@@ -30,7 +30,7 @@ import {
   type JSONContent,
 } from '@tiptap/core';
 import { ReactNodeViewRenderer, NodeViewWrapper } from '@tiptap/react';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/navigation';
 import { CheckSquare, Square, StickyNote } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { documentsView } from '@/lib/client/active-view';

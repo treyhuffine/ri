@@ -1,8 +1,8 @@
 'use client';
 import { Command } from 'cmdk';
-import { Archive, Calendar, Clock, GitPullRequest, FileText, FileCheck2, LayoutDashboard, Layers3, ListTodo, MessageSquarePlus, MessagesSquare, Mic, Moon, NotebookPen, NotebookText, Plus, Radio, Settings, SquareKanban, StickyNote, Sun, SunMoon, TextSearch, LayoutGrid, type LucideIcon } from 'lucide-react';
+import { AppWindow, Archive, Calendar, Clock, GitPullRequest, FileText, FileCheck2, LayoutDashboard, Layers3, ListTodo, MessageSquarePlus, MessagesSquare, Mic, Moon, NotebookPen, NotebookText, Plus, Radio, Settings, SquareKanban, StickyNote, Sun, SunMoon, TextSearch, LayoutGrid, type LucideIcon } from 'lucide-react';
 import type { PaletteCommand } from '@/constants/commands';
-const icons: Record<string, LucideIcon> = { Archive, Calendar, Clock, GitPullRequest, FileText, FileCheck2, LayoutDashboard, Layers3, ListTodo, MessageSquarePlus, MessagesSquare, Mic, Moon, NotebookPen, NotebookText, Plus, Radio, Settings, SquareKanban, StickyNote, Sun, SunMoon, TextSearch, LayoutGrid };
+const icons: Record<string, LucideIcon> = { AppWindow, Archive, Calendar, Clock, GitPullRequest, FileText, FileCheck2, LayoutDashboard, Layers3, ListTodo, MessageSquarePlus, MessagesSquare, Mic, Moon, NotebookPen, NotebookText, Plus, Radio, Settings, SquareKanban, StickyNote, Sun, SunMoon, TextSearch, LayoutGrid };
 
 /** The commands a query finds, by their label and keywords. */
 export function matchCommands(commands: readonly PaletteCommand[], query: string, label: (command: PaletteCommand) => string = command => command.label): PaletteCommand[] {

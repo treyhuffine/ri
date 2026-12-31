@@ -10,10 +10,10 @@ import { Button } from '@/components/system/button';
  * we offer a deep link to it.
  */
 
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter } from '@/lib/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
-import Link from 'next/link';
+import Link from '@/lib/navigation/link';
 import { runsApi } from '@/lib/api/triggers';
 import { useTask } from '@/hooks/use-tasks';
 import { useNote } from '@/hooks/use-notes';
