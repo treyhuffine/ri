@@ -3,7 +3,7 @@ title: Code review
 description: Review GitHub changes beside your chat, ask the agent privately, and post comments on GitHub.
 ---
 
-Open **Code review** from the sidebar of your personal Home or search for **Open code review**. The pull request opens beside your chat. You can also find it under **Tools** in a chat, in an agent's tools, or under **More** in a Home panel. On a phone, use **More** on Home, **Tools** in a chat, or **PRs** on an agent.
+Search for **Open code review** in your personal Home. The pull request opens beside your chat. You can also find **Code review** under **Tools** in a chat, in an agent's tools, or under **More** in a Home panel. On a phone, use **More** on Home, **Tools** in a chat, or **PRs** on an agent.
 
 Ri uses the GitHub account signed in on your Home computer. If it asks you to sign in, install [GitHub CLI](https://cli.github.com/) there and run `gh auth login`. Check the account name below the list.
 
@@ -11,7 +11,7 @@ Click a GitHub pull request link in a chat to open it in Code review. On a phone
 
 ## Find a pull request
 
-Beside a chat, the list starts with **This chat**: the pull requests it created or handed off. Beside an agent it's **This agent**, with those from all its chats. Choose **Show all pull requests** for the rest. **Code review** in the sidebar always opens the full list.
+Beside a chat, the list starts with **This chat**: the pull requests it created or handed off. Beside an agent it's **This agent**, with those from all its chats. Choose **Show all pull requests** for the rest.
 
 A chat with a known pull request can open it directly. Use the back arrow in a narrow panel to see the list. Leave a chat with a pull request open, and it's still open when you come back.
 
