@@ -16,8 +16,12 @@ import type { BrowserContext, CDPSession, Page } from 'playwright-core';
  * is captured. With two captured, going to another page made it look for a bar
  * that wasn't there and it crashed, all its tabs with it. Nobody sees the bars
  * here, so there are none.
+ *
+ * On a Mac, Chromium won't capture a tab whose window it believes is covered,
+ * and it can believe that of a window nobody sees. The last one says every
+ * window counts as in view.
  */
-export const SOUND_ARGS = ['--disable-audio-output', '--auto-accept-this-tab-capture', '--disable-infobars'];
+export const SOUND_ARGS = ['--disable-audio-output', '--auto-accept-this-tab-capture', '--disable-infobars', '--disable-backgrounding-occluded-windows'];
 
 export interface SoundPackets {
   /** The page it's from, so two that play at once don't get mixed up. */

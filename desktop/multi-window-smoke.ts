@@ -210,7 +210,10 @@ void acceptance('multi-window-smoke', async fixture => {
   await fixture.navigate(`/note/${notes[0].id}`);
   await bounded(home.evaluate(href => { const link = document.createElement('a'); link.href = href; document.body.append(link); link.click(); link.remove(); }, `/note/${notes[2].id}`), 'moving a window', 10_000);
   await home.waitForURL(url => url.pathname === `/note/${notes[2].id}`); await hydrated(home); await noteTitleField(home).waitFor();
-  await native(home, window => window.setBounds({ x: 60, y: 90, width: 1000, height: 720 }));
+  // Inside the screen this runs on. A window that doesn't fit one comes back smaller, as it should.
+  const area = await fixture.app!.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea);
+  const place = { x: area.x + 10, y: area.y + 20, width: Math.min(1000, area.width - 20), height: Math.min(720, area.height - 40) };
+  await (await fixture.app!.browserWindow(home)).evaluate((window, bounds) => window.setBounds(bounds), place);
   const names = [await second.evaluate(() => window.riDesktop!.windowId), await home.evaluate(() => window.riDesktop!.windowId)].sort();
   await Promise.all([[main, 'Main at the last second.'], [second, 'Second at the last second.'], [home, 'Third at the last second.']].map(async ([page, text]) => {
     await body(page as Page).evaluate((element, text) => { (element as HTMLElement).focus(); getSelection()!.selectAllChildren(element); getSelection()!.collapseToEnd(); document.execCommand('insertText', false, ` ${text}`); }, text as string);
@@ -230,7 +233,7 @@ void acceptance('multi-window-smoke', async fixture => {
   assert.equal(new URL(main.url()).pathname, `/note/${notes[0].id}`, 'The main window came back somewhere else');
   assert.deepEqual(back.map(each => each.path).sort(), [`/note/${notes[1].id}`, `/note/${notes[2].id}`].sort());
   const third = back.find(each => each.path.endsWith(notes[2].id))!.page;
-  assert.deepEqual(await native(third, window => window.getBounds()), { x: 60, y: 90, width: 1000, height: 720 });
+  assert.deepEqual(await native(third, window => window.getBounds()), place);
   await noteTitleField(third).waitFor();
   await third.getByText('Third at the last second.').first().waitFor();
   await shot(third, 'restored-window');
