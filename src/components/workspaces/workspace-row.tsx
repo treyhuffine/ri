@@ -36,6 +36,8 @@ interface WorkspaceRowProps {
   onCreateExecution: (id: string) => void;
   /** Open the launcher seeded with this workspace. */
   onOpenLauncher: (id: string) => void;
+  /** How many of its chats need you, where Board says so. Without it, the row counts for itself. */
+  asks?: number;
 }
 
 /**
@@ -64,6 +66,7 @@ export function WorkspaceRow({
   onOpenSettings,
   onCreateExecution,
   onOpenLauncher,
+  asks,
 }: WorkspaceRowProps) {
   const { streamingSessionIds, pendingInputSessionIds, activeView, activeSessionId, activeExecutionId, openAgent } =
     useDashboard();
@@ -129,7 +132,8 @@ export function WorkspaceRow({
   // header, the header's pills, here), so rendering them as two identical
   // amber pills would just look like a duplicate. The header's pills
   // still separate them into distinct buckets for triage.
-  const attentionCount = counts.needs + counts.unread;
+  // With Home's three tabs it's Board's own count (docs/home-tabs.md).
+  const attentionCount = asks ?? counts.needs + counts.unread;
   const hasAnyCount = counts.working > 0 || attentionCount > 0;
 
   // Which agent you're in: its own page, or one of its chats whose row isn't

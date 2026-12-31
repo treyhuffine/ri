@@ -62,6 +62,7 @@ export interface SettingsSectionDef {
   title: string;
   /** One-line header subtitle. */
   description: string;
+  keywords?: string;
   /** Optional pill rendered next to the nav label (e.g. "Soon"). */
   badge?: string;
 }
@@ -96,6 +97,7 @@ export const SECTIONS: readonly SettingsSectionDef[] = [
     icon: SlidersHorizontal,
     title: 'General',
     description: 'Theme, timezone, working hours, and display preferences.',
+    keywords: 'home three tabs board coordinator',
   },
   {
     id: 'heartbeat',

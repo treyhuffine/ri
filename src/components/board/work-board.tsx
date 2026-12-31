@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { CheckCheck } from 'lucide-react';
 import { toast } from 'sonner';
@@ -14,7 +14,7 @@ import type { AnswerPlace } from '@/contexts/answered-context';
 import { useWorkNavigation } from '@/contexts/work-context';
 import { useActivityBuckets } from '@/hooks/use-activity-buckets';
 import { useArchiveExecution } from '@/hooks/use-archive-execution';
-import { stillWaiting } from '@/hooks/use-execution';
+import { stillWaiting, useUndoArchive } from '@/hooks/use-execution';
 import { useMarkSessionRead, useMarkSessionUnread, useRailSessions, useSettleAsk, useWorkspaces } from '@/hooks/use-workspaces';
 import { startedByOfActivity } from '@/lib/sessions/activity-buckets';
 import { stackStartedChats, type StartedBy } from '@/lib/sessions/started-by';
@@ -69,6 +69,8 @@ export function WorkBoard({ chatId, agent, onShowChat }: {
   const error = rail.isError || agents.isError;
 
   const boardRef = useRef<HTMLDivElement>(null);
+  const keepFocus = useKeptFocus(boardRef);
+  const onScrolled = useKeptScroll(boardRef, loading);
   const { answered, hold, showingRef } = useAnswered(allColumns);
   const run = useRun(chatId, agent, ofAgent(shown, agentId), allColumns, loading, onShowChat, hold);
   const { open, go, close, finish, current, column } = run;
@@ -92,14 +94,17 @@ export function WorkBoard({ chatId, agent, onShowChat }: {
     // Another of its tabs can come to be the one behind the card while you type. What's open stays the one you're answering.
     const item = replying?.key === now.key && replying.chatId !== now.chatId ? replying : now;
     const onSent = () => {
+      keepFocus(item.key);
       setReplying(null);
       // The other one still waits on you, so the card isn't done.
       if (item === now) { hold(item.key); finish(item.key, item.chatId); }
     };
+    const leaving = (act: () => void) => () => { keepFocus(item.key); act(); };
+    const archive = actions.archiver(item);
     return <NearScreen key={item.key} estimate={CARD_HEIGHT} atOnce>
       {() => <WorkCard item={item} column={id} open={run.visible?.key === item.key} replying={replying?.key === item.key && id !== 'working'} sent={answered.has(item.key)}
         onOpen={() => { setReplying(null); open(item, id); }} onReplying={(on) => (on ? setReplying(item) : closeReply())}
-        onSent={onSent} onSettle={() => actions.settle(item)} onRead={() => actions.read(item)} onArchive={actions.archiver(item)} />}
+        onSent={onSent} onSettle={leaving(() => actions.settle(item))} onRead={leaving(() => actions.read(item))} onArchive={archive && leaving(archive)} />}
     </NearScreen>;
   };
 
@@ -126,7 +131,7 @@ export function WorkBoard({ chatId, agent, onShowChat }: {
               <IconButton type="button" size="sm" reveal label="Mark all as read" onClick={() => items.forEach(actions.read)}><CheckCheck /></IconButton>
             )}
           </div>
-          <div data-board-list={id} className="scrolls-down min-h-0 flex-1 space-y-2 pb-4 [scrollbar-width:none]">
+          <div data-board-list={id} onScroll={onScrolled} className="scrolls-down min-h-0 flex-1 space-y-2 pb-4 [scrollbar-width:none]">
             {loading && !items.length ? <div aria-busy="true" aria-label={`Loading ${label}`} className="h-20 animate-pulse rounded-xl bg-muted" /> : null}
             {!loading && !error && !items.length && <p className="px-1 py-2 text-[13px] text-muted-foreground">{agent ? `Nothing from ${agent.name}` : empty}</p>}
             {id === 'needsYou'
@@ -143,11 +148,52 @@ export function WorkBoard({ chatId, agent, onShowChat }: {
       })}
     </div>
     </BoardMotion>
-    {chatId && <BoardChat chatId={chatId} columnLabel={column ? COLUMN[column].label : 'Chat'} place={run.place}
+    {chatId && <BoardChat chatId={chatId} columnLabel={column ? COLUMN[column].label : 'Chat'} line={run.visible?.turnStatus?.line ?? null} place={run.place}
       answerPlace={run.answerPlace} onGo={go} onShow={onShowChat} onClose={closeChat} onFull={run.full}
       onSettle={run.visible?.turnStatus?.needsYou && run.visible.chatId === chatId ? () => actions.settle(run.visible!) : null}
       onArchive={run.visible && actions.archiver(run.visible)} onLeft={run.left} />}
   </div>;
+}
+
+/** How far down each column was, for the next time the board is on screen. A chat's own page takes its place, and coming back finds yours. */
+const scrolledTo = new Map<string, number>();
+function useKeptScroll(board: RefObject<HTMLElement | null>, loading: boolean) {
+  const restored = useRef(false);
+  useLayoutEffect(() => {
+    if (loading || restored.current) return;
+    restored.current = true;
+    for (const list of board.current?.querySelectorAll<HTMLElement>('[data-board-list]') ?? []) list.scrollTop = scrolledTo.get(list.dataset.boardList!) ?? 0;
+  }, [board, loading]);
+  return useCallback(({ currentTarget: list }: { currentTarget: HTMLElement }) => {
+    if (restored.current) scrolledTo.set(list.dataset.boardList!, list.scrollTop);
+  }, []);
+}
+
+/**
+ * The keyboard's place, when what it was on goes away: the box a reply was
+ * sent from, or a whole card that was taken off. It goes to the card, else to
+ * the one now where that was, else to the column.
+ */
+function useKeptFocus(board: RefObject<HTMLElement | null>) {
+  const kept = useRef<{ key: string; column: HTMLElement; at: number } | null>(null);
+  const cardsOf = (column: HTMLElement) => [...column.querySelectorAll<HTMLElement>('[data-board-card]')];
+  useEffect(() => {
+    const from = kept.current;
+    if (!from || document.activeElement !== document.body) return;
+    const cards = cardsOf(from.column);
+    const own = cards.find((card) => card.dataset.boardCard === from.key);
+    const card = own ?? cards[Math.min(from.at, cards.length - 1)];
+    (card?.querySelector<HTMLElement>('[data-board-open]') ?? from.column).focus();
+    if (!own) kept.current = null;
+  });
+  return useCallback((key: string) => {
+    const focused = document.activeElement;
+    const card = focused?.closest<HTMLElement>('[data-board-card]');
+    const column = card?.closest<HTMLElement>('[data-column]');
+    // A click has the pointer to go on from.
+    kept.current = card && column && board.current?.contains(column) && card.dataset.boardCard === key && focused!.matches(':focus-visible')
+      ? { key, column, at: cardsOf(column).indexOf(card) } : null;
+  }, [board]);
 }
 
 /** What's typed in a field, so Esc never takes words with it. */
@@ -222,6 +268,7 @@ function useWorkActions(finish: (key: string, answered?: string) => void) {
   const markUnread = useMarkSessionUnread();
   const settleAsk = useSettleAsk();
   const { archive } = useArchiveExecution();
+  const undoArchive = useUndoArchive();
   const read = (item: WorkItem) => { for (const id of unreadTabs(item)) markRead.mutate(id); };
   return {
     read,
@@ -250,9 +297,12 @@ function useWorkActions(finish: (key: string, answered?: string) => void) {
     archiver: (item: WorkItem) => {
       if (item.row.kind === 'agent') return null;
       const { session } = item.row;
+      const { title } = workItemIdentity(item);
       return () => {
         finish(item.key);
-        void archive({ id: session.id, executionId: session.executionId, workspaceId: session.workspaceId, label: workItemIdentity(item).title });
+        void archive({ id: session.id, executionId: session.executionId, workspaceId: session.workspaceId, label: title }).then((archived) => {
+          if (archived) toast('Archived', { description: title, duration: TAKE_BACK_MS, action: { label: 'Undo', onClick: () => undoArchive.mutate(session.id) } });
+        });
       };
     },
   };

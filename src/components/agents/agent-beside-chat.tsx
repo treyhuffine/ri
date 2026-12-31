@@ -214,6 +214,8 @@ function BesideHeader({
   const { data: chats } = useExecutionChats(session.executionId ?? null, session.id, { refetchInterval: 30_000 });
   const entries = (chats?.sessions ?? []).map((s) => ({ ...s, isCurrent: s.id === session.id }));
   const rename = useChatRename(session, { untitled: 'Untitled chat' });
+  // Over Board the card's line is right above and leads, so the name is grey here, as an agent's is on a card.
+  const leads = !(agent === null && session.turnStatus?.line);
   const elsewhere = session.workspaceId && session.workspaceId !== agent?.id ? chat.workspace?.name : null;
 
   return (
@@ -227,7 +229,7 @@ function BesideHeader({
           />
         )}
         <div className="min-w-0 flex-1">
-          <h2 className="flex min-w-0 items-center text-[12.5px] font-semibold text-foreground">
+          <h2 className={cn('flex min-w-0 items-center text-[12.5px]', leads ? 'font-semibold text-foreground' : 'font-medium text-muted-foreground')}>
             {elsewhere && (
               <Tip label={elsewhere} onlyWhenTextHidden>
                 <span className="max-w-[45%] flex-shrink-0 truncate font-medium text-muted-foreground">{elsewhere} ›{'\u00a0'}</span>
@@ -250,7 +252,8 @@ function BesideHeader({
               </Tip>
             )}
           </h2>
-          <ChatStatusText status={status} className="text-[11px]" />
+          {/* Over Board, its card's line and place already say it's done. */}
+          {!(agent === null && status.quiet) && <ChatStatusText status={status} className="text-[11px]" />}
         </div>
       </div>
       <div className="ml-auto flex min-w-0 max-w-full items-center gap-1.5">

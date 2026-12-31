@@ -251,6 +251,8 @@ const MOCK_STREAM_EVENTS: StreamEvent[] = [
 const DEFAULT_PANEL_A_TAB: AnyPanelTab = DEFAULT_HOME_PANELS.a;
 /** Where a Home tab opens: My stuff on the view, and the note, you left. */
 const asLeft = (tab: HomeTab): ActiveView => (tab === 'mine' && lastMyView() === 'editor' ? documentsView(documentTabs().last ?? undefined) : homeView(tab));
+/** On the history entry a chat opened over Board added, whose own entry is right before it. */
+const BOARD_CHAT_STEP = 'riBoardChat';
 const NO_FILES_IN_FRONT: Readonly<Record<PanelId, boolean>> = { a: false, b: false };
 const DEFAULT_PANEL_B_TAB: AnyPanelTab = DEFAULT_HOME_PANELS.b;
 
@@ -552,8 +554,10 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   // router transition. Other query params are preserved so future surfaces
   // (?task=, ?note=) can compose. Switching tabs within one agent replaces
   // the history entry rather than pushing one, so Back leaves the agent
-  // instead of stepping through every tab visited. So does going from chat to
-  // chat over Home's Board.
+  // instead of stepping through every tab visited. A chat over Home's Board is
+  // one step (`BOARD_CHAT_STEP`): opening it adds an entry, going from chat to
+  // chat stays in it, and closing the chat goes back over it, so Back does what
+  // Close does and no entry is left behind.
   // `activeExecutionId` is intentionally NOT touched here — ExecutionView
   // owns it (set from the loaded session, cleared on unmount), which keeps
   // click-nav and Back/Forward symmetric (the latter never calls this).
@@ -563,14 +567,19 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     const params = new URLSearchParams(window.location.search);
     const current = team ? teamDashboardView(params) : viewFromSearchParams(params, window.location.pathname);
     if (team) { params.delete('view'); params.delete('agentTab'); params.delete('panel'); params.delete('settings'); }
+    const onBoard = current.kind === 'home' && view.kind === 'home' && current.tab === 'board' && view.tab === 'board';
+    const opensChat = onBoard && !current.chat && !!view.chat;
+    const inStep = onBoard && window.history.state?.[BOARD_CHAT_STEP] === true;
+    if (inStep && current.chat && !view.chat) { window.history.back(); return; }
     const tabOnly = (current.kind === 'agent' && view.kind === 'agent' && current.id === view.id)
-      || (current.kind === 'home' && view.kind === 'home' && !!view.tab && current.tab === view.tab);
+      || (current.kind === 'home' && view.kind === 'home' && !!view.tab && current.tab === view.tab && !opensChat);
     const qs = applyViewToSearchParams(params, view, current).toString();
     const space = currentSpaceId();
     const targetPath = space ? spacePath(space) : viewPath(view);
     const url = qs ? `${targetPath}?${qs}` : targetPath;
-    if (tabOnly || opts.replace) window.history.replaceState(null, '', url);
-    else window.history.pushState(null, '', url);
+    const state = opensChat || inStep ? { [BOARD_CHAT_STEP]: true } : null;
+    if (tabOnly || opts.replace) window.history.replaceState(state, '', url);
+    else window.history.pushState(state, '', url);
   }, [team]);
 
   // ─── Home's tabs (docs/home-tabs.md) ─────────────────────

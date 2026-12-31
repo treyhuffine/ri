@@ -95,7 +95,7 @@ export function TaskBoardModal() {
           </DialogDescription>
           <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border px-3 py-2">
             <DialogTitle className="mr-1 flex items-center gap-1.5">
-              <SquareKanban className="size-4 text-muted-foreground" />Board
+              <SquareKanban className="size-4 text-muted-foreground" />{homeTabs && view === 'tasks' ? 'Task board' : 'Board'}
             </DialogTitle>
             {/* What agents are doing is a tab of Home's there, so this is the tasks alone. */}
             {!(homeTabs && view === 'tasks') && <SegmentedControl mode="choice" ariaLabel="Board view" value={view} onChange={(next) => openBoard({ view: next })}

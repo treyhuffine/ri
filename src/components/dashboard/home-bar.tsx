@@ -10,13 +10,20 @@ import { HOTKEYS } from '@/constants/commands';
 import { useDashboard } from '@/contexts/dashboard-context';
 import { useActivityBuckets } from '@/hooks/use-activity-buckets';
 import { isMyList, MY_TAB_LABEL } from '@/lib/client/home-tabs';
-import { boardColumns } from '@/lib/sessions/work-board';
+import { agentsOnBoard, boardColumns } from '@/lib/sessions/work-board';
 import { MORE_TABS } from './panel-tabs';
 
 /** How many chats wait on you: the count on Board's tab, and on the rail's way Home everywhere else. */
 export function useNeedsYouCount(): number {
   const { recent, all } = useActivityBuckets();
   return useMemo(() => boardColumns(recent, all).needsYou.length, [recent, all]);
+}
+
+/** How many of each agent's chats Board has in Needs you, for the rail's agents. Undefined without Home's three tabs. */
+export function useAgentAsks(): ReadonlyMap<string, number> | undefined {
+  const { homeTabs } = useDashboard();
+  const { recent, all } = useActivityBuckets();
+  return useMemo(() => (homeTabs ? new Map(agentsOnBoard(boardColumns(recent, all)).map(({ id, needsYou }) => [id, needsYou])) : undefined), [homeTabs, recent, all]);
 }
 
 /**

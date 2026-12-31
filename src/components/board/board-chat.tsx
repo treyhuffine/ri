@@ -12,6 +12,7 @@ import { useSession } from '@/hooks/use-execution';
 import { useTouchFirst } from '@/hooks/use-touch-first';
 import type { RunPlace } from '@/lib/sessions/work-board';
 import { cn } from '@/lib/utils';
+import { onceClicked } from './work-card';
 
 const WIDTH_KEY = 'ri.board.chat.width';
 const MIN_WIDTH = 420;
@@ -27,10 +28,12 @@ const DEFAULT_WIDTH = 660;
  * It's part of the page, not a window over it, so a card can be clicked while
  * a chat is open.
  */
-export function BoardChat({ chatId, columnLabel, place, answerPlace, onGo, onShow, onFull, onClose, onSettle, onArchive, onLeft }: {
+export function BoardChat({ chatId, columnLabel, line, place, answerPlace, onGo, onShow, onFull, onClose, onSettle, onArchive, onLeft }: {
   chatId: string;
   /** The column being gone through. */
   columnLabel: string;
+  /** What its card says, so the chat you're in is plainly the card you opened. */
+  line: string | null;
   place: RunPlace;
   answerPlace: AnswerPlace;
   onGo: (key: string) => void;
@@ -83,16 +86,19 @@ export function BoardChat({ chatId, columnLabel, place, answerPlace, onGo, onSho
       )}>
       <div role="separator" aria-orientation="vertical" aria-label="Resize the chat" onPointerDown={handleResizeStart}
         className={cn('absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize hover:bg-primary/20', isResizing && 'bg-primary/30')} />
-      <div className="flex shrink-0 items-center gap-1 border-b border-border bg-muted/40 px-2 py-1">
+      <div className="shrink-0 border-b border-border bg-muted/40 px-2 py-1">
+      <div className="flex items-center gap-1">
         <IconButton type="button" size="sm" label="Previous chat" shortcut={touchFirst ? undefined : HOTKEYS.boardPreviousChat.label} disabled={!previous} onClick={() => previous && onGo(previous)}><ChevronLeft /></IconButton>
         <IconButton type="button" size="sm" label="Next chat" shortcut={touchFirst ? undefined : HOTKEYS.boardNextChat.label} disabled={!next} onClick={() => next && onGo(next)}><ChevronRight /></IconButton>
         <p className="min-w-0 flex-1 truncate px-1 text-xs text-muted-foreground" aria-live="polite">
           <span className="font-medium text-foreground">{columnLabel}</span>
           {place.position > 0 && <span className="tabular-nums"> · {place.position} of {place.total}</span>}
         </p>
-        {onSettle && <IconButton type="button" size="sm" label="Done" tooltip="Done already. Takes it off Needs you without a reply" onClick={onSettle}><Check /></IconButton>}
-        {onArchive && <IconButton type="button" size="sm" label="Archive" onClick={onArchive}><Archive /></IconButton>}
+        {onSettle && <IconButton type="button" size="sm" label="Done" tooltip="Done already. Takes it off Needs you without a reply" onClick={onceClicked(onSettle)}><Check /></IconButton>}
+        {onArchive && <IconButton type="button" size="sm" label="Archive" onClick={onceClicked(onArchive)}><Archive /></IconButton>}
         <IconButton type="button" size="sm" label="Close chat" tooltip="Back to the board" shortcut={touchFirst ? undefined : 'Esc'} onClick={onClose}><X /></IconButton>
+      </div>
+      {line && <p data-board-line className="line-clamp-3 px-2 pb-1.5 pt-0.5 text-[13px] font-medium wrap-anywhere text-foreground">{line}</p>}
       </div>
       <WorkContext navigation={routed} activity={routedActivity}>
         <AnswerPlaceProvider value={answerPlace}>

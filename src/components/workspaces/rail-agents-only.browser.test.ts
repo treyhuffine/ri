@@ -62,6 +62,7 @@ const dashboard = `
     const chat=v.kind==='execution';
     return {
       ...activity,
+      homeTabs:new URLSearchParams(location.search).has('tabs'),
       activeView:chat?{kind:'execution',id:v.id}:v,
       activeSessionId:chat?v.id:null,
       activeExecutionId:chat?(v.executionId??null):null,
@@ -252,7 +253,7 @@ type View = { kind: 'execution'; id: string; executionId?: string } | { kind: 'a
 async function open(
   style: 'agentsOnly' | 'agents' | 'classic',
   theme: 'dark' | 'light' = 'dark',
-  { rail = 'wide', view, height = 760, touch = false, unread = false }: { rail?: 'wide' | 'strip'; view?: View; height?: number; touch?: boolean; /** With the rail's own Unread list, hidden in the app for now. */ unread?: boolean } = {},
+  { rail = 'wide', view, height = 760, touch = false, unread = false, tabs = false }: { /** With Home's three tabs on. */ tabs?: boolean; rail?: 'wide' | 'strip'; view?: View; height?: number; touch?: boolean; /** With the rail's own Unread list, hidden in the app for now. */ unread?: boolean } = {},
 ): Promise<{ page: Page; errors: string[] }> {
   sent = [];
   // Touch is a tablet's: the collapsed rail, fingers on the flyout's rows.
@@ -264,7 +265,7 @@ async function open(
     localStorage.setItem('ri.client.railStyle', style);
     if (view) Object.assign(window, { initialView: view });
   }, { style, view });
-  await page.goto(`${base}/?theme=${theme}&rail=${rail}${unread ? '&unread=shown' : ''}`);
+  await page.goto(`${base}/?theme=${theme}&rail=${rail}${unread ? '&unread=shown' : ''}${tabs ? '&tabs' : ''}`);
   if (rail !== 'strip') await page.getByRole('button', { name: 'Open Docs', exact: true }).waitFor();
   else await page.getByRole('button', { name: /^Agents/ }).waitFor();
   return { page, errors };
@@ -332,6 +333,20 @@ const menu = async (page: Page, name: string) => {
   await page.getByRole('button', { name: `${name} actions`, exact: true }).click();
   return page.getByRole('menu');
 };
+
+it("counts what Board counts with Home's three tabs on, so the agents add up to its number", async () => {
+  for (const style of ['agentsOnly', 'classic'] as const) {
+    const { page, errors } = await open(style, 'dark', { tabs: true });
+    try {
+      // One of Finances's two new replies asks for something. The other is only news, which is Board's Finished.
+      if (style === 'agentsOnly') expect(await countsOf(page)).toMatchObject({ Ri: { working: '1' }, Website: { 'needs-you': '1' }, Finances: { 'needs-you': '1', working: '1' } });
+      else await expect.poll(() => agentRow(page, 'Finances').innerText()).toMatch(/^\D*1\D*1\D*$/);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }
+});
 
 for (const theme of ['dark', 'light'] as const) {
   it(`lists agents with no chat rows, each with its own state and its chats' counts (${theme})`, async () => {

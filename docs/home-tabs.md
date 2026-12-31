@@ -16,7 +16,7 @@ So Home answers three questions, one per tab, and nothing else is on screen whil
 
 The tabs are in a bar across the top of the page (`home-bar.tsx`), with the tab's own choices at its right: **More** on Coordinator (Code review, Terminal, and Browser, which the panels' own strips have without the trial), one agent or all of them on Board, and Lists or Editor on My stuff. So Coordinator's panels have no strips of their own. The tabs were in the middle of the top bar at first. That bar is on every screen and has no room to spare, and the tabs only mean something on Home.
 
-The rail has no Board while the trial is on, since that would be a second way to a tab. The count of chats that need you is in one place at a time: on Board's tab while you're on Home, and everywhere else on the rail's first row, your main agent, which is the way Home. From a chat that row goes back to the tab you left. On Home, or when the main agent has said something new, it goes to its chat. The top bar's status pills and the folded rail's Agents badge step aside. The rail starts folded on all three tabs, as it does in a chat.
+The rail has no Board while the trial is on, since that would be a second way to a tab. The count of chats that need you is in one place at a time: on Board's tab while you're on Home, and everywhere else on the rail's first row, your main agent, which is the way Home. That row goes where it points: to Board for the number, to its chat when the main agent has said something new or from Home itself, else back to the tab you left. The top bar's status pills and the folded rail's Agents badge step aside, and the amber number on each agent's row is Board's count for that agent (`useAgentAsks`), so they add up to the one on the tab. (A new reply counted there too at first, which made two different numbers say "need you".) The rail starts folded on all three tabs, as it does in a chat.
 
 The first tab is the main agent's: **Coordinator** is what it's for, and its chat's header right under that has the name and look you gave it. It was **Today** at first, which is only the deck's half.
 
@@ -44,6 +44,8 @@ Areas were only a sheet before. The list in it is its own component now (`areas-
 | **Finished** | A new reply that asks nothing |
 | **Working** | A turn running |
 
+The word for a chat an agent is stopped on is **Paused**: it was Stopped, which read as a crash.
+
 An ask stays after you've looked at it and leaves when it's answered or settled, however old it is. A day after it was asked its card says how long it has waited. The other columns' chats, once idle for longer than the **Inactive chats** setting, wait behind **Show older**, a column at a time. (Asks folded away with them at first, which hid the ones most in need of an answer and took them out of the count.) That's only this board's reading: read and unread stay what they are everywhere else.
 
 ### One agent at a time
@@ -58,10 +60,11 @@ That's the board's only filter. The columns are already the status, the quick as
 
 The first version put the answer on every card at once: a reply box, buttons, pictures, pull requests and the last reply, under headings by size. Each part earned its place alone, and twenty cards of it was unreadable. The rule since: **at rest a card is only something to read, and one thing on the board is open at a time.**
 
-- **At rest:** whose chat it is and how big the ask is (Stopped, Quick, Few min, Long) with its age after a day, what it asks or says, and one line of why. Finished and Working cards show their age instead of a size.
-- **Pointed at, or tabbed into:** Reply, Done, and Archive take the place of the size. Nothing else moves.
+- **At rest:** whose chat it is and how big the ask is (Paused, Quick, Few min, Long) with its age after a day, what it asks or says, and one line of why: what answering unblocks, or else the start of the agent's last reply. Finished and Working cards show their age instead of a size.
+- **Pointed at, or tabbed into:** Reply, Done, and Archive take the place of the size. Nothing else moves. Archive says so, with Undo. Each takes its card away and the next slides under the pointer, so the second click of a double-click does nothing (`onceClicked`).
 - **Replying:** that card opens to the agent's own options or next step as buttons, the pull requests the ask names with their checks, and a box. One stopped on a question shows the chat's own question. Opening another closes it. What you typed stays until it's sent: a reply through a reload (this tab's `sessionStorage`), a question's answer while the page is open. The answer goes to the chat you opened it for, even if another of that chat's tabs comes to be the one behind the card meanwhile. An agent stopped on several questions gets them one after another.
-- **A click:** the chat slides over the board, whole. It's the same chat as beside an agent (`AgentBesideChat`).
+- **A click:** the chat slides over the board, whole. It's the same chat as beside an agent (`AgentBesideChat`), with the card's own words above it, since a chat's title is often about something it did last week. A chat that belongs to a task leaves out its review bar here: Accept and Dismiss beside Done and a reply were two sets of verdicts, and neither cleared the other's. The full view has it.
+- **By keyboard:** Tab reaches what a card says before what you can do to it. When a card goes, or the box a reply was sent from, focus goes to the card or the one now in its place (`useKeptFocus`).
 
 A touch screen has no pointing, so there a card opens its chat.
 
@@ -71,7 +74,7 @@ What isn't in the chat's list row comes from `sessions.boardCardGet`, asked for 
 
 Once you answer the open chat, the next one in its column comes up, and after the last the chat closes. A run keeps the order it had when the first one opened (`BoardRun`), since reading a finished chat takes it out of Finished and a list that reshuffled under you would skip some. ⌥J and ⌥K move without answering. A message to a chat in Working stays on that chat, and an answer that lands after you've gone somewhere else leaves you there. A link in the open chat shows another chat in its place: Done and Archive are then that chat's, and archiving it comes back to the one with the link. Hooks tell the board that something was answered (`useAnswerPlace`), whichever way it was, so nothing inside the chat knows where it's shown.
 
-Esc puts away the chat, or the reply, and never takes typed words with it. **Full view** opens the chat's own page, and Back returns to the board with the chat still open.
+Esc puts away the chat, or the reply, and never takes typed words with it. **Full view** opens the chat's own page, and Back returns to the board with the chat still open and each column where it was (`useKeptScroll`).
 
 ### Cards that move
 
@@ -88,22 +91,31 @@ A card that changes column travels there, and the cards around it close the gap 
 
 ## Addresses and state
 
-`?home=board` and `?home=mine` name the tabs, and Coordinator is Home with neither. The Editor is `/notes`, or the address of the note or task open in it, which is why `homeTabOf` counts that page as My stuff. `&chat=<id>` is the chat open over Board. They're part of `ActiveView` (`src/lib/client/active-view.ts`), so Back, Forward and reload work as they do for any screen. Moving between chats on the board replaces the history entry, and moving between tabs adds one. Closing a chat's page returns to the tab this window was last on (`lastHomeTab`), after a reload too.
+`?home=board` and `?home=mine` name the tabs, and Coordinator is Home with neither. The Editor is `/notes`, or the address of the note or task open in it, which is why `homeTabOf` counts that page as My stuff. `&chat=<id>` is the chat open over Board. They're part of `ActiveView` (`src/lib/client/active-view.ts`), so Back, Forward and reload work as they do for any screen. Moving between tabs adds a history entry. A chat over Board is one entry of its own (`BOARD_CHAT_STEP`): opening it adds it, moving between chats stays in it, and closing the chat goes back over it, so Back closes the chat and nothing is left behind it. Closing a chat's page returns to the tab this window was last on (`lastHomeTab`), after a reload too.
 
 `useDashboard()` has `homeTab` (null outside Home, and always null with the trial off or on a phone), `openHomeTab` and `showBoardChat`. Code that asks for a panel by name keeps working: `showPanelTab('tasks')` goes to My stuff, and `showPanelTab('deck')` to Coordinator.
 
-⌘⇧A goes to the Board tab. ⌘⇧B still opens the task board, which has only tasks in it while the trial is on.
+⌘⇧A goes to the Board tab. ⌘⇧B still opens the task board, which has only tasks in it while the trial is on and is called **Task board** everywhere then, so there's one Board.
 
 ## Judging it
 
-Messages sent from the Board carry where they were written (`raw.sentFrom`, `board_card` or `board_chat`). After a week or so of use:
+The question is whether more gets answered with less of your time, not whether Board gets clicked. A board that's opened all day and leaves the same asks waiting has failed. Read a week without it first, then two weeks with it on, and compare:
 
-- Is Board where you go to answer, or do you still go through the rail?
-- Do chats that waited longest get answered, or still only the newest few?
+| What | Where it is | Better is |
+| --- | --- | --- |
+| How long asks wait, from the agent's line to your answer | The agent's `set_chat_status` call in the chat, to your next message there or its `settledAt` | Shorter, the old ones above all |
+| How many are still open a week later | `chat_sessions.turn_status` with `needsYou` on open chats, by `at` | Fewer |
+| How many you get through in a sitting | Your messages, by the minute | More |
+| Asks an agent had to make twice, and ones taken off with Done and put back | The next `set_chat_status` call in the same chat | No more than before |
+
+Messages sent from the Board carry where they were written (`raw.sentFrom`, `board_card` or `board_chat`), which says which answers came through it. Then decide what stays:
+
+- Do the oldest asks get answered, or only the newest few? If they sink, keep a place near the top for the oldest one. The order is newest first within a size for now.
+- Are cards answered in place? Then keep Reply. If they're mostly opened, a click can be the only way in.
+- Which tab does the day start on? Home opens on Coordinator. If you go straight to Board, it should open there when something needs you.
 - Does My stuff get opened, and on Lists or on Editor? If it's always one, drop the switch. If it's neither, drop the tab.
-- Is Coordinator open for the deck, or does the day start on Board? Then Board is the tab Home should open on.
 
-If cards are answered in place, keep Reply. If they're mostly opened, drop it and let a click be the only way in.
+Fewer asks reaching you at all would do more than any of this, and that's the agents' instructions, not this page.
 
 ## Removing it
 
@@ -111,7 +123,7 @@ Turn it off in Settings. To take it out: `src/components/dashboard/home-tabs.tsx
 
 ## Tests
 
-- `src/components/board/work-board.browser.test.tsx`: the tabs and the Board in a real browser: what a card shows, answering on a card and over the board, the next chat, Undo, Esc, Back, reload, archiving, older chats, cards that travel, wait and stay put, one agent at a time, long names at tablet and desktop width, and Home as it was on a phone and with the trial off
-- `src/components/dashboard/home-tabs.browser.test.tsx`: My stuff and the rail in a real browser: every list on both sides, what's remembered, asking for a list by name, Lists and Editor, no Board in the rail, the count on the way Home, More without Areas, one list at a time on a tablet, and all of it as it was with the trial off
+- `src/components/board/work-board.browser.test.tsx`: the tabs and the Board in a real browser: what a card shows, answering on a card and over the board, the next chat, Undo, Esc, Back as Close, your place in a column, the keyboard's place, reload, archiving and its Undo, a double-click, older chats, cards that travel, wait and stay put, one agent at a time, long names at tablet and desktop width, and Home as it was on a phone and with the trial off
+- `src/components/dashboard/home-tabs.browser.test.tsx`: My stuff and the rail in a real browser: every list on both sides, what's remembered, asking for a list by name, Lists and Editor, no Board in the rail, the count on the way Home and where that goes, More without Areas, one list at a time on a tablet, and all of it as it was with the trial off
 - `src/lib/sessions/work-board.test.ts`: which column a chat lands in, the order of asks, one agent's chats, going through a column, and a card just answered
 - `src/lib/client/active-view.test.ts`: the tabs' addresses

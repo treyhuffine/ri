@@ -96,6 +96,7 @@ export function ContentPanel({ panelId, mobileTab, besideOf, only, tab, onPick }
     openAreasList, openTask, openNote,
     filesInFront, setFileInFront,
     expandedPanel, setExpandedPanel,
+    homeTabs,
   } = useDashboard();
   const team = home.home.kind === 'team';
   const moreTabs = team ? MORE_TABS.filter(tab => tab.id === 'areas') : MORE_TABS;
@@ -298,6 +299,7 @@ export function ContentPanel({ panelId, mobileTab, besideOf, only, tab, onPick }
                 ) : (
                   <TaskSurface
                     onOpenBoard={openTaskBoard}
+                    openBoardLabel={homeTabs ? 'Open task board' : undefined}
                     onOpenTask={openTask}
                     privatePlanning={home.capabilities.privatePlanning}
                     viewKey={`${TASK_VIEW_KEY}:${home.home.id}:${home.viewer.id}`}

@@ -33,7 +33,9 @@ import { Users } from 'lucide-react';
  * there are the conversation, so this is how a message it sent first shows up.
  *
  * With Home's three tabs (docs/home-tabs.md) it also says how many chats need
- * you, everywhere but on Home, where Board's own tab does.
+ * you, everywhere but on Home, where Board's own tab does. A click goes where
+ * the row points: to its chat for a message there, to Board for that number,
+ * else to the tab you left.
  */
 export function RailHome(props: RailHomeProps) {
   const { homeTab, homeTabs } = useDashboard();
@@ -58,8 +60,10 @@ function RailHomeRow({ collapsed, action, waiting }: RailHomeProps & { waiting: 
   const unread = !onChat && !!homeChat && isSessionUnread(homeChat);
   const needs = waiting > 0 ? `${waiting} ${waiting === 1 ? 'needs' : 'need'} you` : null;
   const homeLabel = [`${name}, home`, unread && 'new message', needs].filter(Boolean).join(', ');
-  // With three tabs, back to the one you left. To its chat from Home itself, or for a message there.
-  const home = team ? () => nav.show('chat') : homeTabs && (homeTab || unread) ? () => openHomeTab('coordinator') : goHome;
+  const home = team ? () => nav.show('chat')
+    : homeTabs && (homeTab || unread) ? () => openHomeTab('coordinator')
+    : waiting > 0 ? () => openHomeTab('board')
+    : goHome;
 
   if (collapsed) {
     return (

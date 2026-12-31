@@ -20,6 +20,7 @@ import {
 } from '@dnd-kit/sortable';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWorkspaces, useReorderWorkspaces } from '@/hooks/use-workspaces';
+import { useAgentAsks } from '@/components/dashboard/home-bar';
 import { cn } from '@/lib/utils';
 import type { WorkspaceWithCounts } from '@/db/types';
 import { RAIL_UNREAD_SHOWN } from '@/lib/client/rail-unread';
@@ -45,6 +46,7 @@ export function WorkspaceNav() {
   // Agents first, or the classic rows (docs/rail-agents-first.md).
   const { style: railStyle } = useRailStyle();
   const reorder = useReorderWorkspaces();
+  const asks = useAgentAsks();
   const qc = useQueryClient();
 
   const { setActiveView, openAgent } = useDashboard();
@@ -112,6 +114,7 @@ export function WorkspaceNav() {
                     onOpenSettings={openSetup}
                     onCreateExecution={handleCreateExecution}
                     onOpenLauncher={openLauncher}
+                    asks={asks && (asks.get(ws.id) ?? 0)}
                   />
                 ) : (
                   <WorkspaceRow
@@ -120,6 +123,7 @@ export function WorkspaceNav() {
                     onOpenSettings={openSetup}
                     onCreateExecution={handleCreateExecution}
                     onOpenLauncher={openLauncher}
+                    asks={asks && (asks.get(ws.id) ?? 0)}
                   />
                 ),
               )}

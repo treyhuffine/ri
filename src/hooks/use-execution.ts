@@ -526,29 +526,41 @@ export function useContinueSession(id: string) {
     mutationKey: continueSessionMutationKey(id),
     mutationFn: (opts?: { baseBranch?: string | null }) =>
       sessionsApi.continueWork(id, opts),
-    onSuccess: (row) => {
-      // Active again, as the server said, everywhere it shows (a returned
-      // result's card), while the refetch brings the rest of the row. Its
-      // folder too: one being rebuilt isn't there yet, and the old path would
-      // read as ready (a terminal or the app would start in it).
-      qc.setQueryData<ChatSessionWithExecution>(SESSION_KEY(id), (current) => current && { ...current, status: 'active', worktreePath: row?.worktreePath ?? null });
-      qc.invalidateQueries({ queryKey: SESSION_KEY(id) });
-      void qc.invalidateQueries({ queryKey: trpc.sessions.runtimeStatusGet.queryKey({ params: { id: id } }) });
-      // Only a genuine re-provision — the worktree was torn down and is
-      // being rebuilt — should blow away the execution's cached tree/diff/
-      // files/terminal. `continueExecutionSession` signals that by
-      // returning `worktreePath: null`. A sibling-chat resume of a live
-      // execution (opening an archived chat from the tab strip or the
-      // history menu) keeps the same worktree on disk, so those caches
-      // must stay put — reloading them is exactly the "whole session
-      // reloaded" flash the user sees when jumping between chats.
-      if (!row?.worktreePath) {
-        qc.invalidateQueries({ queryKey: worktreeScopeFromCache(qc, id) });
-      }
-      invalidateWorkspaceViews(qc);
-      qc.invalidateQueries({ queryKey: ['sessions', 'rail'] });
-    },
+    onSuccess: (row) => continued(qc, id, row),
   });
+}
+
+/** Undo on an Archive, for any chat by its ID: {@link useContinueSession}, from a list. */
+export function useUndoArchive() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => sessionsApi.continueWork(id),
+    onSuccess: (row, id) => continued(qc, id, row),
+    onError: (error) => { toast.error("Couldn't bring the chat back", { description: apiErrorText(error) }); },
+  });
+}
+
+function continued(qc: QueryClient, id: string, row: { worktreePath?: string | null } | null | undefined) {
+  // Active again, as the server said, everywhere it shows (a returned
+  // result's card), while the refetch brings the rest of the row. Its
+  // folder too: one being rebuilt isn't there yet, and the old path would
+  // read as ready (a terminal or the app would start in it).
+  qc.setQueryData<ChatSessionWithExecution>(SESSION_KEY(id), (current) => current && { ...current, status: 'active', worktreePath: row?.worktreePath ?? null });
+  qc.invalidateQueries({ queryKey: SESSION_KEY(id) });
+  void qc.invalidateQueries({ queryKey: trpc.sessions.runtimeStatusGet.queryKey({ params: { id: id } }) });
+  // Only a genuine re-provision — the worktree was torn down and is
+  // being rebuilt — should blow away the execution's cached tree/diff/
+  // files/terminal. `continueExecutionSession` signals that by
+  // returning `worktreePath: null`. A sibling-chat resume of a live
+  // execution (opening an archived chat from the tab strip or the
+  // history menu) keeps the same worktree on disk, so those caches
+  // must stay put — reloading them is exactly the "whole session
+  // reloaded" flash the user sees when jumping between chats.
+  if (!row?.worktreePath) {
+    qc.invalidateQueries({ queryKey: worktreeScopeFromCache(qc, id) });
+  }
+  invalidateWorkspaceViews(qc);
+  qc.invalidateQueries({ queryKey: ['sessions', 'rail'] });
 }
 
 /**

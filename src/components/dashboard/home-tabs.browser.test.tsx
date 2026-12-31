@@ -87,6 +87,8 @@ afterAll(async () => { await fixture?.close(); });
 let areas: { id: string; name: string; status: string; sortOrder: number; emoji: null; description: null; attachments: [] }[];
 /** Whether the main chat has something new. */
 let news: boolean;
+/** Whether no chat asks for anything. */
+let quiet: boolean;
 let holdAreas: Promise<void> | null;
 const errors: string[] = [];
 const hour = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
@@ -99,6 +101,7 @@ const area = (id: string, name: string, status = 'active') => ({ id, name, statu
 beforeEach(() => {
   areas = [area('shop', 'Coffee shop'), area('garden', 'Garden club'), area('old', 'Old job', 'archived')];
   news = false;
+  quiet = false;
   holdAreas = null;
   errors.length = 0;
 });
@@ -108,7 +111,7 @@ async function answer(route: Route) {
   const reply = (data: unknown) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ result: { data } }) });
   if (procedure === 'sessions.railGet') {
     const homeChat = { ...chat('main', null), workspaceId: null, executionId: null, ...(news ? { lastOutcomeEventAt: hour(0), lastViewedAt: hour(1) } : {}) };
-    return reply({ sessions: [chat('sync', 'Open the PR?'), chat('page', 'Pick a color'), chat('quiet', null)], pendingSessionIds: [], runningSessionIds: [], continuingSessionIds: [], backgroundSessionIds: [], backgroundChats: [], mainChats: [], homeChat, resultReviewAttention: [] });
+    return reply({ sessions: [chat('sync', quiet ? null : 'Open the PR?'), chat('page', quiet ? null : 'Pick a color'), chat('quiet', null)], pendingSessionIds: [], runningSessionIds: [], continuingSessionIds: [], backgroundSessionIds: [], backgroundChats: [], mainChats: [], homeChat, resultReviewAttention: [] });
   }
   if (procedure === 'areas.list') { await holdAreas; return reply(areas); }
   if (procedure === 'userState.list') return reply({});
@@ -267,11 +270,25 @@ it('has no Board in the side list, and the number that need you on the way Home'
   await expect.poll(() => way.getAttribute('aria-label')).toContain('2 need you');
   expect(await way.innerText()).toContain('2');
   expect(await way.getAttribute('aria-current')).toBeNull();
-  // Back to the tab you left, then its chat.
+  // Where its number is, whichever tab you left, then its chat.
   await way.click();
   await page.getByText('The board').waitFor();
   await way.click();
   await panel(page, 'a').getByText('Main chat').waitFor();
+  await homeTab(page, 'My stuff').click();
+  await call(page, 'openExecution', 'sync');
+  await expect.poll(() => way.getAttribute('aria-label')).toContain('2 need you');
+  await way.click();
+  await page.getByText('The board').waitFor();
+  // With nothing waiting it's back to the tab you left.
+  await homeTab(page, 'My stuff').click();
+  quiet = true;
+  await call(page, 'openExecution', 'sync');
+  await page.reload();
+  await page.getByText('Page: sync').waitFor();
+  await expect.poll(() => way.getAttribute('aria-label')).not.toContain('need you');
+  await way.click();
+  await panel(page, 'a').getByText('Your tasks').waitFor();
   await closed(page);
 });
 

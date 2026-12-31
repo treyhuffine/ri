@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, type KeyboardEvent, type MouseEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Archive, ArrowRight, ArrowUp, Check, GitMerge, GitPullRequest, Loader2, Reply, X } from 'lucide-react';
 import { AgentIcon } from '@/components/agents/agent-icon';
@@ -41,7 +41,7 @@ export function workItemIdentity({ row }: WorkItem) {
 }
 
 /** How much of you an ask takes, as one word: the column already says it's for you. */
-const SIZE_LABEL: Record<Exclude<AskSize, 'unsized'>, string> = { blocked: 'Stopped', quick: 'Quick', minutes: 'Few min', block: 'Long' };
+const SIZE_LABEL: Record<Exclude<AskSize, 'unsized'>, string> = { blocked: 'Paused', quick: 'Quick', minutes: 'Few min', block: 'Long' };
 
 /**
  * Pointing at a card, or tabbing into it, swaps the word at its right for its
@@ -50,6 +50,12 @@ const SIZE_LABEL: Record<Exclude<AskSize, 'unsized'>, string> = { blocked: 'Stop
  */
 const GIVES_WAY = 'pointer-fine:group-hover/card:hidden pointer-fine:group-has-[:focus-visible]/card:hidden';
 const CONTROLS = 'relative z-10 -mr-1.5 flex w-0 shrink-0 items-center overflow-hidden opacity-0 group-hover/card:w-auto group-hover/card:opacity-100 group-has-[:focus-visible]/card:w-auto group-has-[:focus-visible]/card:opacity-100 pointer-coarse:hidden';
+
+/**
+ * For what takes a card away: the next one slides under the pointer, and the
+ * second click of a double-click would take that one too.
+ */
+export const onceClicked = (run: () => void) => (e: MouseEvent) => { if (e.detail < 2) run(); };
 
 /**
  * One chat on Home's Board (docs/home-tabs.md). At rest it's three lines to
@@ -92,13 +98,20 @@ export function WorkCard({ item, column, open, replying, sent, onOpen, onReplyin
   const age = waitedDays(pending ? at : turnStatus?.at ?? at);
   const why = sent ? "Sent. It's on it."
     : pending ? line && title
-    : asks ? (pulls?.over ? inWords(pulls.pulls) : turnStatus?.unblocks ?? data?.lastReply)
+    : asks ? (pulls?.over ? inWords(pulls.pulls) : turnStatus?.unblocks ? `Unblocks: ${turnStatus.unblocks}` : data?.lastReply)
     // What finished says it in its line. Without one, its reply does.
     : idle && !line ? data?.lastReply : null;
 
   return (
     <Card as="article" selected={open} data-board-card={item.key} aria-label={`${agent}: ${title}`} className="group/card relative flex w-full min-w-0 flex-col gap-0.5 wrap-anywhere">
-      <div className="relative flex h-5 min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+      {/* The words are the button, and it covers the card. The controls sit above it.
+          First in the page and second to look at, so Tab gets to the chat before what you can do to it.
+          The clamp is on the words inside: on the button, its round corners would cut into them. */}
+      <InlineAction type="button" purpose="label" onClick={onceClicked(onOpen)} aria-pressed={open} data-board-open
+        className={cn('w-fit text-left after:absolute after:inset-0', !line && placeholderTitleClass(titleKind))}>
+        <span className="line-clamp-2">{line ?? title}</span>
+      </InlineAction>
+      <div className="relative order-first flex h-5 min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
         <AgentIcon workspace={icon} size="xs" />
         <span className="min-w-0 flex-1 truncate">{agent}</span>
         {size === 'unsized'
@@ -106,23 +119,17 @@ export function WorkCard({ item, column, open, replying, sent, onOpen, onReplyin
           : <span data-ask-size={size} className={cn('shrink-0', size === 'blocked' && 'font-medium text-amber-700 dark:text-amber-400', controls && GIVES_WAY)}>{SIZE_LABEL[size]}{age && ` · ${age}`}</span>}
         {controls && (
           <div className={CONTROLS}>
-            <IconButton type="button" size="sm" label={pending ? 'Answer' : 'Reply'} onClick={() => onReplying(true)}><Reply /></IconButton>
-            {asks && <IconButton type="button" size="sm" label="Done" tooltip="Done already. Takes it off Needs you without a reply" onClick={onSettle}><Check /></IconButton>}
-            {column === 'finished' && <IconButton type="button" size="sm" label="Mark as read" onClick={onRead}><Check /></IconButton>}
-            {onArchive && !pending && <IconButton type="button" size="sm" label="Archive" onClick={onArchive}><Archive /></IconButton>}
+            <IconButton type="button" size="sm" label={pending ? 'Answer' : 'Reply'} onClick={onceClicked(() => onReplying(true))}><Reply /></IconButton>
+            {asks && <IconButton type="button" size="sm" label="Done" tooltip="Done already. Takes it off Needs you without a reply" onClick={onceClicked(onSettle)}><Check /></IconButton>}
+            {column === 'finished' && <IconButton type="button" size="sm" label="Mark as read" onClick={onceClicked(onRead)}><Check /></IconButton>}
+            {onArchive && !pending && <IconButton type="button" size="sm" label="Archive" onClick={onceClicked(onArchive)}><Archive /></IconButton>}
           </div>
         )}
       </div>
-      {/* The words are the button, and it covers the card. The controls sit above it.
-          The clamp is on the words inside: on the button, its round corners would cut into them. */}
-      <InlineAction type="button" purpose="label" onClick={onOpen} aria-pressed={open} data-board-open
-        className={cn('w-fit text-left after:absolute after:inset-0', !line && placeholderTitleClass(titleKind))}>
-        <span className="line-clamp-2">{line ?? title}</span>
-      </InlineAction>
-      {why && !replying && (
+      {why && !(replying && pulls?.over) && (
         <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
           <p role={sent ? 'status' : undefined} className="min-w-0 flex-1 truncate first-letter:uppercase">{why}</p>
-          {asks && pulls?.over && !sent && <Button type="button" size="sm" variant="secondary" onClick={onSettle} className="relative z-10">Done</Button>}
+          {asks && pulls?.over && !sent && <Button type="button" size="sm" variant="secondary" onClick={onceClicked(onSettle)} className="relative z-10">Done</Button>}
         </div>
       )}
       {replying && (

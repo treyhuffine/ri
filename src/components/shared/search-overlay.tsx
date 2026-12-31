@@ -50,6 +50,10 @@ import { useResultCapabilities } from '@/hooks/use-results';
 
 // ── Main component ───────────────────────────────────────────
 
+/** With Home's three tabs there are two boards, by the names they have on screen (docs/home-tabs.md). */
+const BOARD_NAMES: Record<string, string> = { 'open-board': 'Go to Board', 'open-task-board': 'Open task board' };
+const HOME_TAB_COMMANDS = PALETTE_COMMANDS.map((command) => (BOARD_NAMES[command.id] ? { ...command, label: BOARD_NAMES[command.id] } : command));
+
 export function SearchOverlay() {
   const router = useRouter();
   const capabilities = useResultCapabilities();
@@ -277,7 +281,7 @@ export function SearchOverlay() {
     filters={filters} filter={filter} onFilterChange={palette.setFilter} period={period} onPeriodChange={palette.setPeriod}
     searchQuery={searchesRecords ? searchQuery : ''} results={filteredResults} searching={isSearching} fetching={isFetching}
     onSelect={handleSelect} inputRef={inputRef}
-    beforeResults={<>          {isCommand && <CommandSearchItems commands={[...PALETTE_COMMANDS, ...appCommands].filter(command => (command.capability !== 'handoffs' || capabilities.data?.handoffsEnabled) && (command.capability !== 'privatePlanning' || scratchpadAvailable) && command.id !== `theme-${themePreference}`)} query={searchQuery} onSelect={executeCommand}/>}
+    beforeResults={<>          {isCommand && <CommandSearchItems commands={[...(homeTabs ? HOME_TAB_COMMANDS : PALETTE_COMMANDS), ...appCommands].filter(command => (command.capability !== 'handoffs' || capabilities.data?.handoffsEnabled) && (command.capability !== 'privatePlanning' || scratchpadAvailable) && command.id !== `theme-${themePreference}`)} query={searchQuery} onSelect={executeCommand}/>}
 
           {/* ── Apps: every connected app under Apps, or the ones a search names under All ── */}
           {filter === 'app' && <CommandSearchItems commands={appCommands} query={searchQuery} heading="Apps" empty="No matching apps" onSelect={executeCommand}/>}
