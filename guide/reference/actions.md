@@ -847,7 +847,7 @@ ri agent get_day_shape [--param value]
 
 ## get_deck
 
-Get the deck, the day's ranked priority stack of tasks plus alternatives. Among the tasks, an item with a chatId is a chat waiting on the user, in the same order. Returns the latest deck unless an id is given.
+Get the deck, the day's ranked priority stack of tasks plus alternatives. Among the tasks, an item with a chatId is a chat waiting on the user, in the same order. Their deck shows those only with Settings, General, Three tabs on. Without it they are under Unread and on Board. Returns the latest deck unless an id is given.
 
 Reads only. Open to other agents.
 

@@ -158,9 +158,11 @@ describe('execution oversight actions', () => {
     expect(await needs()).toEqual({ chatId: session.id, line: 'Merge the launch page', effort: 'quick', unblocks: 'the launch', askedAt: '2026-01-05T09:00:00.000Z' });
     const placed = { ...add, askedAt: '2026-01-05T09:00:00.000Z' };
     expect((await save([add, onDeck])).items).toEqual([placed, onDeck]);
-    // Answered since: reordering still keeps what was there.
+    expect(((await get.handler(ctx, { id: deck.id } as never)) as { items: object[] }).items).toEqual([placed, onDeck]);
+    // Answered since: it's off the deck for whoever reads it, as it is on screen, and sending it back is no mistake.
     q.clearChatTurnStatus(session.id);
-    expect((await save([onDeck, add])).items).toEqual([onDeck, placed]);
+    expect((await save([onDeck, add])).items).toEqual([onDeck]);
+    expect(q.getDeck(deck.id)!.items).toEqual([onDeck, placed]);
 
     // An outside agent works with the tasks. It isn't told about chats, and can't take one off.
     const outside = { remote: true, caller: { location: 'elsewhere', scope: 'home_content' } };

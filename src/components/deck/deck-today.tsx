@@ -124,7 +124,7 @@ export function DeckToday({
   const hasHistory = versions.length > 1;
 
   const tasks = deckTasks(items);
-  const stack = { onComplete, onStart, onNotToday, onFocus, onReorder, onSubtaskComplete, onSubtaskDefer, onSubtaskFocus };
+  const stack = { deckId: currentDeckId, onComplete, onStart, onNotToday, onFocus, onReorder, onSubtaskComplete, onSubtaskDefer, onSubtaskFocus };
   const empty = (
     <Card padding="lg" density="comfortable" className="text-center">
       <p className="text-sm font-medium text-foreground">Nothing queued right now</p>

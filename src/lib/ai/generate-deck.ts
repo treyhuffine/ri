@@ -27,13 +27,13 @@ import { tasks, areas, taskCompletions } from '@/lib/db/schema';
 import type { DeckChange, DeckEntry, DeckOrigin } from '@/lib/db/schema';
 import type { DeckRecord } from '@/db/types';
 import { eq, and, desc, isNotNull, gte, inArray } from 'drizzle-orm';
-import { getLatestDeck, listDailyDecks, supersedeAndInsertDeck, getUserState, listTeamConnections } from '@/lib/db/queries';
+import { getActiveDeckForDate, getLatestDeck, listPastDecks, subtaskChanges, supersedeAndInsertDeck, getUserState, listTeamConnections } from '@/lib/db/queries';
 import { formatLocalDate } from '@/lib/dates';
 import { openAsks, type DeckAsk } from '@/lib/deck/asks';
 import { readyDeckCandidates } from '@/lib/deck/candidates';
 import { todayLocalDate } from '@/lib/deck/date';
 import { deckTasks } from '@/lib/deck/entries';
-import { addDays, REST_DAYS, REST_AFTER_DECKS, restingToday, restKey, restTasks } from '@/lib/deck/rest';
+import { addDays, REST_LOOK_BACK_DAYS, restingToday, restKey, restTasks } from '@/lib/deck/rest';
 import {
   readCalendarDay,
   computeFreeGaps,
@@ -150,9 +150,11 @@ export async function generateDeck(
   // What's been passed over three decks in a row rests, so the deck has room
   // for something else (docs/deck-chats.md).
   const today = todayLocalDate(now);
-  const recentDecks = listDailyDecks(addDays(today, -(REST_DAYS + REST_AFTER_DECKS + 4)), today);
-  const resting = restingToday(recentDecks, today);
-  const { tasks: allTasks, rested } = restTasks(readyDeckCandidates(now), resting, today, DECK_MAX_ITEMS);
+  const resting = restingToday(listPastDecks(addDays(today, -REST_LOOK_BACK_DAYS), today), today);
+  // One they've put back on today's deck stays up for it.
+  for (const entry of getActiveDeckForDate(today)?.items ?? []) if (entry.source === 'user') resting.delete(restKey(entry));
+  const candidates = readyDeckCandidates(now);
+  const { tasks: allTasks, rested } = restTasks(candidates, resting, today, DECK_MAX_ITEMS, subtaskChanges(candidates.map((task) => task.id)));
   const restedIds = new Set(rested.map(({ task }) => task.id));
   const taskMap = new Map(allTasks.map((t) => [t.id, t]));
 
@@ -499,13 +501,13 @@ export async function generateDeck(
   }
 
   // What starts its rest today says so, once, among what moved off.
-  for (const { task, rest } of rested) {
-    if (rest.last !== recentDecks[0]?.forDate) continue;
+  for (const { task, rest, decks } of rested) {
+    if (!rest.starts) continue;
     changes.push({
       kind: 'deferred',
       taskId: task.id,
       title: task.title,
-      reason: `On the deck ${rest.decks} days in a row without a start, so it rests until ${formatLocalDate(rest.until)}.`,
+      reason: `On the deck ${decks} days in a row without a start, so it rests until ${formatLocalDate(rest.until)}.`,
       source: 'reconcile',
     });
   }

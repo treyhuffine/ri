@@ -9,7 +9,7 @@
 
 import type { DeckAlternative, DeckChange, DeckEntry, CalendarBlock } from '../../src/lib/db/schema';
 import { formatLocalDate } from '../../src/lib/dates';
-import { REST_DAYS } from '../../src/lib/deck/rest';
+import { REST_DAYS, restKey } from '../../src/lib/deck/rest';
 import { dateIn, daysAgo } from './time';
 
 interface DeckCtx {
@@ -186,6 +186,7 @@ export function seedDecks(ctx: DeckCtx): number {
       const end = new Date(start); end.setHours(eh, em, 0, 0);
       return { start: start.toISOString(), end: end.toISOString(), title, source: 'google' };
     });
+    const items = spec.items.map(entry);
     const deck = q.supersedeAndInsertDeck({
       forDate,
       origin: spec.origin,
@@ -193,13 +194,14 @@ export function seedDecks(ctx: DeckCtx): number {
       context: spec.context ?? null,
       contextTags: [],
       model: 'claude/opus',
-      items: spec.items.map(entry),
+      items,
       alternatives: spec.alternatives.map(([title, reason]): DeckAlternative => ({ taskId: id(title), reason })),
       changes: spec.changes.map(([kind, title, reason]): DeckChange => ({ kind, taskId: id(title), title, reason, source: 'reconcile', channel: 'digest' })),
       calendarSnapshot,
       searchContext: spec.brief,
     });
-    db.update(schema.decks).set({ createdAt: spec.createdAt, updatedAt: spec.createdAt }).where(eq(schema.decks.id, deck.id)).run();
+    // Maya looked at each of them.
+    db.update(schema.decks).set({ createdAt: spec.createdAt, updatedAt: spec.createdAt, shown: items.map(restKey) }).where(eq(schema.decks.id, deck.id)).run();
     // A same-day regenerate supersedes the earlier version at the time it ran.
     if (previous && previous.forDate === forDate) {
       db.update(schema.decks).set({ supersededAt: spec.createdAt, updatedAt: spec.createdAt }).where(eq(schema.decks.id, previous.id)).run();

@@ -53,9 +53,10 @@ export function DeckWithChats({ items, filters, empty, ...stack }: DeckStackProp
 
   const chatCard = (chat: DeckChat) => {
     const now = chats.get(chat.id)!;
-    const item = replying?.key === now.key ? replying : now;
+    // The chat it was opened for, if another of its tabs has come to be the one that asks. Else as it is now.
+    const item = replying?.key === now.key && replying.chatId !== now.chatId ? replying : now;
     return <div onKeyDown={(e) => { if (closes(e)) { e.stopPropagation(); setReplying(null); } }}>
-      <WorkCard item={item} column="needsYou" open={false} replying={replying?.key === item.key} sent={sent.has(item.key)}
+      <WorkCard item={item} column="needsYou" open={false} replying={replying?.key === item.key} sent={sent.get(item.key) === item}
         deck={{
           // Written for what it asked this morning. A new ask speaks for itself.
           why: item.turnStatus?.at === chat.askedAt ? chat.rationale : null,

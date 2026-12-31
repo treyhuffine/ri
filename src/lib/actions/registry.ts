@@ -1335,7 +1335,16 @@ const deckChatShape = z.object({
 
 /** An outside agent works with the person's tasks and never hears about their chats. */
 const seesOnlyDeckTasks = (ctx: ActionContext) => ctx.caller?.scope === 'home_content';
-const deckForCaller = (ctx: ActionContext, deck: DeckRecord) => (seesOnlyDeckTasks(ctx) ? { ...deck, items: deckTasks(deck.items) } : deck);
+/** The deck as the caller should see it: a chat that's been answered is off it, as it is on screen. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- left out of what agents get
+const deckForCaller = (ctx: ActionContext, { shown, ...deck }: DeckRecord) => ({
+  ...deck,
+  items: seesOnlyDeckTasks(ctx) ? deckTasks(deck.items) : deck.items.filter((item) => !isDeckChat(item) || stillAsks(item.chatId)),
+});
+const stillAsks = (chatId: string) => {
+  const chat = getChatSession(chatId);
+  return !!chat?.turnStatus?.needsYou && !chat.archivedAt;
+};
 
 /** Deck items as saved: each chat an agent adds has to be waiting on the person now, and is put down as what it asks now. */
 function deckEntriesFrom(ctx: ActionContext, before: DeckRecord, items: z.infer<typeof deckEntryShape>[]): DeckEntry[] {
@@ -1365,6 +1374,7 @@ const get_deck_action = defineAction({
   description:
     "Get the deck, the day's ranked priority stack of tasks plus alternatives. " +
     'Among the tasks, an item with a chatId is a chat waiting on the user, in the same order. ' +
+    'Their deck shows those only with Settings, General, Three tabs on. Without it they are under Unread and on Board. ' +
     'Returns the latest deck unless an id is given.',
   params: { id: z.string().min(1).optional() },
   handler: (ctx, { id }) => {
@@ -1410,7 +1420,7 @@ const regenerate_deck_action = defineAction({
     contextTags: z.array(z.string()).optional(),
   },
   mutating: true,
-  handler: async (_ctx, input) => {
+  handler: async (ctx, input) => {
     // Lazy: the deck pipeline pulls in the AI SDKs, which the CLI
     // shouldn't load until a regeneration actually fires (same pattern
     // as the executor imports above).
@@ -1420,7 +1430,7 @@ const regenerate_deck_action = defineAction({
     const { ensureCalendarProvider } = await import('@/lib/deck/calendar-integration');
     ensureCalendarProvider();
     const { generateDeck } = await import('@/lib/ai/generate-deck');
-    return generateDeck(input);
+    return deckForCaller(ctx, await generateDeck(input));
   },
 });
 

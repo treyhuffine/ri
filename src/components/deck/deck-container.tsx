@@ -650,6 +650,7 @@ export function DeckContainer() {
           energy: alt.energy,
           effort: alt.effort,
           taskId: alt.taskId,
+          manuallyAdded: true,
         };
         const updated = {
           ...plan,
@@ -668,6 +669,7 @@ export function DeckContainer() {
           areaName: radar.areaName,
           rationale: radar.reason,
           taskId: radar.taskId || radar.id,
+          manuallyAdded: true,
         };
         setPlan(prev => prev ? {
           ...prev,

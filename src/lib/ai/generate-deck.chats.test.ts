@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { DeckEntry } from '@/db/types';
 import { todayLocalDate } from '@/lib/deck/date';
-import { addDays } from '@/lib/deck/rest';
+import { addDays, restKey } from '@/lib/deck/rest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 
 const model = vi.hoisted(() => ({ text: vi.fn(), json: vi.fn() }));
@@ -88,9 +88,10 @@ it('gives what was passed over three days in a row a week off, and says so once'
   const askedAt = q.getChatSession(ask)!.turnStatus!.at;
   const other = await chat('Prices', 'Pick the prices');
   for (const back of [3, 2, 1]) {
-    q.supersedeAndInsertDeck({ forDate: addDays(today, -back), origin: 'morning', alternatives: [], changes: [], calendarSnapshot: [], items: [
+    const items: DeckEntry[] = [
       { taskId: stale, rationale: '', continuityContext: null, source: 'ai' }, { chatId: ask, rationale: '', askedAt, source: 'ai' }, { taskId: fresh[0], rationale: '', continuityContext: null, source: 'user' },
-    ] });
+    ];
+    q.recordDeckShown(q.supersedeAndInsertDeck({ forDate: addDays(today, -back), origin: 'morning', alternatives: [], changes: [], calendarSnapshot: [], items }).id, items.map(restKey));
   }
   plan([stale, `chat:${ask}`, `chat:${other}`, fresh[0]], { reconciliation: [{ taskId: fresh[0], decision: 'carry', reason: 'Still on' }] });
   const deck = await generate();
@@ -100,4 +101,11 @@ it('gives what was passed over three days in a row a week off, and says so once'
   const rests = deck.changes.filter((change) => change.kind === 'deferred');
   expect(rests.map((change) => [change.taskId, change.title])).toEqual([[stale, 'Sort the garage']]);
   expect(rests[0].reason).toMatch(/^On the deck 3 days in a row without a start, so it rests until \w+ \d+\.$/);
+
+  // Put back on today's deck by hand, it stays up for the next one made today.
+  q.updateDeck(deck.id, { items: [...deck.items, { taskId: stale, rationale: '', continuityContext: null, source: 'user' }] });
+  const again = await generate();
+  expect(prompt()).toContain('Sort the garage');
+  expect(ids(again.items)).toContain(stale);
+  expect(again.changes.filter((change) => change.reason.startsWith('On the deck'))).toEqual([]);
 });

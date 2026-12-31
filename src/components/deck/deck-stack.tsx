@@ -30,6 +30,7 @@ import { useDashboard } from '@/contexts/dashboard-context';
 import { RowActionsMenu, type RowAction } from '@/components/shared/row-actions-menu';
 import { isDeckChat } from '@/lib/deck/entries';
 import type { DeckCard, DeckChat, DeckItem, SubtaskItem } from '@/types/dashboard';
+import { useShown } from './use-shown';
 import { TeamLabel } from '@/components/spaces/team-label';
 import { Tip } from '@/components/ui/tip';
 import { documentsView } from '@/lib/client/active-view';
@@ -424,6 +425,8 @@ function SortableChatCard({ id, children }: { id: string; children: ReactNode })
 // ─── Main DeckStack ─────────────────────────────────────────────
 
 export interface DeckStackProps {
+  /** The saved deck these are from, which keeps what's been shown. */
+  deckId?: string | null;
   items: DeckCard[];
   /** Draws a chat's card. Without it the stack is tasks alone. */
   chatCard?: (chat: DeckChat) => ReactNode;
@@ -437,8 +440,9 @@ export interface DeckStackProps {
   onSubtaskFocus?: (itemId: string, subtaskId: string) => void;
 }
 
-export function DeckStack({ items, chatCard, onComplete, onStart, onNotToday, onFocus, onReorder, onSubtaskComplete, onSubtaskDefer, onSubtaskFocus }: DeckStackProps) {
+export function DeckStack({ deckId, items, chatCard, onComplete, onStart, onNotToday, onFocus, onReorder, onSubtaskComplete, onSubtaskDefer, onSubtaskFocus }: DeckStackProps) {
   const [hideBelowIndex, setHideBelowIndex] = useState<number | null>(null);
+  const list = useShown(deckId, items);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -468,7 +472,7 @@ export function DeckStack({ items, chatCard, onComplete, onStart, onNotToday, on
       onDragEnd={handleDragEnd}
     >
       <SortableContext items={itemIds} strategy={verticalListSortingStrategy}>
-        <div>
+        <div ref={list}>
           {items.map((item, i) => {
             // If hidden, only show items up to hideBelowIndex
             if (isHidden && i > hideBelowIndex) return null;

@@ -132,7 +132,7 @@ export function WorkCard({ item, column, open, replying, sent, deck, onOpen, onR
       </InlineAction>
       {deck ? <>
         <Meta className="mt-1.5 gap-1.5">
-          <MetaItem kind="agent" className="min-w-0"><span className="inline-flex min-w-0 items-center gap-1.5"><AgentIcon workspace={icon} size="xs" /><span className="truncate">{agent}</span></span></MetaItem>
+          <MetaItem kind="agent" className="min-w-0"><span className="inline-flex min-w-0 items-center gap-1.5"><AgentIcon workspace={icon} size="xs" /><span className="truncate">{agent} asks</span></span></MetaItem>
           {size !== 'unsized' && <MetaItem kind="effort" data-ask-size={size} urgency={size === 'blocked' ? 'today' : undefined}>{SIZE_LABEL[size]}</MetaItem>}
           {age && <MetaItem kind="age">{age}</MetaItem>}
         </Meta>

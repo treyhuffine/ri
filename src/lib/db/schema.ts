@@ -756,6 +756,10 @@ export const decks = sqliteTable(
     // and adapt only to genuine external changes. Empty until a calendar
     // integration registers a provider.
     calendarSnapshot: text({ mode: 'json' }).$type<CalendarBlock[]>().notNull().default([]),
+    // What the person has had in front of them on this version, by `restKey`
+    // (src/lib/deck/rest.ts). Kept after "Not today" takes something off, since
+    // that's passing it over too. Empty for a deck nobody opened.
+    shown: text({ mode: 'json' }).$type<string[]>().notNull().default([]),
   },
   (table) => [
     // Hot path: "the active deck for day X" (forDate = ? AND supersededAt IS NULL).

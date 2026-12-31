@@ -30,6 +30,7 @@ import * as operation22 from "@/lib/server/operations/integrations/write-policy"
 import * as operation23 from "@/lib/server/operations/deck";
 import * as operation24 from "@/lib/server/operations/deck/[id]";
 import * as operation25 from "@/lib/server/operations/deck/[id]/revert";
+import * as deckShown from "@/lib/server/operations/deck/[id]/shown";
 import * as operation26 from "@/lib/server/operations/deck/generate";
 import * as operation27 from "@/lib/server/operations/deck/instructions";
 import * as operation28 from "@/lib/server/operations/deck/reconcile";
@@ -339,6 +340,7 @@ export const internalRouters = {
     get: p.input(operation24.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation24.GET(input, operationContext(ctx.request, input, "/deck/[id]")))),
     update: p.input(operation24.PATCHInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation24.PATCH(input, operationContext(ctx.request, input, "/deck/[id]")))),
     revertPost: p.input(operation25.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation25.POST(input, operationContext(ctx.request, input, "/deck/[id]/revert")))),
+    shownPost: p.input(deckShown.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await deckShown.POST(input, operationContext(ctx.request, input, "/deck/[id]/shown")))),
     generatePost: p.input(operation26.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation26.POST(input, operationContext(ctx.request, input, "/deck/generate")))),
     instructionsGet: p.input(operation27.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation27.GET(input, operationContext(ctx.request, input, "/deck/instructions")))),
     instructionsPut: p.input(operation27.PUTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation27.PUT(input, operationContext(ctx.request, input, "/deck/instructions")))),

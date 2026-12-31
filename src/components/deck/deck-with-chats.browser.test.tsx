@@ -45,7 +45,7 @@ beforeAll(async () => {
       const [items, setItems] = useState([task('beans', 'Order beans'), chat('page', 'The launch waits on it'), task('dana', 'Call Dana'), chat('plan', 'Renewals start Monday'), chat('done', 'Already answered')]);
       const [filters, setFilters] = useState({ areaId: null, workMode: null, dueToday: false });
       window.items = items; window.filter = (next) => setFilters({ ...filters, ...next }); window.put = setItems;
-      return <div style={{ width: 420 }}><DeckToday items={items} changes={[]} versions={[]} completedItems={[]} filters={filters} onRevert={nothing} onComplete={nothing} onStart={nothing} onSubtaskComplete={nothing} onSubtaskDefer={nothing}
+      return <div style={{ width: 420 }}><DeckToday currentDeckId="today" items={items} changes={[]} versions={[]} completedItems={[]} filters={filters} onRevert={nothing} onComplete={nothing} onStart={nothing} onSubtaskComplete={nothing} onSubtaskDefer={nothing}
         onNotToday={(id) => setItems(items.filter((item) => item.id !== id))} onReorder={setItems} /></div>;
     }
     const activity = { activeSessionId: null, streamingSessionIds: new Set(), backgroundSessionIds: new Set(), pendingInputSessionIds: new Set(), setActiveExecutionId: nothing, setSessionStreaming: nothing };
@@ -60,6 +60,7 @@ afterAll(async () => { await fixture?.close(); });
 interface Row { id: string; turnStatus: ChatTurnStatus | null; [key: string]: unknown }
 let rows: Row[];
 let sent: { id: string; content: string; sentFrom?: string }[];
+let shown: string[][];
 const errors: string[] = [];
 const at = new Date().toISOString();
 const row = (id: string, label: string, turnStatus: Partial<ChatTurnStatus> | null, extra: object = {}): Row => ({
@@ -70,6 +71,7 @@ const row = (id: string, label: string, turnStatus: Partial<ChatTurnStatus> | nu
 beforeEach(() => {
   errors.length = 0;
   sent = [];
+  shown = [];
   rows = [
     row('page', 'Launch page', { line: 'Merge the launch page', unblocks: 'the waitlist' }),
     row('plan', 'Price tiers', { line: 'Pick the three prices', effort: 'block' }),
@@ -89,6 +91,7 @@ async function home(route: Route) {
     case 'sessions.boardCardGet': return reply({ lastReply: 'It is ready.', nextStep: { label: 'Merge it', message: 'Merge it now.' }, decision: null });
     case 'sessions.askPullsGet': return reply({ pulls: [], over: false });
     case 'sessions.messagesPost': sent.push({ id, content: input.body.content, sentFrom: input.body.sentFrom }); chat!.turnStatus = null; return reply({ ok: true });
+    case 'deck.shownPost': shown.push([id, ...input.body.keys]); return reply({ ok: true });
     case 'sessions.settleAskPost': chat!.turnStatus = { ...chat!.turnStatus!, needsYou: !input.body.settled }; return reply({ turnStatus: chat!.turnStatus });
     case 'workspaces.list': return reply([{ id: 'shop', name: 'Coffee shop', attachments: [], emoji: '☕', areaId: 'work' }]);
     case 'tasks.attention': case 'tasks.attentionGet': return reply({});
@@ -119,7 +122,7 @@ it('puts the chats that still wait on you among your tasks, each with what it as
   const page = await open();
   await expect.poll(() => order(page)).toEqual(['Order beans', 'Merge the launch page', 'Call Dana', 'Pick the three prices']);
   const words = (await chat(page, 'Launch page').innerText()).split('\n').filter((word) => word && word !== '☕');
-  expect(words).toEqual(['Merge the launch page', 'Coffee shop', 'Quick', 'The launch waits on it']);
+  expect(words).toEqual(['Merge the launch page', 'Coffee shop asks', 'Quick', 'The launch waits on it']);
   await chat(page, 'Launch page').getByText('Merge the launch page').click();
   await page.getByRole('button', { name: '1 more chat needs you' }).click();
   expect(await went(page)).toEqual(['chat page', 'tab board']);
@@ -147,6 +150,42 @@ it('is answered on the card, says so, and leaves', async () => {
   await chat(page, 'Launch page').waitFor({ state: 'detached', timeout: 12_000 });
   // It keeps its place, for when it asks again.
   expect(await items(page)).toContain('chat:page');
+  await done(page);
+});
+
+it('answers what it asks now, not what it asked when Reply was opened', async () => {
+  const page = await open();
+  await press(page, 'Launch page', 'Reply');
+  const box = chat(page, 'Launch page').getByRole('textbox');
+  await box.fill('Yes');
+  // Answered in its chat meanwhile, and it has a new question.
+  rows[0].turnStatus = { ...rows[0].turnStatus!, line: 'Delete the old page?', at: 'tuesday' };
+  await page.evaluate('window.homeChanged()');
+  await chat(page, 'Launch page').getByText('Delete the old page?').waitFor();
+  expect(await box.inputValue()).toBe('Yes');
+  await box.press('Enter');
+  await chat(page, 'Launch page').getByText("Sent. It's on it.").waitFor();
+  // Its agent is quick, and asks again before the word that it was sent is gone.
+  rows[0].turnStatus = { line: 'And the old pictures?', needsYou: true, effort: 'quick', unblocks: null, at: 'wednesday' };
+  await page.evaluate('window.homeChanged()');
+  await chat(page, 'Launch page').getByText('And the old pictures?').waitFor();
+  expect(await chat(page, 'Launch page').getByText("Sent. It's on it.").count()).toBe(0);
+  await press(page, 'Launch page', 'Reply');
+  await done(page);
+});
+
+it('counts as shown once someone is there to see it, each card once, and only what was drawn', async () => {
+  const page = await open();
+  await chat(page, 'Launch page').waitFor();
+  await page.waitForTimeout(300);
+  expect(shown).toEqual([]);
+  await page.mouse.move(200, 200);
+  await expect.poll(() => shown).toEqual([['today', 'task:beans', 'chat:page@monday', 'task:dana', 'chat:plan@monday']]);
+  await press(page, 'Price tiers', 'Not today');
+  await page.evaluate(() => { const w = window as unknown as { put: (f: (items: object[]) => object[]) => void }; w.put((items) => [...items, { id: 'late', taskId: 'late', title: 'Added later', rationale: '' }]); });
+  await page.getByText('Added later').waitFor();
+  await page.mouse.move(210, 210);
+  await expect.poll(() => shown.slice(1)).toEqual([['today', 'task:late']]);
   await done(page);
 });
 

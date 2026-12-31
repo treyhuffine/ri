@@ -4248,11 +4248,31 @@ export function getDeckVersions(date: string): DeckRecord[] {
     .all();
 }
 
-/** The deck each day ended on, newest first, for the days from `since` to before `before` (YYYY-MM-DD). */
-export function listDailyDecks(since: string, before: string): DeckRecord[] {
-  return getDb().select().from(decks)
-    .where(and(gte(decks.forDate, since), lt(decks.forDate, before), isNull(decks.supersededAt)))
-    .orderBy(desc(decks.forDate)).all();
+/** Every version of each day's deck, for the days from `since` to before `before` (YYYY-MM-DD). */
+export function listPastDecks(since: string, before: string) {
+  return getDb()
+    .select({ forDate: decks.forDate, createdAt: decks.createdAt, supersededAt: decks.supersededAt, items: decks.items, shown: decks.shown })
+    .from(decks).where(and(gte(decks.forDate, since), lt(decks.forDate, before))).all();
+}
+
+/**
+ * Note what the person has seen on a deck. It changes nothing on screen, so no
+ * window is told, and the deck's own `updatedAt` stays.
+ */
+export function recordDeckShown(id: string, keys: string[]): void {
+  getDb().transaction((tx) => {
+    const deck = tx.select({ shown: decks.shown, updatedAt: decks.updatedAt }).from(decks).where(eq(decks.id, id)).get();
+    if (!deck) return;
+    const shown = [...new Set([...deck.shown, ...keys])];
+    if (shown.length > deck.shown.length) tx.update(decks).set({ shown, updatedAt: deck.updatedAt }).where(eq(decks.id, id)).run();
+  });
+}
+
+/** When each of these tasks' subtasks last changed. A subtask ticked off is work on its parent. */
+export function subtaskChanges(parentIds: string[]): { parentId: string; updatedAt: string }[] {
+  if (!parentIds.length) return [];
+  return getDb().select({ parentId: tasks.parentId, updatedAt: tasks.updatedAt }).from(tasks)
+    .where(inArray(tasks.parentId, parentIds)).all() as { parentId: string; updatedAt: string }[];
 }
 
 /** Content fields for a new deck version — id/lineage/supersede are managed. */
