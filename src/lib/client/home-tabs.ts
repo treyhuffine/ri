@@ -18,6 +18,14 @@ export const useHomeTabs = homeTabs.use;
 /** What the third tab is called. The code calls it `mine`, so the name is only here. */
 export const MY_TAB_LABEL = 'My stuff';
 
+/** The tab this window was last on, which closing a chat goes back to, after a reload too. */
+const LAST_TAB_KEY = 'ri.home.tab';
+export function lastHomeTab(): HomeTab {
+  const saved = readWindowChoice(LAST_TAB_KEY);
+  return saved === 'board' || saved === 'mine' ? saved : 'coordinator';
+}
+export const rememberHomeTab = (tab: HomeTab): void => { if (lastHomeTab() !== tab) writeWindowChoice(LAST_TAB_KEY, tab); };
+
 /** What's yours, each a tab in both of My stuff's panels. */
 export const MY_LISTS = ['tasks', 'notes', 'stream', 'areas'] as const;
 export type MyList = (typeof MY_LISTS)[number];

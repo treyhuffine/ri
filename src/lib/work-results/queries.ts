@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { recordHandoffPulls } from '@/lib/github/review/queries';
 import fs from 'node:fs';
 import path from 'node:path';
-import { and, desc, eq, gt, inArray, isNull, isNotNull, notExists } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, isNotNull, notExists, sql } from 'drizzle-orm';
 import { getDb, getRawDb } from '@/lib/db';
 import {
   workResults, workResultTasks, workResultDecisions, workResultAiReviews,
@@ -374,7 +374,8 @@ export function listWorkResults(input: ListWorkResultsInput = {}, userId = 'loca
  * The chat's newest handoff while it still stands: nothing later replaced it
  * and the person hasn't written in the chat since, so its next step or
  * decision is still theirs to give (as `handoffPlacements` decides in the
- * chat). Two index seeks, whatever the length of the chat.
+ * chat). It looks only at what the person wrote: an agent can write thousands
+ * of events after its handoff, and each card on Board asks this.
  */
 export function openHandoffOf(sessionId: string, userId = 'local'): WorkResultRecord | null {
   const db = getDb();
@@ -382,7 +383,7 @@ export function openHandoffOf(sessionId: string, userId = 'local'): WorkResultRe
     .where(and(eq(workResults.sourceChatSessionId, sessionId), eq(workResults.userId, userId)))
     .orderBy(desc(workResults.createdAt), desc(workResults.id)).limit(1).get();
   if (!result) return null;
-  const answered = db.select({ id: chatEvents.id }).from(chatEvents)
+  const answered = db.select({ id: sql<string>`${chatEvents.id}` }).from(sql`${chatEvents} INDEXED BY idx_chat_events_recall`)
     .where(and(eq(chatEvents.sessionId, sessionId), isRecallMessage(chatEvents), gt(chatEvents.createdAt, result.createdAt))).limit(1).get();
   if (answered) return null;
   if (db.select({ id: workResults.id }).from(workResults).where(eq(workResults.supersedesId, result.id)).limit(1).get()) return null;

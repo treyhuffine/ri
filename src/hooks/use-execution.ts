@@ -12,6 +12,7 @@ import { isNewerRevision, type ChatEventDTO } from '@/lib/api/dto/chat-event';
 import {
 	sessionsApi,
 	type ExecutionChatHistoryEntry,
+	type PendingInput,
 	type ResolvePendingBody,
 	type WipApplyResult,
 } from '@/lib/api/sessions';
@@ -25,7 +26,7 @@ import {
 import { deliveryClock, mergeDeliverySnapshot, noteDeliveryUpdate, streamedSince } from '@/lib/query/delivery-fence';
 import type { MessageDelivery } from '@/lib/workers/delivery';
 import type { MentionEntitySearch } from '@/components/chat/editor/mention-menu/types';
-import { keepPreviousData, queryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, queryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
 import { uuidv7 } from 'uuidv7';
@@ -1122,6 +1123,13 @@ export function useUpdateSession() {
   });
 }
 
+const PENDING_INPUT_KEY = (id: string | null) => ['session', id, 'pending-input'] as const;
+
+/** Whether a chat has another request waiting, once one has been answered. */
+export function stillWaiting(qc: QueryClient, id: string): boolean {
+  return !!qc.getQueryData<PendingInput[]>(PENDING_INPUT_KEY(id))?.length;
+}
+
 /**
  * Permission/question requests waiting on the user. The list is pushed
  * via `useSessionStream` whenever the executor's pending-input store
@@ -1132,7 +1140,7 @@ export function useUpdateSession() {
  */
 export function usePendingInput(id: string | null) {
   return useQuery({
-    queryKey: ['session', id, 'pending-input'],
+    queryKey: PENDING_INPUT_KEY(id),
     queryFn: () => sessionsApi.pendingInput(id!),
     enabled: !!id,
   });
@@ -1144,14 +1152,17 @@ export function useResolvePendingInput(sessionId: string) {
   return useMutation({
     mutationFn: ({ requestId, body }: { requestId: string; body: ResolvePendingBody }) =>
       sessionsApi.resolvePendingInput(sessionId, requestId, body),
-    onSuccess: (_data, { body }) => {
+    onSuccess: (_data, { requestId, body }) => {
+      // The chat's stream says so too, but a Board card has no stream, and either can be first.
+      qc.setQueryData<PendingInput[]>(PENDING_INPUT_KEY(sessionId), (prev) => prev?.filter((one) => one.requestId !== requestId));
+      void qc.invalidateQueries({ queryKey: PENDING_INPUT_KEY(sessionId) });
       if (body.enableAutoMode) void qc.invalidateQueries({ queryKey: SESSION_KEY(sessionId), exact: true });
       place?.onAnswered(sessionId, 'request');
     },
     // Both the overlay disappearance (pending_input publish from
     // resolveRequest) and the resulting transcript event (publishChatEvent
-    // from the response-write path) come through the SSE stream — no
-    // invalidation needed.
+    // from the response-write path) come through the SSE stream where the
+    // chat itself is open.
   });
 }
 

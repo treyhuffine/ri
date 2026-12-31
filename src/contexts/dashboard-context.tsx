@@ -9,7 +9,7 @@ import { useQuickCaptureOpen, setQuickCaptureOpen, toggleQuickCapture } from '@/
 import type { Theme, ThemePreference, WorkMode, ActiveView, AnyPanelTab, DocumentRef, HomeTab, PanelId, MobileTab, Task, StreamEvent } from '@/types/dashboard';
 import { hot } from '@/lib/_debug/hot-path';
 import { DEFAULT_HOME_PANELS, panelForTab } from '@/lib/client/home-panels';
-import { homeTabFor, isMyList, lastMyView, rememberMyView, useHomeTabs, useMyLists, type MyLists, type MyView } from '@/lib/client/home-tabs';
+import { homeTabFor, isMyList, lastHomeTab, lastMyView, rememberHomeTab, rememberMyView, useHomeTabs, useMyLists, type MyLists, type MyView } from '@/lib/client/home-tabs';
 import {
   HOME_VIEW,
   activeSessionIdOf,
@@ -262,8 +262,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const executionRailKey = storageKey('ri.rail.execution.open');
   const { on: homeTabsOn } = useHomeTabs();
   // A phone keeps the tabs it has, whatever this browser chose.
-  const phone = useViewportTier() === 'phone';
-  const homeTabs = homeTabsOn && !team && !phone;
+  const tier = useViewportTier();
+  const homeTabs = homeTabsOn && !team && tier !== 'phone';
   const theme = useDocumentTheme();
   const { preference: themePreference, setPreference: setThemePreference } = useThemePreference();
   // ─── Active view (URL-canonical, local-mirror for snappy swaps) ──
@@ -575,18 +575,17 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
 
   // ─── Home's tabs (docs/home-tabs.md) ─────────────────────
   // Closing a chat goes back to the tab you were last on.
-  const lastHomeTab = useRef<HomeTab>('coordinator');
   const onEditor = activeView.kind === 'documents';
   useEffect(() => {
     if (!homeTab) return;
-    lastHomeTab.current = homeTab;
+    rememberHomeTab(homeTab);
     if (homeTab === 'mine') rememberMyView(onEditor ? 'editor' : 'lists');
   }, [homeTab, onEditor]);
   // Set until the click that went Home is over: what it shows there takes that history entry, not one more.
   const arriving = useRef(false);
   const goHome = useCallback(() => {
     if (!homeTabs) { setActiveView(HOME_VIEW); return; }
-    setActiveView(asLeft(lastHomeTab.current));
+    setActiveView(asLeft(lastHomeTab()));
     arriving.current = true;
     queueMicrotask(() => { arriving.current = false; });
   }, [homeTabs, setActiveView]);
@@ -613,6 +612,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     if (homeTabs) {
       showHomeTab(homeTabFor(tab));
       if (isMyList(tab)) { showMyList(tab); return; }
+      // A tablet has the one panel, so that's where it shows.
+      if (tier === 'tablet') { setPanelTab('a', tab); return; }
     }
     const panel = panelForTab({ a: panelATab, b: panelBTab }, tab) ?? (panelATab === tab ? 'a' : 'b');
     if (panel === 'a') setPanelATab(tab);
@@ -626,7 +627,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       params.set('view', tab === 'tasks' ? 'board' : tab);
       window.history.pushState(null, '', `${window.location.pathname}?${params}`);
     }
-  }, [panelATab, panelBTab, setExpandedPanel, setFileInFront, team, homeTabs, showHomeTab, showMyList]);
+  }, [panelATab, panelBTab, setExpandedPanel, setFileInFront, setPanelTab, team, tier, homeTabs, showHomeTab, showMyList]);
 
   // The two panels on screen: My stuff's, or the chat and the deck.
   const resetLayout = useCallback(() => {

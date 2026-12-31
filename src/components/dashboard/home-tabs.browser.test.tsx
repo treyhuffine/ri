@@ -297,6 +297,20 @@ it('keeps its tools in More on Coordinator, without the areas', async () => {
   await closed(page);
 });
 
+it("shows a tool you pick from More on a tablet, where there's room for one thing", async () => {
+  const page = await open('/', { width: 820, height: 1100 });
+  await page.getByText('Main chat').waitFor();
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('button', { name: 'Terminal' }).click();
+  await page.getByText('A terminal').waitFor();
+  // Something else asked for by name is shown, too.
+  await call(page, 'showPanelTab', 'deck');
+  await page.getByText('A terminal').waitFor({ state: 'detached' });
+  await page.getByRole('group', { name: 'Coordinator' }).getByRole('button', { name: 'Chat' }).click();
+  await page.getByText('Main chat').waitFor();
+  await closed(page);
+});
+
 it('has one list at a time on a tablet, picked in the bar', async () => {
   const page = await open('/?home=mine', { width: 820, height: 1100 });
   await page.getByText('Your tasks').waitFor();

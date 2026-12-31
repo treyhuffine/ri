@@ -60,7 +60,7 @@ import { isArtifactMessage, isRecallMessage } from '@/lib/db/schema';
 import type { ArtifactCursor, ArtifactMessage } from '@/lib/sessions/artifact-messages';
 import { activityReasonForEventSource, isActivity, shouldThrottledBump, type ActivityReason } from '@/lib/sessions/activity';
 import type { ReferencePage, ReferenceRow, ReferenceSection } from '@/lib/sessions/contracts';
-import { settledByMerge, type ChatTurnStatus } from '@/lib/sessions/turn-status';
+import type { ChatTurnStatus } from '@/lib/sessions/turn-status';
 import { isSubagentEvent } from '@/lib/executions/subagent';
 import { NO_RESPONSE_REQUESTED } from '@/lib/executions/conversation';
 import type { ChatGoal } from '@/lib/goals/goal';
@@ -10659,13 +10659,6 @@ export function settleChatTurnStatus(id: string, at: string, settled: boolean): 
   if (!settled && !status.settledAt) return status;
   const next: ChatTurnStatus = { ...status, needsYou: !settled, settledAt: settled ? new Date().toISOString() : undefined };
   return setChatTurnStatus(id, next)?.turnStatus ?? null;
-}
-
-/** A chat's pull request merged. An ask that was only waiting on that merge is settled. True when it was. */
-export function settleMergedAsk(id: string, prNumber: number): boolean {
-  const status = getDb().select({ status: chatSessions.turnStatus }).from(chatSessions).where(eq(chatSessions.id, id)).get()?.status;
-  if (!status || !settledByMerge(status, prNumber)) return false;
-  return !!settleChatTurnStatus(id, status.at, true)?.settledAt;
 }
 
 /** The chat's goal (docs/goals.md), as its harness last reported it. */

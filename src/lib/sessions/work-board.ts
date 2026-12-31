@@ -99,6 +99,16 @@ export function workColumns(buckets: ActivityBuckets): WorkColumns {
   return columns;
 }
 
+/**
+ * The columns the board starts with: chats gone quiet for longer than the
+ * Inactive chats setting fold away, apart from the ones that asked for
+ * something. An ask you haven't dealt with is still yours, however old, so it
+ * stays on the board and in its count.
+ */
+export function boardColumns(recent: ActivityBuckets, all: ActivityBuckets): WorkColumns {
+  return { ...workColumns(recent), needsYou: workColumns(all).needsYou };
+}
+
 // ─── One agent ────────────────────────────────────────────────
 
 /** The agent an item is one of the chats of. */
@@ -164,13 +174,14 @@ function putBack(columns: WorkColumns, column: WorkColumnId, item: WorkItem, ord
 
 /**
  * The columns as drawn while a chat is open. Opening a finished chat reads it,
- * which takes it out of Finished, but the card you clicked stays where it was
- * until you go on or put the chat away.
+ * which takes it out of Finished (and an agent's main chat out of every list),
+ * but the card you clicked stays where it was until you go on or put the chat
+ * away. `opened` is that card, as it last was.
  */
-export function holdOpenCard(columns: WorkColumns, run: BoardRun | null, everything: WorkColumns = columns): WorkColumns {
-  if (run?.column !== 'finished' || !run.current) return columns;
-  const item = everything.quiet.find(({ key }) => key === run.current);
-  return item ? putBack(columns, 'finished', item, run.keys) : columns;
+export function holdOpenCard(columns: WorkColumns, run: BoardRun | null, opened: WorkItem | null): WorkColumns {
+  if (run?.column !== 'finished' || !opened || opened.key !== run.current) return columns;
+  const drawn = BOARD_COLUMNS.some((id) => columns[id].some(({ key }) => key === opened.key));
+  return drawn ? columns : putBack(columns, 'finished', opened, run.keys);
 }
 
 /** A card as it was when its chat was answered. */

@@ -667,5 +667,7 @@ describe('the handoff still open on a chat', () => {
     const plans = statements.flatMap((sql) => (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...Array(sql.match(/\?/g)?.length ?? 0).fill(null)) as { detail: string }[]).map((row) => row.detail));
     expect(plans.length).toBeGreaterThanOrEqual(3);
     expect(plans.filter((detail) => /^SCAN/.test(detail))).toEqual([]);
+    // Only what the person wrote is looked at, not every event since the handoff.
+    expect(plans.filter((detail) => /chat_events/.test(detail))).toEqual([expect.stringContaining('idx_chat_events_recall')]);
   });
 });

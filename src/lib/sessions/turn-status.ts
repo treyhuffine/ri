@@ -27,47 +27,52 @@ export interface ChatTurnStatus {
   watchId?: string;
   /**
    * When an ask was settled without a reply: the person marked it already done
-   * on Board, or the pull request it asked them to merge was merged. It turns
+   * on Board, or Board found the pull requests it asked them to merge merged. It turns
    * `needsYou` off, so every list reads it as no longer waiting on them.
    */
   settledAt?: string;
 }
 
+/** Pull requests named in a row ("#41", "PR #41", "app#41 and site#12"), which count as one thing to merge. */
+const PULLS = /(?:\b(?:PRs?|pull requests?) ?)?[\w./-]*#\d+(?:(?:, and |, | and | & | \+ )(?:(?:PRs?|pull requests?) ?)?[\w./-]*#\d+)*/gi;
+
+/** What can come before "merge" without asking for more: "OK to", "Review and", "Say go and I'll". */
+const LEAD = String.raw`(?:(?:please|(?:review|check|approve)(?: [^,;:.()]*)? and|(?:ok(?:ay)?|ready|safe|good) (?:for (?:me|you) )?to|(?:can|could|should|shall|may) (?:I|you|we)|say (?:go|yes|ok)(?: (?:and I(?:['’]ll)?|to))?) )*`;
+/** What it can be a merge of: pull requests, "the login fix", "it". "Merge conflicts" and "Merge queue" aren't one. */
+const OBJECT = String.raw`(?: (?:(?:[\w./-]+ )?(?:#|(?:PRs?|pull requests?)\b)|(?:the|this|that|these|those|both|all|it|them|my|our|your|an?)\b)[^,;:.()]*)?`;
+const ONLY_A_MERGE = new RegExp(String.raw`^${LEAD}merge\b${OBJECT}(?:, (?:the|an?|this|my|our) [^,;:.()]*)?(?: \([^()]*\))?[.?!]*$`, 'i');
+
 /** More than a merge to do, so a merged pull request doesn't settle it. */
-const ALSO_ASKS = /\b(then|after|once|and (?!(?:I |I['’]ll )?merge\b|[\w.-]+#\d)\w+|deploy|release|restart|update|install|publish|test|try|pick|choose|decide|answer)\b/i;
+const ALSO_ASKS = /\b(then|after|once|and (?!(?:I |I['’]ll )?merge\b)\w+|deploy|release|restart|update|install|publish|test|try|pick|choose|decide|answer|confirm|tell|notify)\b/i;
 
 /**
  * Whether the line asks for a merge and nothing else ("Merge #41", "Review and
  * merge the login fix", "OK to merge PR #41?"). Once that pull request is
- * merged, nothing is left to do. A line that asks for more ("Merge #41, then
- * restart") stays until the person says so: a missed ask costs more than one
- * that lingers.
+ * merged, nothing is left to do. It has to read as one of those from start to
+ * end: a line with anything more in it ("Merge #41, then restart", "Merge #41,
+ * notify QA") stays until the person says so, since a missed ask costs more
+ * than one that lingers.
  */
 export function asksOnlyToMerge(line: string): boolean {
-  return /\bmerge\b/i.test(line) && !ALSO_ASKS.test(line);
-}
-
-/** Whether a merged pull request is the one this status was waiting on. */
-export function settledByMerge(status: ChatTurnStatus | null | undefined, prNumber: number): boolean {
-  if (!status?.needsYou || !asksOnlyToMerge(status.line)) return false;
-  const named = [...status.line.matchAll(/#(\d+)\b/g)].map((match) => Number(match[1]));
-  return named.length === 0 || (named.length === 1 && named[0] === prNumber);
+  const said = line.trim().replace(PULLS, '#');
+  return ONLY_A_MERGE.test(said) && !ALSO_ASKS.test(said);
 }
 
 /**
  * The pull requests an ask is about, of the ones its chat made or handed off:
  * those its line names ("Merge #41 and site#12"), or its only one when all it
  * asks for is a merge. `known` is false when it names one that isn't among
- * them, or that could be either of two, so what's left can't be judged.
+ * them (site#12 is never app#12), or that could be either of two, so what's
+ * left can't be judged.
  */
 export function askedPulls<T extends { repo: string; number: number }>(line: string, made: readonly T[]): { pulls: T[]; known: boolean } {
   const named = [...line.matchAll(/([\w.-]*)#(\d+)\b/g)];
   if (!named.length) return asksOnlyToMerge(line) && made.length === 1 ? { pulls: [...made], known: true } : { pulls: [], known: false };
   const nameOf = (pull: T) => pull.repo.split('/')[1]?.toLowerCase();
   const found = named.map(([, repo, number]) => {
-    const same = made.filter((pull) => pull.number === Number(number));
-    const inRepo = same.filter((pull) => nameOf(pull) === repo.toLowerCase());
-    const [first, ...rest] = inRepo.length ? inRepo : same;
+    // "PR#41" names no repository.
+    const inRepo = /^(?:prs?|)$/i.test(repo) ? null : repo.toLowerCase();
+    const [first, ...rest] = made.filter((pull) => pull.number === Number(number) && (!inRepo || nameOf(pull) === inRepo));
     // A repository that moved to another owner is recorded under both, newest first.
     return first && rest.every((pull) => nameOf(pull) === nameOf(first)) ? first : null;
   });

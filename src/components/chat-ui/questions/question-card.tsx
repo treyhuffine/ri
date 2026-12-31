@@ -7,7 +7,7 @@ import { ChoiceRow } from '@/components/system/choice-row';
 import { Field } from '@/components/system/field';
 
 import { Button } from '@/components/system/button';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { HelpCircle, Check, ChevronRight, Loader2 } from 'lucide-react';
 import { useResolvePendingInput } from '@/hooks/use-execution';
 import { cn } from '@/lib/utils';
@@ -15,6 +15,34 @@ import type { PendingQuestion, AskUserQuestionItem } from '@/lib/api/sessions';
 
 // Sentinel label for the auto-appended free-form answer.
 const OTHER_VALUE = '__other__';
+
+interface Draft {
+  /** For each question index: which options are selected. */
+  selections: Record<number, string[]>;
+  /** What was typed into Other. It counts as an answer when it isn't empty. */
+  otherText: Record<number, string>;
+  /** The question on screen. */
+  at: number;
+}
+const EMPTY: Draft = { selections: {}, otherText: {}, at: 0 };
+const DRAFT_KEY = 'ri.question.';
+
+function savedDraft(requestId: string): Draft {
+  try { return (JSON.parse(window.sessionStorage.getItem(DRAFT_KEY + requestId) ?? 'null') as Draft | null) ?? EMPTY; } catch { return EMPTY; }
+}
+function forgetDraft(requestId: string) {
+  try { window.sessionStorage.removeItem(DRAFT_KEY + requestId); } catch { /* Nothing was kept. */ }
+}
+
+/** An answer in progress. It's kept while its card is off screen (another chat, another card on Board) and through a reload, until it's sent. */
+function useDraft(requestId: string) {
+  const [draft, setDraft] = useState(() => savedDraft(requestId));
+  useEffect(() => {
+    if (draft === EMPTY) return;
+    try { window.sessionStorage.setItem(DRAFT_KEY + requestId, JSON.stringify(draft)); } catch { /* It holds while the card is on screen. */ }
+  }, [requestId, draft]);
+  return [draft, setDraft] as const;
+}
 
 export function QuestionCard({
   pending,
@@ -27,12 +55,8 @@ export function QuestionCard({
   plain?: boolean;
 }) {
   const resolve = useResolvePendingInput(sessionId);
-  // For each question index: which structured-option labels are selected
-  // and (separately) what the user typed into the Other input. Other
-  // counts as an answer when the typed text is non-empty.
-  const [selections, setSelections] = useState<Record<number, string[]>>({});
-  const [otherText, setOtherText] = useState<Record<number, string>>({});
-  const [currentIdx, setCurrentIdx] = useState(0);
+  const [{ selections, otherText, at: currentIdx }, setDraft] = useDraft(pending.requestId);
+  const setCurrentIdx = (at: number) => setDraft((prev) => ({ ...prev, at }));
   const otherInputRef = useRef<HTMLInputElement | null>(null);
 
   const q = pending.questions[currentIdx] as AskUserQuestionItem | undefined;
@@ -56,15 +80,12 @@ export function QuestionCard({
   const currentAnswered = isQuestionAnswered(currentIdx);
 
   const toggleOption = (label: string) => {
-    setSelections((prev) => {
-      const current = prev[currentIdx] ?? [];
-      if (isMulti) {
-        const next = current.includes(label)
-          ? current.filter((l) => l !== label)
-          : [...current, label];
-        return { ...prev, [currentIdx]: next };
-      }
-      return { ...prev, [currentIdx]: [label] };
+    setDraft((prev) => {
+      const current = prev.selections[currentIdx] ?? [];
+      const next = !isMulti ? [label]
+        : current.includes(label) ? current.filter((l) => l !== label)
+        : [...current, label];
+      return { ...prev, selections: { ...prev.selections, [currentIdx]: next } };
     });
     if (label === OTHER_VALUE) {
       // Auto-focus the Other input the moment the user picks it. Stays
@@ -90,11 +111,12 @@ export function QuestionCard({
       requestId: pending.requestId,
       body: { allow: true, answers },
     });
+    forgetDraft(pending.requestId);
   };
 
   const handleNext = () => {
     if (isLast) submit();
-    else setCurrentIdx((i) => i + 1);
+    else setCurrentIdx(currentIdx + 1);
   };
 
   return (
@@ -175,7 +197,7 @@ export function QuestionCard({
             ref={otherInputRef}
             type="text"
             value={otherTyped}
-            onChange={(e) => setOtherText((prev) => ({ ...prev, [currentIdx]: e.target.value }))}
+            onChange={(e) => { const typed = e.target.value; setDraft((prev) => ({ ...prev, otherText: { ...prev.otherText, [currentIdx]: typed } })); }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && currentAnswered && !resolve.isPending) {
                 e.preventDefault();

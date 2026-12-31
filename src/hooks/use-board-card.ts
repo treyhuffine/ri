@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { hashKey, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { uuidv7 } from 'uuidv7';
 import { RAIL_KEY, useMarkSessionRead } from '@/hooks/use-workspaces';
@@ -23,11 +23,13 @@ export function useBoardCard(item: WorkItem, enabled: boolean) {
   const moved = row.kind === 'agent'
     ? latestActivityAt(row.item.chat)
     : `${row.session.lastActivityAt ?? row.session.startedAt}|${turnStatus?.at ?? ''}`;
+  const chatKey = trpc.sessions.boardCardGet.queryKey({ params: { id: chatId } });
   return useQuery({
-    queryKey: [...trpc.sessions.boardCardGet.queryKey({ params: { id: chatId } }), moved],
+    queryKey: [...chatKey, moved],
     queryFn: ({ signal }) => sessionsApi.boardCard(chatId, { signal }),
     enabled,
-    placeholderData: keepPreviousData,
+    // What it had stays up while it's read again, but never another chat's: its buttons send to this one.
+    placeholderData: (previous, query) => (query && hashKey(query.queryKey.slice(0, -1)) === hashKey(chatKey) ? previous : undefined),
     staleTime: Infinity,
     gcTime: 5 * 60_000,
   });
@@ -53,21 +55,24 @@ export function useAskPulls({ chatId, turnStatus }: WorkItem, enabled: boolean) 
  * Send a reply from a chat's card. The chat isn't loaded here, so the message
  * goes straight to it rather than through its transcript, and nothing is left
  * behind in a transcript nobody has open. A retry of the same words keeps the
- * same message ID, so a send that did land is never sent twice.
+ * same message ID, through a reload too, so a send that did land is never sent
+ * twice. Once it has landed, its draft is gone, whether or not its box is still
+ * on screen.
  */
 export function useCardReply(chatId: string) {
   const qc = useQueryClient();
   const markRead = useMarkSessionRead();
-  const attempt = useRef<{ text: string; id: string } | null>(null);
   return useMutation({
     // Typed words the Home doesn't have yet.
     meta: { carriesInput: true },
     mutationFn: (text: string) => {
-      if (attempt.current?.text !== text) attempt.current = { text, id: uuidv7() };
-      return sessionsApi.sendMessage(chatId, text, { eventId: attempt.current.id, sentFrom: 'board_card' });
+      const attempt = attemptAt(chatId, text) ?? uuidv7();
+      keep(ATTEMPT_KEY + chatId, JSON.stringify({ text, id: attempt }));
+      return sessionsApi.sendMessage(chatId, text, { eventId: attempt, sentFrom: 'board_card' });
     },
-    onSuccess: () => {
-      attempt.current = null;
+    onSuccess: (_sent, text) => {
+      if (attemptAt(chatId, text)) keep(ATTEMPT_KEY + chatId, null);
+      if (kept(DRAFT_KEY + chatId)?.trim() === text) keep(DRAFT_KEY + chatId, null);
       markRead.mutate(chatId);
       void qc.invalidateQueries({ queryKey: ['session', chatId] });
       void qc.invalidateQueries({ queryKey: RAIL_KEY });
@@ -78,19 +83,28 @@ export function useCardReply(chatId: string) {
 }
 
 const DRAFT_KEY = 'ri.board.reply.';
+/** The last send that hasn't been heard back about: its words, and the ID they went with. */
+const ATTEMPT_KEY = 'ri.board.attempt.';
 
-function savedDraft(chatId: string): string {
-  try { return window.sessionStorage.getItem(DRAFT_KEY + chatId) ?? ''; } catch { return ''; }
+function kept(key: string): string | null {
+  try { return window.sessionStorage.getItem(key); } catch { return null; }
+}
+function keep(key: string, value: string | null) {
+  try {
+    if (value) window.sessionStorage.setItem(key, value);
+    else window.sessionStorage.removeItem(key);
+  } catch { /* Storage is unavailable: the words hold while the card is on screen. */ }
+}
+function attemptAt(chatId: string, text: string): string | null {
+  try {
+    const attempt = JSON.parse(kept(ATTEMPT_KEY + chatId) ?? 'null') as { text: string; id: string } | null;
+    return attempt?.text === text ? attempt.id : null;
+  } catch { return null; }
 }
 
-/** A reply being typed on a card. A card off the screen or behind a reload keeps its words. */
+/** A reply being typed on a card, for one chat (key its box by it). A card off the screen or behind a reload keeps its words. */
 export function useCardDraft(chatId: string): [string, (text: string) => void] {
-  const [text, setText] = useState(() => savedDraft(chatId));
-  useEffect(() => {
-    try {
-      if (text) window.sessionStorage.setItem(DRAFT_KEY + chatId, text);
-      else window.sessionStorage.removeItem(DRAFT_KEY + chatId);
-    } catch { /* Storage is unavailable: the words hold while the card is on screen. */ }
-  }, [chatId, text]);
+  const [text, setText] = useState(() => kept(DRAFT_KEY + chatId) ?? '');
+  useEffect(() => { keep(DRAFT_KEY + chatId, text); }, [chatId, text]);
   return [text, setText];
 }

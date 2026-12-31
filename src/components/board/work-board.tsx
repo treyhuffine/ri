@@ -14,11 +14,12 @@ import type { AnswerPlace } from '@/contexts/answered-context';
 import { useWorkNavigation } from '@/contexts/work-context';
 import { useActivityBuckets } from '@/hooks/use-activity-buckets';
 import { useArchiveExecution } from '@/hooks/use-archive-execution';
-import { useMarkSessionRead, useRailSessions, useSettleAsk, useWorkspaces } from '@/hooks/use-workspaces';
+import { stillWaiting } from '@/hooks/use-execution';
+import { useMarkSessionRead, useMarkSessionUnread, useRailSessions, useSettleAsk, useWorkspaces } from '@/hooks/use-workspaces';
 import { startedByOfActivity } from '@/lib/sessions/activity-buckets';
 import { stackStartedChats, type StartedBy } from '@/lib/sessions/started-by';
 import {
-  BOARD_COLUMNS, WORK_COLUMNS, answeredCard, finishInRun, hasMovedOn, holdAnswered, holdOpenCard, ofAgent, runPlace, startRun, visitRun, workColumns,
+  BOARD_COLUMNS, WORK_COLUMNS, answeredCard, boardColumns, finishInRun, hasMovedOn, holdAnswered, holdOpenCard, ofAgent, runPlace, startRun, visitRun, workColumns,
   type AnsweredCard, type BoardColumnId, type BoardRun, type WorkColumnId, type WorkColumns, type WorkItem,
 } from '@/lib/sessions/work-board';
 import { isSessionUnread } from '@/lib/utils/session-sort';
@@ -56,12 +57,13 @@ export function WorkBoard({ chatId, agent, onShowChat }: {
   const { recent, all } = useActivityBuckets();
   const rail = useRailSessions();
   const agents = useWorkspaces({ status: 'active' });
-  const recentColumns = useMemo(() => workColumns(recent), [recent]);
+  const recentColumns = useMemo(() => boardColumns(recent, all), [recent, all]);
   const allColumns = useMemo(() => workColumns(all), [all]);
   /** Columns showing their older chats too, for this visit. */
   const [older, setOlder] = useState<readonly BoardColumnId[]>([]);
   const shown = useMemo<WorkColumns>(() => ({ ...recentColumns, ...Object.fromEntries(older.map((id) => [id, allColumns[id]])) }), [recentColumns, allColumns, older]);
-  const [replying, setReplying] = useState<string | null>(null);
+  /** The card whose answer is open, as it was: the answer goes to the chat you opened it for. */
+  const [replying, setReplying] = useState<WorkItem | null>(null);
   const agentId = agent?.id ?? null;
   const loading = rail.isPending || agents.isPending;
   const error = rail.isError || agents.isError;
@@ -70,7 +72,7 @@ export function WorkBoard({ chatId, agent, onShowChat }: {
   const { answered, hold, showingRef } = useAnswered(allColumns);
   const run = useRun(chatId, agent, ofAgent(shown, agentId), allColumns, loading, onShowChat, hold);
   const { open, go, close, finish, current, column } = run;
-  const drawn = useMemo(() => ofAgent(holdAnswered(holdOpenCard(shown, run.run, allColumns), answered), agentId), [shown, run.run, allColumns, answered, agentId]);
+  const drawn = useMemo(() => ofAgent(holdAnswered(holdOpenCard(shown, run.run, run.item), answered), agentId), [shown, run.run, run.item, answered, agentId]);
   useEffect(() => { showingRef.current = drawn; });
   const actions = useWorkActions(finish);
 
@@ -83,16 +85,23 @@ export function WorkBoard({ chatId, agent, onShowChat }: {
     });
   }, []);
   const closeChat = useCallback(() => { close(); focusCard(current, column); }, [close, focusCard, current, column]);
-  const closeReply = useCallback(() => { setReplying(null); focusCard(replying, null); }, [focusCard, replying]);
+  const closeReply = useCallback(() => { setReplying(null); focusCard(replying?.key ?? null, null); }, [focusCard, replying]);
   useEscape(chatId ? closeChat : replying ? closeReply : null);
 
-  const card = (item: WorkItem, id: BoardColumnId) => (
-    <NearScreen key={item.key} estimate={CARD_HEIGHT} atOnce>
-      {() => <WorkCard item={item} column={id} open={!!chatId && current === item.key} replying={replying === item.key && id !== 'working'} sent={answered.has(item.key)}
-        onOpen={() => { setReplying(null); open(item, id); }} onReplying={(on) => (on ? setReplying(item.key) : closeReply())}
-        onSent={() => { hold(item.key); setReplying(null); finish(item.key); }} onSettle={() => actions.settle(item)} onRead={() => actions.read(item)} onArchive={actions.archiver(item)} />}
-    </NearScreen>
-  );
+  const card = (now: WorkItem, id: BoardColumnId) => {
+    // Another of its tabs can come to be the one behind the card while you type. What's open stays the one you're answering.
+    const item = replying?.key === now.key && replying.chatId !== now.chatId ? replying : now;
+    const onSent = () => {
+      setReplying(null);
+      // The other one still waits on you, so the card isn't done.
+      if (item === now) { hold(item.key); finish(item.key); }
+    };
+    return <NearScreen key={item.key} estimate={CARD_HEIGHT} atOnce>
+      {() => <WorkCard item={item} column={id} open={run.visible?.key === item.key} replying={replying?.key === item.key && id !== 'working'} sent={answered.has(item.key)}
+        onOpen={() => { setReplying(null); open(item, id); }} onReplying={(on) => (on ? setReplying(item) : closeReply())}
+        onSent={onSent} onSettle={() => actions.settle(item)} onRead={() => actions.read(item)} onArchive={actions.archiver(item)} />}
+    </NearScreen>;
+  };
 
   return <div data-work-board className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
     {error && <div role="alert" className="px-4 py-2 text-xs text-destructive">
@@ -136,8 +145,8 @@ export function WorkBoard({ chatId, agent, onShowChat }: {
     </BoardMotion>
     {chatId && <BoardChat chatId={chatId} columnLabel={column ? COLUMN[column].label : 'Chat'} place={run.place}
       answerPlace={run.answerPlace} onGo={go} onShow={onShowChat} onClose={closeChat} onFull={run.full}
-      onSettle={run.item?.turnStatus?.needsYou && run.item.chatId === chatId ? () => actions.settle(run.item!) : null}
-      onArchive={run.item && actions.archiver(run.item)} onLeft={run.left} />}
+      onSettle={run.visible?.turnStatus?.needsYou && run.visible.chatId === chatId ? () => actions.settle(run.visible!) : null}
+      onArchive={run.visible && actions.archiver(run.visible)} onLeft={run.left} />}
   </div>;
 }
 
@@ -210,6 +219,7 @@ function useAnswered(columns: WorkColumns) {
 /** What a card or the open chat can do to its chat without a reply. `finish` moves the open chat on. */
 function useWorkActions(finish: (key: string) => void) {
   const markRead = useMarkSessionRead();
+  const markUnread = useMarkSessionUnread();
   const settleAsk = useSettleAsk();
   const { archive } = useArchiveExecution();
   const read = (item: WorkItem) => { for (const id of unreadTabs(item)) markRead.mutate(id); };
@@ -218,14 +228,23 @@ function useWorkActions(finish: (key: string) => void) {
     settle: (item: WorkItem) => {
       const { chatId: id, turnStatus } = item;
       if (!turnStatus) return;
-      settleAsk.mutate({ id, at: turnStatus.at, settled: true });
-      read(item);
+      const { at, line } = turnStatus;
+      // Only the tab that asked: news in another is still news.
+      const wasUnread = unreadTabs(item).includes(id);
+      settleAsk.mutateAsync({ id, at, settled: true }).then(({ turnStatus: now }) => {
+        // Answered somewhere else meanwhile, or it has asked something else since, which stays.
+        if (now?.at !== at) { if (now) toast('It has something new for you', { description: now.line }); return; }
+        if (wasUnread) markRead.mutate(id);
+        toast('Taken off Needs you', {
+          description: line,
+          duration: TAKE_BACK_MS,
+          action: { label: 'Undo', onClick: () => {
+            settleAsk.mutate({ id, at, settled: false });
+            if (wasUnread) markUnread.mutate(id);
+          } },
+        });
+      }, () => { /* It says so, and the ask is back. */ });
       finish(item.key);
-      toast('Taken off Needs you', {
-        description: turnStatus.line,
-        duration: TAKE_BACK_MS,
-        action: { label: 'Undo', onClick: () => settleAsk.mutate({ id, at: turnStatus.at, settled: false }) },
-      });
     },
     /** Null for a main chat, which isn't archived from here. */
     archiver: (item: WorkItem) => {
@@ -268,7 +287,16 @@ function useRun(chatId: string | null, agent: { id: string; name: string } | nul
     setRun(column && key ? startRun(ofAgent(everything, agent?.id ?? null), column, key) : { column: 'needsYou', keys: shown.needsYou.map((item) => item.key), current: null, seen: [], done: [] });
   }
 
-  const place = run ? runPlace(run, shown, everything) : { position: 0, total: 0, previous: null, next: null, afterDone: null };
+  // The open card, as it last was: reading an agent's main chat takes it off every list.
+  const [opened, setOpened] = useState<WorkItem | null>(null);
+  const live = run?.current ? items.get(run.current) : undefined;
+  if (live && live !== opened) setOpened(live);
+  const item = live ?? (opened && opened.key === run?.current ? opened : null);
+  /** The card of the chat on screen, which a link can take to one that isn't the run's. */
+  const visible = !chatId ? null : item && holds(item, chatId) ? item : [...items.values()].find((one) => holds(one, chatId)) ?? null;
+  const elsewhere = !!chatId && !!item && !holds(item, chatId);
+
+  const place = run ? { ...runPlace(run, shown, everything), ...(elsewhere && { position: 0 }) } : { position: 0, total: 0, previous: null, next: null, afterDone: null };
   const show = useCallback((key: string) => {
     const item = items.get(key);
     if (!item) return;
@@ -276,17 +304,22 @@ function useRun(chatId: string | null, agent: { id: string; name: string } | nul
     showChat(item.chatId);
   }, [items, showChat]);
 
-  // Answering resolves after the click that sent it, so it reads where things stand by then.
-  const latest = useRef({ run, items, shown, everything });
-  useEffect(() => { latest.current = { run, items, shown, everything }; });
+  // Answering resolves after the click that sent it, so it reads where things stand by then. Null once the board is gone.
+  const latest = useRef<{ chatId: string | null; run: BoardRun | null; item: WorkItem | null; visible: WorkItem | null; items: typeof items; shown: WorkColumns; everything: WorkColumns } | null>(null);
+  useEffect(() => { latest.current = { chatId, run, item, visible, items, shown, everything }; });
+  useEffect(() => () => { latest.current = null; }, []);
 
   /** Done with a chat: bring up the next, or go back to the board after the last. */
   const finish = useCallback((key: string) => {
     const now = latest.current;
-    if (!now.run) return;
+    if (!now?.run) return;
     const after = finishInRun(now.run, key);
     setRun(after);
-    if (now.run.current !== key) return;
+    if (now.run.current !== key) {
+      // One a link led to: back to the chat with the link.
+      if (now.visible?.key === key && now.item) showChat(now.item.chatId);
+      return;
+    }
     const next = runPlace(after, now.shown, now.everything).afterDone;
     if (next) {
       setRun(visitRun(after, next));
@@ -300,19 +333,25 @@ function useRun(chatId: string | null, agent: { id: string; name: string } | nul
   const answerPlace = useMemo<AnswerPlace>(() => ({
     sentFrom: 'board_chat',
     onAnswered: (id, kind) => {
-      const { run: now, items: known } = latest.current;
-      const item = now?.current ? known.get(now.current) : undefined;
+      const now = latest.current;
+      if (!now || (kind === 'request' && stillWaiting(qc, id))) return;
+      const { run: going, item: answered } = now;
+      // You've gone on, or put it away, or it's one a link led to: its card says it was sent, and you stay where you are.
+      if (!going || !answered || !holds(answered, id) || now.chatId !== id) {
+        const other = [...now.items.values()].find((one) => holds(one, id));
+        if (other) hold(other.key);
+        return;
+      }
       // Writing to a chat that's working steers it, and you may well go on. Only an answer moves on.
-      if (!now || !item || !holds(item, id) || (now.column !== 'needsYou' && now.column !== 'finished')) return;
-      if (kind === 'request' && (qc.getQueryData<unknown[]>(['session', id, 'pending-input'])?.length ?? 0) > 1) return;
-      const { title } = workItemIdentity(item);
-      hold(item.key);
-      finish(item.key);
+      if (going.column !== 'needsYou' && going.column !== 'finished') return;
+      const { title } = workItemIdentity(answered);
+      hold(answered.key);
+      finish(answered.key);
       toast('Sent', {
         description: title,
         duration: TAKE_BACK_MS,
         action: { label: 'Go back', onClick: () => {
-          setRun((prev) => (prev ? visitRun(prev, item.key) : startRun(latest.current.everything, now.column, item.key)));
+          setRun((prev) => (prev ? visitRun(prev, answered.key) : latest.current && startRun(latest.current.everything, going.column, answered.key)));
           showChat(id);
         } },
       });
@@ -325,7 +364,8 @@ function useRun(chatId: string | null, agent: { id: string; name: string } | nul
     settled,
     current: run?.current ?? null,
     column: run?.column ?? null,
-    item: run?.current ? items.get(run.current) ?? null : null,
+    item,
+    visible,
     place,
     answerPlace,
     go: show,
@@ -339,8 +379,8 @@ function useRun(chatId: string | null, agent: { id: string; name: string } | nul
     full: navigation.openExecution,
     /** The chat archived itself (its git chip, its menu): on to the next. */
     left: () => {
-      if (run?.current) finish(run.current);
-      else showChat(null);
+      if (visible) finish(visible.key);
+      else showChat(elsewhere ? item.chatId : null);
     },
   };
 }

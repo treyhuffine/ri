@@ -44,7 +44,7 @@ Areas were only a sheet before. The list in it is its own component now (`areas-
 | **Finished** | A new reply that asks nothing |
 | **Working** | A turn running |
 
-Chats idle for longer than the **Inactive chats** setting wait behind **Show older**, a column at a time. An ask stays after you've looked at it and leaves when it's answered or settled. That's only this board's reading: read and unread stay what they are everywhere else.
+An ask stays after you've looked at it and leaves when it's answered or settled, however old it is. A day after it was asked its card says how long it has waited. The other columns' chats, once idle for longer than the **Inactive chats** setting, wait behind **Show older**, a column at a time. (Asks folded away with them at first. Half of one Home's asks were over a week old, so the fold hid the ones most in need of an answer and took them out of the count.) That's only this board's reading: read and unread stay what they are everywhere else.
 
 ### One agent at a time
 
@@ -58,9 +58,9 @@ That's the board's only filter. The columns are already the status, the quick as
 
 The first version put the answer on every card at once: a reply box, buttons, pictures, pull requests and the last reply, under headings by size. Each part earned its place alone, and twenty cards of it was unreadable. The rule since: **at rest a card is only something to read, and one thing on the board is open at a time.**
 
-- **At rest:** whose chat it is and how big the ask is (Stopped, Quick, Few min, Long), what it asks or says, and one line of why. Finished and Working cards show their age instead of a size.
+- **At rest:** whose chat it is and how big the ask is (Stopped, Quick, Few min, Long) with its age after a day, what it asks or says, and one line of why. Finished and Working cards show their age instead of a size.
 - **Pointed at, or tabbed into:** Reply, Done, and Archive take the place of the size. Nothing else moves.
-- **Replying:** that card opens to the agent's own options or next step as buttons, the pull requests the ask names with their checks, and a box. One stopped on a question shows the chat's own question. Opening another closes it. What you typed stays (this tab's `sessionStorage`).
+- **Replying:** that card opens to the agent's own options or next step as buttons, the pull requests the ask names with their checks, and a box. One stopped on a question shows the chat's own question. Opening another closes it. What you typed stays (this tab's `sessionStorage`), a question's answer too, until it's sent. The answer goes to the chat you opened it for, even if another of that chat's tabs comes to be the one behind the card meanwhile. An agent stopped on several questions gets them one after another.
 - **A click:** the chat slides over the board, whole. It's the same chat as beside an agent (`AgentBesideChat`).
 
 A touch screen has no pointing, so there a card opens its chat.
@@ -69,7 +69,7 @@ What isn't in the chat's list row comes from `sessions.boardCardGet`, asked for 
 
 ### Going through a column
 
-Once you answer the open chat, the next one in its column comes up, and after the last the chat closes. A run keeps the order it had when the first one opened (`BoardRun`), since reading a finished chat takes it out of Finished and a list that reshuffled under you would skip some. ⌥J and ⌥K move without answering. A message to a chat in Working stays on that chat. Hooks tell the board that something was answered (`useAnswerPlace`), whichever way it was, so nothing inside the chat knows where it's shown.
+Once you answer the open chat, the next one in its column comes up, and after the last the chat closes. A run keeps the order it had when the first one opened (`BoardRun`), since reading a finished chat takes it out of Finished and a list that reshuffled under you would skip some. ⌥J and ⌥K move without answering. A message to a chat in Working stays on that chat, and an answer that lands after you've gone somewhere else leaves you there. A link in the open chat shows another chat in its place: Done and Archive are then that chat's, and archiving it comes back to the one with the link. Hooks tell the board that something was answered (`useAnswerPlace`), whichever way it was, so nothing inside the chat knows where it's shown.
 
 Esc puts away the chat, or the reply, and never takes typed words with it. **Full view** opens the chat's own page, and Back returns to the board with the chat still open.
 
@@ -84,11 +84,11 @@ A card that changes column travels there, and the cards around it close the gap 
 
 ### Asks that are already done
 
-**Done** takes a chat off Needs you without sending anything, with Undo. When everything an ask names is merged or closed, its why line says so and Done shows without pointing. An ask that only wanted a merge leaves by itself ([chat-status-lines.md](chat-status-lines.md#asks-that-are-already-done)).
+**Done** takes a chat off Needs you without sending anything, with Undo. It's for the tab that asked, so news in another of the chat's tabs stays unread. When everything an ask names is merged or closed, its why line says so and Done shows without pointing. An ask that only wanted a merge leaves by itself ([chat-status-lines.md](chat-status-lines.md#asks-that-are-already-done)).
 
 ## Addresses and state
 
-`?home=board` and `?home=mine` name the tabs, and Coordinator is Home with neither. The Editor is `/notes`, or the address of the note or task open in it, which is why `homeTabOf` counts that page as My stuff. `&chat=<id>` is the chat open over Board. They're part of `ActiveView` (`src/lib/client/active-view.ts`), so Back, Forward and reload work as they do for any screen. Moving between chats on the board replaces the history entry, and moving between tabs adds one. Closing a chat's page returns to the tab you were last on.
+`?home=board` and `?home=mine` name the tabs, and Coordinator is Home with neither. The Editor is `/notes`, or the address of the note or task open in it, which is why `homeTabOf` counts that page as My stuff. `&chat=<id>` is the chat open over Board. They're part of `ActiveView` (`src/lib/client/active-view.ts`), so Back, Forward and reload work as they do for any screen. Moving between chats on the board replaces the history entry, and moving between tabs adds one. Closing a chat's page returns to the tab this window was last on (`lastHomeTab`), after a reload too.
 
 `useDashboard()` has `homeTab` (null outside Home, and always null with the trial off or on a phone), `openHomeTab` and `showBoardChat`. Code that asks for a panel by name keeps working: `showPanelTab('tasks')` goes to My stuff, and `showPanelTab('deck')` to Coordinator.
 

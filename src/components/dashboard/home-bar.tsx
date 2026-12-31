@@ -10,13 +10,13 @@ import { HOTKEYS } from '@/constants/commands';
 import { useDashboard } from '@/contexts/dashboard-context';
 import { useActivityBuckets } from '@/hooks/use-activity-buckets';
 import { isMyList, MY_TAB_LABEL } from '@/lib/client/home-tabs';
-import { workColumns } from '@/lib/sessions/work-board';
+import { boardColumns } from '@/lib/sessions/work-board';
 import { MORE_TABS } from './panel-tabs';
 
 /** How many chats wait on you: the count on Board's tab, and on the rail's way Home everywhere else. */
 export function useNeedsYouCount(): number {
-  const { recent } = useActivityBuckets();
-  return useMemo(() => workColumns(recent).needsYou.length, [recent]);
+  const { recent, all } = useActivityBuckets();
+  return useMemo(() => boardColumns(recent, all).needsYou.length, [recent, all]);
 }
 
 /**

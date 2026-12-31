@@ -4,7 +4,7 @@ import type { RailSession } from '@/lib/api/sessions';
 import { combineActivityBuckets } from './activity-buckets';
 import { bucketChats } from './chat-rollup';
 import type { ChatTurnStatus } from './turn-status';
-import { agentsOnBoard, answeredCard, askSize, finishInRun, hasMovedOn, holdAnswered, holdOpenCard, ofAgent, runPlace, startRun, visitRun, workColumns, type WorkColumnId, type WorkColumns } from './work-board';
+import { agentsOnBoard, answeredCard, askSize, boardColumns, finishInRun, hasMovedOn, holdAnswered, holdOpenCard, ofAgent, runPlace, startRun, visitRun, workColumns, type WorkColumnId, type WorkColumns, type WorkItem } from './work-board';
 
 const READ = '2026-12-01T10:00:00Z';
 const LATER = '2026-12-01T11:00:00Z';
@@ -16,9 +16,9 @@ const session = (id: string, extra: Partial<RailSession> = {}): RailSession => (
 } as RailSession);
 const unread = { lastOutcomeEventAt: LATER, lastActivityAt: LATER };
 
-function board(sessions: RailSession[], { pending = [], running = [] }: { pending?: string[]; running?: string[] } = {}): WorkColumns {
-  return workColumns(combineActivityBuckets(bucketChats(sessions, new Set(pending), new Set(running)), []));
-}
+const buckets = (sessions: RailSession[], { pending = [], running = [] }: { pending?: string[]; running?: string[] } = {}) =>
+  combineActivityBuckets(bucketChats(sessions, new Set(pending), new Set(running)), []);
+const board = (...args: Parameters<typeof buckets>): WorkColumns => workColumns(buckets(...args));
 const ids = (columns: WorkColumns) => Object.fromEntries(Object.entries(columns).map(([id, items]) => [id, items.map((item) => item.chatId)]));
 
 describe('the columns', () => {
@@ -46,6 +46,11 @@ describe('the columns', () => {
       session('running', { turnStatus: ask('Pick A or B') }),
     ], { running: ['running'] });
     expect(ids(columns)).toMatchObject({ needsYou: [], working: ['running'], quiet: ['settled'] });
+  });
+
+  it('folds away what has gone quiet for long, but never an ask', () => {
+    const [old, news, asked] = [session('old', unread), session('news', unread), session('asked', { turnStatus: ask('Pick A or B') })];
+    expect(ids(boardColumns(buckets([news]), buckets([old, news, asked])))).toMatchObject({ needsYou: ['asked'], finished: ['news'] });
   });
 
   it('puts a chat in Needs you for whichever of its tabs asks, and replies go to that tab', () => {
@@ -150,6 +155,7 @@ describe('going through a column', () => {
 
 describe('the open card', () => {
   const finished = (id: string, day: number) => session(id, { lastActivityAt: `2026-12-${day}T10:00:00Z`, lastOutcomeEventAt: `2026-12-${day}T10:00:00Z` });
+  const itemOf = (columns: WorkColumns, id: string): WorkItem => Object.values(columns).flat().find((item) => item.chatId === id)!;
   const readNow = (s: RailSession) => ({ ...s, lastViewedAt: '2026-12-29T10:00:00Z' });
 
   it('stays where it was clicked while you read it, and leaves once you go on', () => {
@@ -157,15 +163,19 @@ describe('the open card', () => {
     const run = startRun(board([a, b, c]), 'finished', 'work-b');
     const read = board([a, readNow(b), c]);
     expect(ids(read)).toMatchObject({ finished: ['a', 'c'], quiet: ['b'] });
-    expect(ids(holdOpenCard(read, run))).toMatchObject({ finished: ['a', 'b', 'c'], quiet: [] });
-    expect(ids(holdOpenCard(read, visitRun(run, 'work-c')))).toMatchObject({ finished: ['a', 'c'], quiet: ['b'] });
-    expect(holdOpenCard(read, null)).toBe(read);
+    expect(ids(holdOpenCard(read, run, itemOf(read, 'b')))).toMatchObject({ finished: ['a', 'b', 'c'], quiet: [] });
+    expect(ids(holdOpenCard(read, visitRun(run, 'work-c'), itemOf(read, 'c')))).toMatchObject({ finished: ['a', 'c'], quiet: ['b'] });
+    expect(holdOpenCard(read, null, null)).toBe(read);
+    // An agent's main chat is in no list at all once it's read, so the card is the one you clicked.
+    const gone = board([a, c]);
+    expect(ids(holdOpenCard(gone, run, itemOf(board([a, b, c]), 'b')))).toMatchObject({ finished: ['a', 'b', 'c'] });
   });
 
   it('goes to Working when its chat does', () => {
     const [a, b] = [finished('a', 14), finished('b', 13)];
     const run = startRun(board([a, b]), 'finished', 'work-a');
-    expect(ids(holdOpenCard(board([readNow(a), b], { running: ['a'] }), run))).toMatchObject({ finished: ['b'], working: ['a'] });
+    const now = board([readNow(a), b], { running: ['a'] });
+    expect(ids(holdOpenCard(now, run, itemOf(now, 'a')))).toMatchObject({ finished: ['b'], working: ['a'] });
   });
 });
 

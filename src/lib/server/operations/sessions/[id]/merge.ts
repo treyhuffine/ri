@@ -1,11 +1,11 @@
 import { sessionAuthority, executionOperationFailure } from '@/lib/workspaces/access';
 import { getRequestKey } from '@/lib/auth/request-key';
 import { recordHomeActivity } from '@/lib/home/activity';
-import { getChatSessionWithExecution, settleMergedAsk, touchSessionActivity } from '@/lib/db/queries';
-import { publishSessionLifecycle } from '@/lib/realtime/bus';
+import { getChatSessionWithExecution, touchSessionActivity } from '@/lib/db/queries';
 import { githubAnswerOnOwner } from '@/lib/executor/owner-git';
 import { answerResult, reply, type OperationContext } from '@/lib/server/operation';
 import { mergeResponseSchema } from '@/lib/server/remote-contracts';
+import { forgetPull } from './ask-pulls';
 import { whileOperationAdmitted as whileAdmitted } from '@/lib/transfer/moving';
 import { z as rpcZ } from 'zod/v4';
 
@@ -39,19 +39,17 @@ async function handlePOST(rpcInput: rpcZ.infer<typeof POSTInput>, _request: Oper
 
     // In a clone of its repository: the agent's folder here, or on the
     // device the agent lives on (P4.5).
-    const answer = await githubAnswerOnOwner(id, {
+    const res = answerResult(await githubAnswerOnOwner(id, {
       op: 'merge',
       prNumber: session.prNumber,
       branchName: session.branchName,
       method: body.method ?? 'squash',
       deleteBranch: body.deleteBranch ?? true,
-    });
-    const res = answerResult(answer, mergeResponseSchema);
+    }), mergeResponseSchema);
     if (res.ok) {
       touchSessionActivity(id, 'git');
       recordHomeActivity(authority, 'merge', id, 'git_change');
-      const merged = mergeResponseSchema.safeParse(answer.body).data;
-      if (merged && settleMergedAsk(id, merged.prNumber)) publishSessionLifecycle(id);
+      forgetPull(res.data.prNumber);
     }
     return res;
   } catch (err) {

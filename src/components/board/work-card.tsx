@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Archive, ArrowRight, ArrowUp, Check, GitMerge, GitPullRequest, Loader2, Reply, X } from 'lucide-react';
 import { AgentIcon } from '@/components/agents/agent-icon';
 import { PendingInputArea } from '@/components/chat-ui/pending-input-area';
@@ -11,8 +12,9 @@ import { InlineAction } from '@/components/system/inline-action';
 import { TextArea } from '@/components/system/text-area';
 import { Tip } from '@/components/ui/tip';
 import { matchesSendKey } from '@/constants/commands';
+import { AnswerPlaceProvider, type AnswerPlace } from '@/contexts/answered-context';
 import { useAskPulls, useBoardCard, useCardDraft, useCardReply } from '@/hooks/use-board-card';
-import { usePendingInput } from '@/hooks/use-execution';
+import { stillWaiting, usePendingInput } from '@/hooks/use-execution';
 import { useTouchFirst } from '@/hooks/use-touch-first';
 import type { AskPulls, BoardCard } from '@/lib/api/sessions';
 import { chatTitle, placeholderTitleClass } from '@/lib/sessions/chat-title';
@@ -87,6 +89,7 @@ export function WorkCard({ item, column, open, replying, sent, onOpen, onReplyin
   const { data: pulls } = useAskPulls(item, asks);
   const line = pending ? waitingOn : turnStatus?.line ?? null;
   const size = column === 'needsYou' ? askSize(item) : 'unsized';
+  const age = waitedDays(pending ? at : turnStatus?.at ?? at);
   const why = sent ? "Sent. It's on it."
     : pending ? line && title
     : asks ? (pulls?.over ? inWords(pulls.pulls) : turnStatus?.unblocks ?? data?.lastReply)
@@ -100,7 +103,7 @@ export function WorkCard({ item, column, open, replying, sent, onOpen, onReplyin
         <span className="min-w-0 flex-1 truncate">{agent}</span>
         {size === 'unsized'
           ? at && <time dateTime={at} className={cn('shrink-0 tabular-nums', controls && GIVES_WAY)}>{formatCompactRelative(at)}</time>
-          : <span data-ask-size={size} className={cn('shrink-0', size === 'blocked' && 'font-medium text-amber-700 dark:text-amber-400', controls && GIVES_WAY)}>{SIZE_LABEL[size]}</span>}
+          : <span data-ask-size={size} className={cn('shrink-0', size === 'blocked' && 'font-medium text-amber-700 dark:text-amber-400', controls && GIVES_WAY)}>{SIZE_LABEL[size]}{age && ` · ${age}`}</span>}
         {controls && (
           <div className={CONTROLS}>
             <IconButton type="button" size="sm" label={pending ? 'Answer' : 'Reply'} onClick={() => onReplying(true)}><Reply /></IconButton>
@@ -124,15 +127,20 @@ export function WorkCard({ item, column, open, replying, sent, onOpen, onReplyin
       )}
       {replying && (
         <div className="relative z-10 mt-1.5 flex flex-col gap-2">
-          {pending ? <Waiting chatId={chatId} /> : <>
+          {pending ? <Waiting chatId={chatId} onAnswered={onSent} /> : <>
             {asks && !!pulls?.pulls.length && <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1"><Pulls pulls={pulls.pulls} /></div>}
             {data && <Answers card={data} asked={asks && !!line} merged={!!pulls?.over} disabled={reply.isPending} onSend={(text) => void send(text).catch(() => {})} />}
-            <ReplyBox chatId={chatId} name={title} pending={reply.isPending} onSend={send} onCancel={() => onReplying(false)} />
+            <ReplyBox key={chatId} chatId={chatId} name={title} pending={reply.isPending} onSend={send} onCancel={() => onReplying(false)} />
           </>}
         </div>
       )}
     </Card>
   );
+}
+
+/** How long an ask has waited, once it's been a day. Until then its size says enough. */
+function waitedDays(at: string | null): string | null {
+  return at && Date.now() - Date.parse(at) >= 24 * 60 * 60_000 ? formatCompactRelative(at) : null;
 }
 
 /** "#12 and #14 merged", once everything an ask named is in or closed. */
@@ -144,10 +152,17 @@ function inWords(pulls: AskPulls['pulls']): string {
   return [names('MERGED'), names('CLOSED')].filter(Boolean).join(', ');
 }
 
-/** What the agent is stopped on, answered right here with the chat's own card. */
-function Waiting({ chatId }: { chatId: string }) {
+/** What the agent is stopped on, answered right here with the chat's own card, one question after another. */
+function Waiting({ chatId, onAnswered }: { chatId: string; onAnswered: () => void }) {
+  const qc = useQueryClient();
   const { data } = usePendingInput(chatId);
-  return data?.length ? <PendingInputArea sessionId={chatId} flush /> : null;
+  const latest = useRef(onAnswered);
+  useEffect(() => { latest.current = onAnswered; });
+  const place = useMemo<AnswerPlace>(() => ({
+    sentFrom: 'board_card',
+    onAnswered: (id) => { if (!stillWaiting(qc, id)) latest.current(); },
+  }), [qc]);
+  return data?.length ? <AnswerPlaceProvider value={place}><PendingInputArea sessionId={chatId} flush /></AnswerPlaceProvider> : null;
 }
 
 /**

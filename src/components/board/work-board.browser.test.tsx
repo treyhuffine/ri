@@ -16,8 +16,10 @@ const STUBS = `
   import { useMemo, useState, useSyncExternalStore } from 'react';
   import { useQueryClient } from '@tanstack/react-query';
   import { useAnswerPlace } from '@/contexts/answered-context';
+  import { useWorkNavigation } from '@/contexts/work-context';
   import { RAIL_KEY } from '@/hooks/use-workspaces';
   import { sessionsApi } from '@/lib/api/sessions';
+  import { PendingInputArea } from '@/components/chat-ui/pending-input-area';
   const changed = () => window.dispatchEvent(new Event('address'));
   for (const name of ['pushState', 'replaceState']) { const real = history[name].bind(history); history[name] = (...args) => { real(...args); changed(); }; }
   window.addEventListener('popstate', changed);
@@ -31,6 +33,7 @@ const STUBS = `
   export function AgentBesideChat({ chatId, onOpenFull }) {
     const place = useAnswerPlace();
     const qc = useQueryClient();
+    const { openExecution } = useWorkNavigation();
     const [text, setText] = useState('');
     const send = async () => {
       await sessionsApi.sendMessage(chatId, text, { sentFrom: place?.sentFrom });
@@ -38,7 +41,8 @@ const STUBS = `
       setText('');
       place?.onAnswered(chatId, 'message');
     };
-    return <section aria-label={'Chat ' + chatId}><button onClick={() => onOpenFull(chatId)}>Full view</button>
+    return <section aria-label={'Chat ' + chatId}><button onClick={() => onOpenFull(chatId)}>Full view</button><button onClick={() => openExecution('plan')}>A link to Price tiers</button>
+      {chatId === 'seeds' && <PendingInputArea sessionId={chatId} />}
       <textarea aria-label="Message" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void send(); } }} /></section>;
   }
 `;
@@ -97,6 +101,11 @@ let failSend: boolean;
 let startsLate: boolean;
 let cards: Record<string, object>;
 let asked: Record<string, object>;
+let mainChats: object[];
+/** More questions the chat that's stopped is waiting on, newest last. */
+let alsoPending: string[];
+/** Set to hold a message at the door: the Home has it, and hasn't said so. */
+let slow: Promise<void> | null;
 let unknown: string[];
 const errors: string[] = [];
 
@@ -128,6 +137,9 @@ beforeEach(() => {
   errors.length = 0;
   failSend = false;
   startsLate = false;
+  mainChats = [];
+  alsoPending = [];
+  slow = null;
   asked = { page: { pulls: [pull('acme/site', 12)], over: false } };
   cards = {
     sync: { lastReply: 'Fixed on two commits. All six tests pass.', nextStep: null, decision: { question: 'Open the PR, or test it first?', options: [{ label: 'Open the PR', message: 'Open the PR now.', recommended: true }, { label: 'Test it first', message: 'Test it on a phone first.' }] } },
@@ -137,7 +149,7 @@ beforeEach(() => {
 });
 
 const pull = (repo: string, number: number, state = 'OPEN') => ({ repo, number, url: `https://example.com/${repo}/pull/${number}`, state, checks: 'SUCCESS' });
-const find = (id: string) => rows.find((r) => r.id === id)!;
+const find = (id: string) => rows.flatMap((r) => [r, ...((r.otherTabs as Row[] | undefined) ?? [])]).find((r) => r.id === id) ?? mainChats.find((c) => (c as Row).id === id) as Row;
 /** A message reached a chat: its ask is answered, it's read, and its agent is on it. */
 function take(id: string) { Object.assign(find(id), { turnStatus: null, waitingOn: undefined, lastViewedAt: day(0) }); pending.delete(id); if (!startsLate) running.add(id); }
 
@@ -148,16 +160,18 @@ async function home(route: Route) {
   const id: string = input?.params?.id;
   const reply = (data: unknown) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ result: { data } }) });
   switch (procedure) {
-    case 'sessions.railGet': return reply({ sessions: rows, pendingSessionIds: [...pending], runningSessionIds: [...running], continuingSessionIds: [], backgroundSessionIds: [], backgroundChats: [], mainChats: [], homeChat: null, resultReviewAttention: [] });
+    case 'sessions.railGet': return reply({ sessions: rows, pendingSessionIds: [...pending], runningSessionIds: [...running], continuingSessionIds: [], backgroundSessionIds: [], backgroundChats: [], mainChats, homeChat: null, resultReviewAttention: [] });
     case 'workspaces.list': return reply(agents);
     case 'sessions.boardCardGet': return reply(cards[id] ?? { lastReply: null, nextStep: null, decision: null });
     case 'sessions.askPullsGet': return reply(asked[id] ?? { pulls: [], over: false });
     case 'sessions.runtimeStatusGet': return reply({ canAnswer: true, canApprove: true });
-    case 'sessions.pendingInputGet': return reply(pending.has(id) ? [{ kind: 'question', requestId: 'q1', sessionId: id, toolUseId: 't1', originalInput: {}, createdAt: day(4), questions: [{ header: 'Tomatoes', question: 'Which tomato goes in the second bed?', options: [{ label: 'Sungold' }, { label: 'San Marzano' }] }] }] : []);
-    case 'sessions.pendingInputRequestIdPost': answered.push(input.body); take(id); return reply({ ok: true });
+    case 'sessions.pendingInputGet': return reply(pending.has(id) ? ['Which tomato goes in the second bed?', ...alsoPending].map((question, n) => ({ kind: 'question', requestId: `q${n + 1}`, sessionId: id, toolUseId: `t${n + 1}`, originalInput: {}, createdAt: day(4), questions: [{ header: 'Tomatoes', question, options: [{ label: 'Sungold' }, { label: 'San Marzano' }] }] })) : []);
+    case 'sessions.pendingInputRequestIdPost': answered.push(input.body); if (!alsoPending.pop()) take(id); return reply({ ok: true });
     case 'sessions.messagesPost':
       if (failSend) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { message: 'The Home is asleep', code: -32603, data: { code: 'INTERNAL_SERVER_ERROR', httpStatus: 500 } } }) });
-      sent.push({ id, content: input.body.content, sentFrom: input.body.sentFrom }); take(id); return reply({ ok: true });
+      sent.push({ id, content: input.body.content, sentFrom: input.body.sentFrom }); take(id);
+      await slow;
+      return reply({ ok: true });
     case 'sessions.readPost': Object.assign(find(id), { lastViewedAt: day(0) }); return reply({ ok: true });
     case 'sessions.settleAskPost': {
       const chat = find(id);
@@ -446,20 +460,169 @@ it('comes back with Back after the full view, and picks up at the same chat afte
   await page.goBack();
   await chat(page, 'page').waitFor();
   await page.getByText('Needs you · 3 of 4').waitFor();
+  // A reload in the full view still knows which tab closing it goes to.
+  await page.getByRole('button', { name: 'Full view' }).click();
+  await page.getByText('Page: page').waitFor();
+  await page.reload();
+  await page.getByRole('button', { name: 'Close chat' }).click();
+  await column(page, 'Needs you').waitFor();
   await closed(page);
 });
 
-it('keeps chats gone quiet for a week behind one line, a column at a time', async () => {
+it('keeps replies gone quiet for a week behind one line, and never an ask', async () => {
   const week = 24 * 9;
   rows.push(row('ages', 'Old ask', week, ask('Pick a name', week)), row('gone', 'Old reply', week, unread(week)));
   const page = await open();
-  await card(page, 'Landing page').waitFor();
-  expect(await titles(page, 'Needs you')).not.toContain('Old ask');
-  await column(page, 'Needs you').getByRole('button', { name: 'Show 1 older' }).click();
-  await card(page, 'Old ask').waitFor();
+  // An ask is yours until it's dealt with, so it stays, counts, and says how long it has waited.
+  await card(page, 'Old ask').getByText('Quick · 1w').waitFor();
+  await tab(page, 'Board, 5 need you').waitFor();
+  expect(await column(page, 'Needs you').getByRole('button', { name: /older/ }).count()).toBe(0);
   expect(await titles(page, 'Finished')).not.toContain('Old reply');
-  await column(page, 'Needs you').getByRole('button', { name: 'Hide older' }).click();
-  await card(page, 'Old ask').waitFor({ state: 'detached' });
+  await column(page, 'Finished').getByRole('button', { name: 'Show 1 older' }).click();
+  await card(page, 'Old reply').waitFor();
+  await column(page, 'Finished').getByRole('button', { name: 'Hide older' }).click();
+  await card(page, 'Old reply').waitFor({ state: 'detached' });
+  await closed(page);
+});
+
+// ─── The right chat, and nothing lost ─────────────────────────
+
+/** A second tab of a chat, with its own ask. */
+const withTab = (id: string, label: string, first: Partial<Row>, second: Partial<Row>) => {
+  const other = row(`${id}-2`, label, 2, { executionId: `work-${id}`, ...second });
+  return row(id, label, 1, { ...first, otherTabs: [other] });
+};
+
+it('sends an answer to the chat you opened it for, even once its card is about another of its tabs', async () => {
+  rows = [withTab('duo', 'Two asks', { ...ask('Send the invoice?', 1), ...unread(1) }, { ...ask('Delete the old list?', 2), ...unread(2) })];
+  cards.duo = { lastReply: null, nextStep: null, decision: { question: 'Send it?', options: [{ label: 'Send it', message: 'Send the invoice.' }] } };
+  const page = await open();
+  await card(page, 'Two asks').getByText('Send the invoice?').waitFor();
+  const box = await reply(page, 'Two asks');
+  await box.fill('Yes, send');
+  await card(page, 'Two asks').getByRole('button', { name: 'Send it', exact: true }).waitFor();
+  // Read in another window, which leaves the other tab as the one behind the card.
+  find('duo').lastViewedAt = day(0);
+  await changed(page);
+  await expect.poll(() => page.evaluate(() => performance.now() > 0)).toBe(true);
+  await page.waitForTimeout(300);
+  await box.press('Enter');
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({ id: 'duo', content: 'Yes, send' });
+  // The other one still asks, with a reply box and buttons of its own.
+  await card(page, 'Two asks').getByText('Delete the old list?').waitFor();
+  const other = await reply(page, 'Two asks');
+  expect(await other.inputValue()).toBe('');
+  expect(await card(page, 'Two asks').getByRole('button', { name: 'Send it', exact: true }).count()).toBe(0);
+  await closed(page);
+});
+
+it('archives the chat on screen, not the one whose link opened it, and goes back to that one', async () => {
+  const page = await open();
+  await card(page, 'Fix the sync').getByRole('button', { name: 'Open the PR, or test it first?' }).click();
+  await chat(page, 'sync').getByRole('button', { name: 'A link to Price tiers' }).click();
+  await chat(page, 'plan').waitFor();
+  await page.locator('[data-board-chat]').getByRole('button', { name: 'Archive' }).click();
+  await chat(page, 'sync').waitFor();
+  expect(rows.map((r) => r.id)).toContain('sync');
+  expect(rows.map((r) => r.id)).not.toContain('plan');
+  await page.getByText('Needs you · 2 of 3').waitFor();
+  await closed(page);
+});
+
+it("takes off one ask with Done, and leaves another tab's news unread", async () => {
+  rows.unshift(withTab('duo', 'Two tabs', { ...ask('Send the invoice?', 1), ...unread(1) }, { ...unread(2), turnStatus: { line: 'The report is ready', needsYou: false, effort: null, unblocks: null, at: day(2) } }));
+  const page = await open();
+  await press(page, 'Two tabs', 'Done');
+  await column(page, 'Finished').getByRole('article', { name: 'Coffee shop: Two tabs' }).getByText('The report is ready').waitFor();
+  expect(Date.parse(find('duo-2').lastViewedAt!)).toBeLessThan(Date.parse(find('duo-2').lastOutcomeEventAt!));
+  await closed(page);
+});
+
+it("keeps an answer you were typing to an agent's question while you look at another card", async () => {
+  const page = await open();
+  await reply(page, 'Seed order');
+  await card(page, 'Seed order').getByRole('button', { name: /^Other/ }).click();
+  await card(page, 'Seed order').getByRole('textbox', { name: 'Your answer' }).fill('Neither, plant basil');
+  await reply(page, 'Fix the sync');
+  await reply(page, 'Seed order');
+  expect(await card(page, 'Seed order').getByRole('textbox', { name: 'Your answer' }).inputValue()).toBe('Neither, plant basil');
+  await card(page, 'Seed order').getByRole('button', { name: 'Submit' }).click();
+  await expect.poll(() => answered).toEqual([{ allow: true, answers: { 'Which tomato goes in the second bed?': 'Neither, plant basil' } }]);
+  await closed(page);
+});
+
+it('starts empty the next time a chat asks, once your reply was sent', async () => {
+  const page = await open();
+  let box = await reply(page, 'Landing page');
+  await box.fill('Looks good');
+  await box.press('Enter');
+  await column(page, 'Working').getByRole('article', { name: 'Coffee shop: Landing page' }).waitFor();
+  running.delete('page');
+  Object.assign(find('page'), ask('Now merge PR #13?', 0));
+  await changed(page);
+  await card(page, 'Landing page').getByText('Now merge PR #13?').waitFor();
+  box = await reply(page, 'Landing page');
+  expect(await box.inputValue()).toBe('');
+  await closed(page);
+});
+
+it('goes through every question an agent is stopped on, on its card and over the board', async () => {
+  alsoPending = ['And which one in the third?'];
+  let page = await open();
+  await reply(page, 'Seed order');
+  const answer = async (scope = card(page, 'Seed order')) => { await scope.getByText('Sungold').click(); await scope.getByRole('button', { name: 'Submit' }).click(); };
+  await card(page, 'Seed order').getByText('And which one in the third?').waitFor();
+  await answer();
+  await card(page, 'Seed order').getByText('Which tomato goes in the second bed?').last().waitFor();
+  await answer();
+  await card(page, 'Seed order').getByText("Sent. It's on it.").waitFor();
+  expect(answered).toHaveLength(2);
+  await closed(page);
+
+  // The open chat stays for the second, and goes on after it.
+  running.delete('seeds');
+  pending.add('seeds');
+  find('seeds').waitingOn = 'And which one in the third?';
+  alsoPending = ['And which one in the third?'];
+  page = await open('?home=board&chat=seeds');
+  await chat(page, 'seeds').getByText('And which one in the third?').waitFor();
+  await answer(chat(page, 'seeds'));
+  await chat(page, 'seeds').getByText('Which tomato goes in the second bed?').waitFor();
+  await answer(chat(page, 'seeds'));
+  await chat(page, 'sync').waitFor();
+  await closed(page);
+});
+
+it("leaves you where you've gone when a slow answer lands", async () => {
+  let land = () => {};
+  slow = new Promise((resolve) => { land = resolve; });
+  const page = await open();
+  await card(page, 'Fix the sync').getByRole('button', { name: 'Open the PR, or test it first?' }).click();
+  await chat(page, 'sync').getByRole('textbox').fill('Open it');
+  await chat(page, 'sync').getByRole('textbox').press('Enter');
+  await expect.poll(() => sent.length).toBe(1);
+  await tab(page, 'My stuff').click();
+  await page.getByText('Panels: tasks and notes').waitFor();
+  land();
+  await page.waitForTimeout(400);
+  expect(await address(page, 'home')).toBe('mine');
+  await closed(page);
+});
+
+it("goes on after an answer in an agent's main chat, whose card stays while you read it", async () => {
+  mainChats = [{ id: 'main-garden', workspaceId: 'garden', status: 'active', startedAt: day(9), lastActivityAt: day(1), unreadMarkerAt: null, waitingOn: null, ...unread(1) }];
+  const page = await open();
+  const garden = page.getByRole('article', { name: 'Garden club: Main chat' });
+  await garden.locator('[data-board-open]').click();
+  await chat(page, 'main-garden').waitFor();
+  find('main-garden').lastViewedAt = day(0);
+  await changed(page);
+  await page.waitForTimeout(300);
+  expect(await garden.count()).toBe(1);
+  await chat(page, 'main-garden').getByRole('textbox').fill('Thanks');
+  await chat(page, 'main-garden').getByRole('textbox').press('Enter');
+  await chat(page, 'stock').waitFor();
   await closed(page);
 });
 

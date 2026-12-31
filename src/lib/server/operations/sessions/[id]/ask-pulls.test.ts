@@ -85,3 +85,14 @@ it("says nothing it doesn't know: hidden, not the chat's, or GitHub not answerin
   github();
   expect((await read(offline.id)).pulls).toHaveLength(1);
 });
+
+it('knows at once about one merged from Ri, instead of going by what GitHub said a moment ago', async () => {
+  const ask = await chat((a) => `Merge #${a}, then restart`, ['acme/app']);
+  github();
+  expect((await read(ask.id)).over).toBe(false);
+  github({ [ask.keys[0]]: 'MERGED' });
+  expect((await read(ask.id)).over).toBe(false);
+  const { forgetPull } = await import('./ask-pulls');
+  forgetPull(Number(ask.keys[0].split('#')[1]));
+  expect((await read(ask.id)).over).toBe(true);
+});

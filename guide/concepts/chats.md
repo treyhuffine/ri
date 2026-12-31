@@ -98,7 +98,7 @@ Home then has three tabs at the top of the page:
 - **Board:** what your agents need from you. It's here instead of in the rail. The number on the tab is how many are waiting. In a chat, the number is beside your main agent at the top of the rail, and a click there takes you back to the tab you left.
 - **My stuff:** two panels side by side, each with tabs for your tasks, notes, stream, and [areas](/docs/concepts/tasks-and-notes#areas). To write, choose **Editor** at the right, which opens [Notes & tasks](/docs/concepts/tasks-and-notes) right there, with a tab for each one you open. **Lists** brings the panels back.
 
-**Board** has three columns. **Needs you** holds questions an agent is stopped on and anything a chat asked for when it finished, with the quick ones first. **Finished** holds new replies that ask nothing. **Working** shows who's in the middle of something. Each card says what the chat needs, how much of your time it takes, and why it matters.
+**Board** has three columns. **Needs you** holds questions an agent is stopped on and anything a chat asked for when it finished, with the quick ones first. **Finished** holds new replies that ask nothing. **Working** shows who's in the middle of something. Each card says what the chat needs, how much of your time it takes, and why it matters. Anything under **Needs you** stays until you answer it or mark it done, and after a day its card says how long it has waited.
 
 To clear one project at a time, choose its agent from **All agents** at the right of the tabs. The list says how many of each agent's chats need you. The number on the tab still counts everyone's, so you can see when others are waiting.
 

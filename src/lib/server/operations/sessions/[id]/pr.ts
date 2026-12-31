@@ -1,8 +1,7 @@
 import { getRequestKey } from '@/lib/auth/request-key';
 import { sessionAuthority, executionOperationFailure } from '@/lib/workspaces/access';
 import { submitActionMessage, replayActionMessage } from '@/lib/sessions/action-message';
-import { getChatSessionWithExecution, getWorkspace, settleMergedAsk } from '@/lib/db/queries';
-import { publishSessionLifecycle } from '@/lib/realtime/bus';
+import { getChatSessionWithExecution, getWorkspace } from '@/lib/db/queries';
 import * as executor from '@/lib/executor/adapter';
 import { executionDiff, executionFolder } from '@/lib/executor/owner-files';
 import { githubAnswerOnOwner } from '@/lib/executor/owner-git';
@@ -39,11 +38,7 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: Operat
     if (!session.workspaceId || !session.branchName) return reply({ pr: null });
     // Where a clone of its repository is: the agent's folder here, or on
     // the device the agent lives on (P4.5).
-    const answer = await githubAnswerOnOwner(id, { op: 'pr', prNumber: session.prNumber, branchName: session.branchName });
-    // Where Ri learns a pull request was merged somewhere else: a chat that only waited on that merge stops asking.
-    const pr = prResponseSchema.safeParse(answer.body).data?.pr;
-    if (pr?.state === 'MERGED' && settleMergedAsk(id, pr.number)) publishSessionLifecycle(id);
-    return answerResult(answer, prResponseSchema);
+    return answerResult(await githubAnswerOnOwner(id, { op: 'pr', prNumber: session.prNumber, branchName: session.branchName }), prResponseSchema);
   } catch (err) {
     const denied = executionOperationFailure(err);
     if (denied) return denied;

@@ -30,6 +30,11 @@ async function readTogether() {
   for (const [key] of refs) state.seen.set(key, { at: Date.now(), pull: found.get(key) ?? null });
 }
 
+/** One was just merged from Ri, so what GitHub said a moment ago is out of date. */
+export function forgetPull(number: number | null): void {
+  for (const key of state.seen.keys()) if (key.endsWith(`#${number}`)) state.seen.delete(key);
+}
+
 async function whereItStands(ref: Address): Promise<PullState | null> {
   const key = `${ref.repo}#${ref.number}`;
   const known = state.seen.get(key);
