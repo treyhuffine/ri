@@ -18,6 +18,10 @@ On a phone, the same choice is in **More**. You can also search Ri (⌘K or Ctrl
 
 Buttons, switches, and small labels are fully round by default. To try softer square corners instead, open **General** in **Settings** and choose **Rounded** under **Button shape**. Choose **Round** to go back. Like the theme, the choice belongs to the browser or app you set it in.
 
+## Change more than this
+
+Ri's screens are yours to change, with an agent doing the work. See [Your own version](/docs/guides/your-own-version).
+
 ## Ri's design
 
 Every screen stays where you know it. What changed is how it's drawn, so the whole app feels calm and consistent:

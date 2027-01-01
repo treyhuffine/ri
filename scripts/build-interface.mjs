@@ -4,7 +4,7 @@
  * its own, so a tab opened on one keeps loading its own files after the next.
  * `dist/interface/current` names the one a Home that starts now serves.
  *
- *   node scripts/build-interface.mjs      (pnpm interface:build)
+ *   node scripts/build-interface.mjs [checkout]      (pnpm interface:build)
  *
  * Plain Node runs it, not tsx: Vite copies some of its own functions into the
  * interface, and tsx rewrites them into ones that fail in a browser.
@@ -50,14 +50,15 @@ export function serverImportsFail(root = repo) {
 }
 
 /**
- * What building the interface and its loading frame share.
- * @param {string} root
+ * What a build and the live server (`dev-interface.mjs`) share.
+ * @param {string} root @param {'production' | 'development'} mode
  * @returns {import('vite').InlineConfig}
  */
-function shared(root) {
+export function shared(root, mode = 'production') {
   return {
     configFile: false,
     root,
+    mode,
     base: './',
     publicDir: false,
     logLevel: 'warn',
@@ -70,22 +71,28 @@ function shared(root) {
       ],
     },
     define: {
-      'process.env.NODE_ENV': JSON.stringify('production'),
-      'process.env': JSON.stringify({ ...loadEnv('production', root, 'NEXT_PUBLIC_'), NODE_ENV: 'production' }),
+      'process.env.NODE_ENV': JSON.stringify(mode),
+      'process.env': JSON.stringify({ ...loadEnv(mode, root, 'NEXT_PUBLIC_'), NODE_ENV: mode }),
     },
   };
 }
 
 /**
- * The dashboard's loading frame as HTML, which the Home sends with the page so it shows before any script runs.
+ * Two things the Home has to know without running the interface: the Ri it was
+ * made for, and the dashboard's loading frame as HTML, which goes with the page
+ * so it shows before any script runs.
  * @param {string} root @param {string} staging
  */
-async function loadingFrame(root, staging) {
-  const folder = path.join(staging, 'frame');
-  await build({ ...shared(root), build: { ssr: path.join(root, 'src/components/home/home-loading.tsx'), outDir: folder, rolldownOptions: { output: { entryFileNames: 'frame.mjs' } } } });
-  const { HomeLoading } = await import(pathToFileURL(path.join(folder, 'frame.mjs')).href);
+async function forTheHome(root, staging) {
+  const folder = path.join(staging, 'home');
+  await build({ ...shared(root), build: { ssr: true, outDir: folder, rolldownOptions: {
+    input: { frame: path.join(root, 'src/components/home/home-loading.tsx'), contract: path.join(root, 'src/interface/contract.ts') }, output: { entryFileNames: '[name].mjs' },
+  } } });
+  /** @param {string} name */
+  const read = name => import(pathToFileURL(path.join(folder, `${name}.mjs`)).href);
+  const [{ HomeLoading }, { INTERFACE_CONTRACT }] = await Promise.all([read('frame'), read('contract')]);
   fs.rmSync(folder, { recursive: true });
-  return renderToStaticMarkup(createElement(HomeLoading));
+  return { contract: INTERFACE_CONTRACT, loading: renderToStaticMarkup(createElement(HomeLoading)) };
 }
 
 /** @typedef {{ file: string; css?: string[]; imports?: string[] }} Chunk */
@@ -161,7 +168,7 @@ export async function buildInterface(checkout = repo) {
         const files = filesOf(manifest, `src/interface/pages/${name}`);
         return [path.parse(name).name, { js: files.js.filter(file => !entry.js.includes(file)), css: files.css.filter(file => !entry.css.includes(file)) }];
       })),
-      loading: await loadingFrame(root, staging),
+      ...await forTheHome(root, staging),
     };
     fs.writeFileSync(path.join(staging, 'build.json'), JSON.stringify(record));
     const names = fs.readdirSync(staging).sort();
@@ -189,7 +196,9 @@ const invoked = (() => {
   try { return import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1] ?? '')).href; } catch { return false; }
 })();
 if (invoked) {
-  buildInterface().then(
+  // Vite believes this over the mode it's given, and the live server and an agent's shell can have another value.
+  process.env.NODE_ENV = 'production';
+  buildInterface(process.argv[2]).then(
     ({ id, files }) => console.info(`Vite interface ${id} built: ${files} files.`),
     error => { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; },
   );

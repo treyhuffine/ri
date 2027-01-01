@@ -9,6 +9,8 @@ export interface PageContext {
   team: boolean;
   space: SpacePage | null;
   initialHomeContext?: HomeContext;
+  /** Why the version this browser chose isn't the one on screen. */
+  notice?: string;
 }
 
 /** The script element that holds it, as JSON. */

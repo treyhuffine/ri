@@ -39,6 +39,18 @@ function emit() {
   for (const listener of listeners) listener();
 }
 
+/** Names the open section in the address, so Settings can be linked to and survives a refresh, or nothing. */
+export function settingsInAddress(shown: Pick<SettingsState, 'section' | 'anchor'> | null): void {
+  if (typeof location === 'undefined') return;
+  const params = new URLSearchParams(location.search);
+  if (shown) params.set('settings', shown.section);
+  else params.delete('settings');
+  if (shown?.section === 'plugins' && shown.anchor) params.set('plugin', shown.anchor);
+  else params.delete('plugin');
+  const qs = params.toString();
+  history.replaceState(history.state, '', location.pathname + (qs ? `?${qs}` : '') + location.hash);
+}
+
 /** Open settings. With a section → land there. Without → let the modal choose. */
 export function openSettings(section?: SectionId, opts: { anchor?: string } = {}): void {
   state = section
@@ -47,9 +59,10 @@ export function openSettings(section?: SectionId, opts: { anchor?: string } = {}
   emit();
 }
 
-
 export function closeSettings(): void {
   if (!state.open) return;
+  // Now, not once the modal has closed: what goes somewhere in the same click carries the address along.
+  settingsInAddress(null);
   state = { ...state, open: false, autoLand: false, anchor: null };
   emit();
 }
