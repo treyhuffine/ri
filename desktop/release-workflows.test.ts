@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { REPOSITORIES } from './aur-package.mjs';
+import { NIGHTLY_FEED } from './nightly-version.mjs';
 
 // The two workflows that publish (docs/publishing.md, docs/alpha-builds.md). They hold the
 // signing keys, so what they may run and write is pinned here.
@@ -302,7 +303,8 @@ describe('alpha.yml', () => {
     const publisher = steps(alpha, 'build').find(step => step.name === 'Configure the normal release feed for Nightly')!;
     expect(publisher.if).toBe("needs.targets.outputs.nightly_version != '' && runner.os != 'Windows'");
     expect(publisher.env!.RI_RELEASE_PUBLIC_KEY).toBe('${{ vars.RI_RELEASE_PUBLIC_KEY }}');
-    expect(publisher.run).toContain('RI_RELEASE_FEED=https://releases.ri.app/');
+    // The same feed the installer check looks for in a nightly.
+    expect(publisher.run).toContain(`RI_RELEASE_FEED=${NIGHTLY_FEED}`);
     expect(publisher.run).toContain('RI_RELEASE_PUBLIC_KEY_FILE=$RUNNER_TEMP/release-public.pem');
     const build = steps(alpha, 'build');
     for (const name of ['Exercise Windows install, chat, quit, reopen, upgrade and uninstall', 'Exercise macOS install and persistence', 'Exercise Linux install, persistence, AppImage and uninstall']) {
