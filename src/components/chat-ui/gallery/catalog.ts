@@ -54,7 +54,8 @@ export const CHAT_UI_EXAMPLES = [
 ] as const satisfies readonly ChatUiExample[];
 
 export type ChatUiExampleId = typeof CHAT_UI_EXAMPLES[number]['id'];
-export function galleryPreviewUrl(id: string) { return `/chat-ui-gallery/${galleryExample(id).id}.html`; }
+/** One page draws every example, and its address says which (`fixture-client.ts`). */
+export function galleryPreviewUrl(options: { example: string; state: string; theme: string }) { return `/chat-ui-gallery/preview.html#${new URLSearchParams(options)}`; }
 export function galleryExample(id: string | null | undefined): ChatUiExample {
   return CHAT_UI_EXAMPLES.find(example => example.id === id) ?? CHAT_UI_EXAMPLES[0];
 }

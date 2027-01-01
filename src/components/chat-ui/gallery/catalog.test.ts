@@ -17,7 +17,6 @@ describe('central chat UI catalog', () => {
       }
       expect(example.sources.every(source => !source.includes('onboarding'))).toBe(true);
       expect(`${example.name} ${example.description} ${example.tryThis} ${example.availability}`).not.toMatch(/[—;]/);
-      expect(galleryPreviewUrl(example.id)).toBe(`/chat-ui-gallery/${example.id}.html`);
     }
     expect(new Set(CHAT_UI_EXAMPLES.map(example => example.origin))).toEqual(new Set(Object.keys(GALLERY_ORIGINS)));
   });
@@ -28,7 +27,7 @@ describe('central chat UI catalog', () => {
     expect(filterGalleryExamples('', 'connected').map(example => example.id)).toEqual(['connected-app']);
     expect(filterGalleryExamples('a phrase that matches nothing', 'all')).toEqual([]);
     expect(galleryExample('unknown').id).toBe('email');
-    expect(galleryPreviewUrl('../../api/send')).toBe('/chat-ui-gallery/email.html');
+    expect(galleryPreviewUrl({ example: '../../api/send', state: 'draft', theme: 'dark' })).toBe('/chat-ui-gallery/preview.html#example=..%2F..%2Fapi%2Fsend&state=draft&theme=dark');
   });
 });
 
