@@ -17,7 +17,7 @@ import { createInterfaceHandler } from './interface';
 import { addOwn, describeOwn, listOwn, livePath, ownId, removeOwn } from './own-interface';
 
 const BUILD = '0123456789abcdef';
-const CHOSE_VITE = { cookie: 'theme=dark; ri_interface=vite' };
+const CHOSE_NEXT = { cookie: 'theme=dark; ri_interface=next' };
 const TEAM = '01a2c8f7-8c44-73d7-bce2-1095b97cac3d';
 
 let repo: string;
@@ -32,13 +32,13 @@ function writeBuild(checkout = repo, build = BUILD, contract = INTERFACE_CONTRAC
   fs.writeFileSync(path.join(folder, 'build.json'), JSON.stringify({
     contract, entry: 'main-a1.js', js: ['main-a1.js', 'react-b2.js'], css: ['main-a1.css'],
     pages: { dashboard: { js: ['dashboard-d4.js'], css: ['dashboard-d4.css'] }, results: { js: ['results-e5.js'], css: [] } },
-    loading: '<div>Loading frame</div>',
   }));
+  for (const name of ['home', 'agent', 'results', 'loading']) fs.writeFileSync(path.join(folder, `${name}.html`), `<div>Outline: ${name}</div>`);
 }
 
 /** The Home's server with the interface in front, and whatever is Next's answered by name. */
-async function serve() {
-  const { answer, connect } = createInterfaceHandler(repo);
+async function serve(options: { development?: boolean } = {}) {
+  const { answer, connect } = createInterfaceHandler(repo, options);
   const server = http.createServer((request, response) => {
     const { pathname } = new URL(request.url!, 'http://localhost');
     void (async () => { if (!await answer(request, response, pathname)) response.end(`Next: ${pathname}`); })();
@@ -89,17 +89,24 @@ afterEach(async () => {
 describe('a page', () => {
   beforeEach(() => writeBuild());
 
-  it('is Next’s until this browser chooses otherwise', async () => {
+  it('is this build’s until this browser chooses the one before', async () => {
     const { ask } = await serve();
-    expect((await ask('/')).body).toBe('Next: /');
-    expect((await ask('/', { headers: { cookie: 'ri_interface=vitesse' } })).body).toBe('Next: /');
-    expect((await ask('/', { headers: { cookie: 'other_ri_interface=vite' } })).body).toBe('Next: /');
-    expect(home.context).not.toHaveBeenCalled();
+    for (const cookie of ['', 'ri_interface=nextish', 'other_ri_interface=next', 'ri_interface=vite']) {
+      expect((await ask('/', { headers: { cookie } })).body, cookie).toContain(`/_interface/${BUILD}/main-a1.js`);
+    }
+    expect((await ask('/', { headers: CHOSE_NEXT })).body).toBe('Next: /');
+    expect((await ask('/welcome', { headers: CHOSE_NEXT })).body).toBe('Next: /welcome');
   });
 
-  it('names everything it loads by its own build, and shows the loading frame first', async () => {
+  it('is Next’s in development, which shows an edit as it’s saved', async () => {
+    const { ask } = await serve({ development: true });
+    expect((await ask('/')).body).toBe('Next: /');
+    expect((await ask('/interface')).body).not.toContain('Previous');
+  });
+
+  it('names everything it loads by its own build, and shows its outline first', async () => {
     const { ask } = await serve();
-    const page = await ask('/', { headers: CHOSE_VITE });
+    const page = await ask('/');
     expect(page.status).toBe(200);
     expect(page.headers['content-type']).toBe('text/html; charset=utf-8');
     expect(page.headers['cache-control']).toContain('no-store');
@@ -109,24 +116,38 @@ describe('a page', () => {
     expect(page.body.indexOf("addEventListener('error'")).toBeLessThan(page.body.indexOf('rel="stylesheet"'));
     // The page's styles come after the ones it builds on.
     expect(page.body.indexOf('main-a1.css')).toBeLessThan(page.body.indexOf('dashboard-d4.css'));
-    expect(page.body).toContain('<div>Loading frame</div>');
+    expect(page.body).toContain('<div id="root" style="display:contents"><div>Outline: home</div></div>');
     expect(page.body).toContain('data-ri-authority="personal" data-ri-home="home-1"');
     expect(page.body).not.toContain('data-ri-viewer');
   });
 
-  it('loads another page’s own files and no dashboard frame', async () => {
+  it('loads another page’s own files and outline', async () => {
     const { ask } = await serve();
-    const page = await ask('/results', { headers: CHOSE_VITE });
+    const page = await ask('/results');
     expect(page.body).toContain('results-e5.js');
     expect(page.body).not.toContain('dashboard-d4.js');
-    expect(page.body).not.toContain('Loading frame');
+    expect(page.body).toContain('Outline: results');
+  });
+
+  it('shows the outline of the view it opens on, and of no one’s Ri to someone it doesn’t know', async () => {
+    const { ask } = await serve();
+    expect((await ask('/?agent=a-1&tab=files')).body).toContain('Outline: agent');
+    // The build couldn't draw this one.
+    expect((await ask('/notes')).body).toContain('<div id="root" style="display:contents"></div>');
+    home.context.mockResolvedValue({ attributes: { 'data-ri-authority': 'personal' } });
+    expect((await ask('/?agent=a-1')).body).toContain('Outline: loading');
+    expect((await ask('/results')).body).toContain('Outline: loading');
+    expect((await ask(`/space/${TEAM}`)).body).toContain('Outline: loading');
+    // It says it isn't connected, so there's nothing to wait for.
+    home.space.mockReturnValue({ id: TEAM, name: null, status: null });
+    expect((await ask(`/space/${TEAM}`)).body).not.toContain('Outline');
   });
 
   it('can’t be broken out of by a name inside it', async () => {
     const name = '</script><script>alert(1)</script>\u2028&"\'';
     home.context.mockResolvedValue({ initialHomeContext: { home: { id: 'home-1', name } }, attributes: { 'data-ri-authority': 'personal', 'data-ri-home': '"><img src=x>' } });
     const { ask } = await serve();
-    const { body } = await ask('/', { headers: CHOSE_VITE });
+    const { body } = await ask('/');
     expect(body).not.toContain('<script>alert(1)');
     expect(body).not.toContain('<img src=x>');
     const json = /<script id="ri-page" type="application\/json">(.*?)<\/script>/.exec(body)![1];
@@ -135,7 +156,7 @@ describe('a page', () => {
 
   it('knows a team’s space, and reads this Home’s own context with the request’s sign-in', async () => {
     const { ask } = await serve();
-    const page = await ask(`/space/${TEAM}`, { headers: { ...CHOSE_VITE, 'x-forwarded-proto': 'https' } });
+    const page = await ask(`/space/${TEAM}`, { headers: { 'x-forwarded-proto': 'https' } });
     expect(page.status).toBe(200);
     const [headers, about] = home.context.mock.calls[0];
     expect(headers.get('X-Forwarded-Proto')).toBe('https');
@@ -145,28 +166,28 @@ describe('a page', () => {
   it('draws the team’s pages in a team’s Home', async () => {
     home.team.mockReturnValue(true);
     const { ask } = await serve();
-    expect((await ask('/notes', { headers: CHOSE_VITE })).headers.location).toBe('/?view=notes');
-    expect((await ask('/', { headers: CHOSE_VITE })).body).toContain('"team":true');
+    expect((await ask('/notes')).headers.location).toBe('/?view=notes');
+    expect((await ask('/')).body).toContain('"team":true');
   });
 
   it('leaves everything that isn’t one of its pages to Next', async () => {
     const { ask } = await serve();
     for (const address of ['/api/health', '/connect', '/oauth/authorize', '/nothing', '/_next/static/a.js', '/icon.svg']) {
-      expect((await ask(address, { headers: CHOSE_VITE })).body, address).toBe(`Next: ${address}`);
+      expect((await ask(address)).body, address).toBe(`Next: ${address}`);
     }
     // A tab still on Next's interface asks for a page's data at the page's own address.
-    expect((await ask('/results', { headers: { ...CHOSE_VITE, rsc: '1' } })).body).toBe('Next: /results');
-    expect((await ask('/', { method: 'POST', headers: CHOSE_VITE })).body).toBe('Next: /');
+    expect((await ask('/results', { headers: { rsc: '1' } })).body).toBe('Next: /results');
+    expect((await ask('/', { method: 'POST' })).body).toBe('Next: /');
   });
 
   it('answers a HEAD with no body, and compresses for a browser that can read it', async () => {
     const { ask } = await serve();
-    const head = await ask('/', { method: 'HEAD', headers: CHOSE_VITE });
+    const head = await ask('/', { method: 'HEAD' });
     expect(head.status).toBe(200);
     expect(head.raw).toHaveLength(0);
-    const zipped = await ask('/', { headers: { ...CHOSE_VITE, 'accept-encoding': 'gzip, br' } });
+    const zipped = await ask('/', { headers: { 'accept-encoding': 'gzip, br' } });
     expect(zipped.headers['content-encoding']).toBe('gzip');
-    expect(gunzipSync(zipped.raw).toString()).toContain('Loading frame');
+    expect(gunzipSync(zipped.raw).toString()).toContain('Outline: home');
   });
 });
 
@@ -204,27 +225,26 @@ describe('a build’s files', () => {
 describe('choosing', () => {
   const pick = (use: string, headers: Record<string, string>) => ({ method: 'POST', body: `use=${use}`, headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers } });
 
-  it('turns the trial on and off for this browser', async () => {
+  it('goes to the previous interface and back, for this browser', async () => {
     writeBuild();
     const { ask, origin } = await serve();
-    const before = await ask('/interface');
-    expect(before.body).toMatch(/Standard[\s\S]*In use[\s\S]*Trial[\s\S]*Use/);
+    expect((await ask('/interface')).body).toMatch(/Standard[\s\S]*In use[\s\S]*Previous[\s\S]*Use/);
 
-    const on = await ask('/interface', pick('vite', { origin }));
-    expect([on.status, on.headers.location]).toEqual([303, '/']);
-    expect(on.headers['set-cookie']![0]).toMatch(/^ri_interface=vite; Path=\/; Max-Age=31536000; SameSite=Lax$/);
+    const previous = await ask('/interface', pick('next', { origin }));
+    expect([previous.status, previous.headers.location]).toEqual([303, '/']);
+    expect(previous.headers['set-cookie']![0]).toMatch(/^ri_interface=next; Path=\/; Max-Age=31536000; SameSite=Lax$/);
     // It's there in either interface, which is what makes it the way back.
-    expect((await ask('/interface', { headers: CHOSE_VITE })).body).toMatch(/Standard[\s\S]*>Use<[\s\S]*Trial[\s\S]*In use/);
+    expect((await ask('/interface', { headers: CHOSE_NEXT })).body).toMatch(/Standard[\s\S]*>Use<[\s\S]*Previous[\s\S]*In use/);
 
-    const off = await ask('/interface', pick('standard', { origin, ...CHOSE_VITE }));
-    expect(off.headers['set-cookie']![0]).toMatch(/^ri_interface=; Path=\/; Max-Age=0;/);
+    const back = await ask('/interface', pick('standard', { origin, ...CHOSE_NEXT }));
+    expect(back.headers['set-cookie']![0]).toMatch(/^ri_interface=; Path=\/; Max-Age=0;/);
   });
 
   it('can’t be done by another site', async () => {
     writeBuild();
     const { ask } = await serve();
     for (const headers of [{ origin: 'https://elsewhere.example' }, { 'sec-fetch-site': 'cross-site' }, {}] as Record<string, string>[]) {
-      const answer = await ask('/interface', pick('vite', headers));
+      const answer = await ask('/interface', pick('next', headers));
       expect(answer.status).toBe(403);
       expect(answer.headers['set-cookie']).toBeUndefined();
     }
@@ -239,13 +259,14 @@ describe('choosing', () => {
 
   it('has nothing to choose without a build, and every page stays Next’s', async () => {
     const { ask } = await serve();
-    expect((await ask('/', { headers: CHOSE_VITE })).body).toBe('Next: /');
-    const choices = (await ask('/interface', { headers: CHOSE_VITE })).body;
+    expect((await ask('/')).body).toBe('Next: /');
+    expect((await ask('/welcome')).body).toBe('Next: /welcome');
+    const choices = (await ask('/interface', { headers: CHOSE_NEXT })).body;
     expect(choices).toMatch(/Standard[\s\S]*In use/);
-    expect(choices).not.toContain('Trial');
+    expect(choices).not.toContain('Previous');
     fs.mkdirSync(path.join(repo, 'dist/interface'), { recursive: true });
     fs.writeFileSync(path.join(repo, 'dist/interface/current'), '../../etc');
-    expect((await (await serve()).ask('/', { headers: CHOSE_VITE })).body).toBe('Next: /');
+    expect((await (await serve()).ask('/')).body).toBe('Next: /');
   });
 });
 
@@ -319,7 +340,7 @@ describe('a version of the owner’s own', () => {
     expect(listOwn()).toEqual([]);
     addOwn(folder);
     expect((await ask('/interface')).body).not.toContain(folder);
-    expect((await ask('/', { headers: { cookie: `ri_interface=${id}` } })).body).toBe('Next: /');
+    expect((await ask('/', { headers: { cookie: `ri_interface=${id}` } })).body).toContain(`/_interface/${BUILD}/main-a1.js`);
     expect((await ask(`/_interface/${id}/${OWN_BUILD}/main-a1.js`)).status).toBe(404);
     expect((await ask(`/_interface/${id}/${OWN_BUILD}/main-a1.js`, { headers: chose })).body).toBe('console.log("main")');
   });
@@ -329,7 +350,7 @@ describe('a version of the owner’s own', () => {
     const { ask } = await added();
     const page = await ask('/', { headers: chose });
     expect(page.body).toContain(`<script type="module" src="/_interface/${id}/${OWN_BUILD}/main-a1.js"></script>`);
-    expect(page.body).toContain('Loading frame');
+    expect(page.body).toContain('Outline: home');
     writeBuild(folder, '1111111111111111');
     expect((await ask('/', { headers: chose })).body).toContain(`/_interface/${id}/1111111111111111/main-a1.js`);
     const script = await ask(`/_interface/${id}/${OWN_BUILD}/main-a1.js`, { headers: chose });
@@ -392,7 +413,7 @@ describe('a version of the owner’s own', () => {
     const { ask } = await added();
     expect((await ask(`/space/${TEAM}`, { headers: chose })).body).toContain(`/_interface/${id}/${OWN_BUILD}/main-a1.js`);
     home.team.mockReturnValue(true);
-    expect((await ask('/', { headers: chose })).body).toBe('Next: /');
+    expect((await ask('/', { headers: chose })).body).toContain(`/_interface/${BUILD}/main-a1.js`);
     expect((await ask(`/interface?folder=${folder}`, { headers: chose })).body).not.toContain('garden');
   });
 
@@ -413,7 +434,7 @@ describe('a version of the owner’s own', () => {
     const { ask } = await added();
     removeOwn(id);
     expect(listOwn()).toEqual([]);
-    expect((await ask('/', { headers: chose })).body).toBe('Next: /');
+    expect((await ask('/', { headers: chose })).body).toContain(`/_interface/${BUILD}/main-a1.js`);
     expect((await ask('/interface', { headers: chose })).body).toMatch(/Standard[\s\S]*In use/);
     expect(fs.existsSync(path.join(folder, 'dist/interface', OWN_BUILD))).toBe(true);
   });

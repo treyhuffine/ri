@@ -17,12 +17,15 @@ const buildSchema = files.extend({
   entry: z.string().regex(FILE_NAME),
   /** What each page loads beyond the entry. */
   pages: z.record(z.string(), files),
-  /** The dashboard's loading frame, on screen before any script has run. */
-  loading: z.string(),
 });
 export type InterfaceBuild = Omit<z.infer<typeof buildSchema>, 'pages'> & { pages: Partial<Record<PageModule, z.infer<typeof files>>> };
 
 export const interfaceFolder = (repo: string) => path.join(/* turbopackIgnore: true */ repo, 'dist/interface');
+
+/** What a page shows before any script has run (`src/interface/outlines.ts`). Empty when the build has none for it. */
+export function readOutline(repo: string, id: string, name: string): string {
+  try { return fs.readFileSync(path.join(/* turbopackIgnore: true */ interfaceFolder(repo), id, `${name}.html`), 'utf8'); } catch { return ''; }
+}
 
 /** The newest build in a checkout, or null when it has none. */
 export function readInterfaceBuild(repo: string): (InterfaceBuild & { id: string }) | null {

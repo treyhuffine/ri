@@ -38,7 +38,7 @@ async function start() {
   // Before Next reads BUILD_ID, so /version names the build actually served.
   pinServedRelease();
   await application.prepare();
-  const interfaces = createInterfaceHandler(runtimeRepository());
+  const interfaces = createInterfaceHandler(runtimeRepository(), { development: process.env.RI_DESKTOP_MODE === 'development' });
   const server = http.createServer((request, response) => {
     let pathname: string;
     try { pathname = new URL(request.url ?? '/', 'http://localhost').pathname; }

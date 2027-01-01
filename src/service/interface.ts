@@ -1,13 +1,14 @@
 /**
- * Serves the Vite interface from the Home's own server, in front of Next
+ * Serves Ri's screens from the Home's own server, in front of Next
  * (docs/vite-interface.md). Next still answers everything else: the API,
- * sign-in for other apps, and every page in a browser that didn't choose this.
+ * sign-in for other apps, and every page in a browser that chose the previous
+ * interface.
  *
  *   /interface                  A plain page that picks the interface for this browser, for when
  *                               an interface can't show Settings (`interface-page.ts`).
  *   /_interface/<build>/…       A build's files. They never change, so browsers keep them.
  *   /_interface/own-<id>/…      The files of a version of the owner's own (`own-interface.ts`).
- *   any page                    The document, in a browser that chose it.
+ *   any page                    The document.
  */
 import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -16,11 +17,12 @@ import type { Duplex } from 'node:stream';
 import { createGzip, gzipSync } from 'node:zlib';
 import { APP_NAME, PAGE_DESCRIPTION, PAGE_THEME_COLOR } from '@/constants/app';
 import { FAILED_ATTRIBUTE, PAGE_CONTEXT_ID, START_HELP_ID, type PageContext } from '@/interface/page-context';
+import { outlineFor } from '@/interface/outlines';
 import { routeFor } from '@/interface/routes';
 import { permitsCookieMutation } from '@/lib/auth/request-origin';
 import { APPEARANCE_SCRIPT } from '@/lib/client/appearance-script';
-import { INTERFACE_COOKIE } from '@/lib/client/interface-choice';
-import { BUILD_ID, FILE_NAME, interfaceFolder, readInterfaceBuild, type InterfaceBuild } from './interface-build';
+import { INTERFACE_COOKIE, interfaceFrom } from '@/lib/client/interface-choice';
+import { BUILD_ID, FILE_NAME, interfaceFolder, readInterfaceBuild, readOutline, type InterfaceBuild } from './interface-build';
 import { CHOICE_PATH, choicePage, escapeHtml, PAGE_COLOR, START_HELP, type Choices } from './interface-page';
 import { addOwn, connectLive, describeOwn, findOwn, livePath, livePort, nameOf, OWN_ID, readOwn, sendLive } from './own-interface';
 
@@ -39,11 +41,7 @@ const COMPRESSED = new Set(['.js', '.css', '.svg', '.ttf', '.wasm']);
 /** JSON that can't close the script element holding it. */
 const scriptJson = (value: unknown) => JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, character => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
-/** `vite`, a version of the owner's own, or null for the standard one. */
-function chosen(request: IncomingMessage): string | null {
-  const value = request.headers.cookie?.split(';').map(part => part.trim()).find(part => part.startsWith(`${INTERFACE_COOKIE}=`))?.slice(INTERFACE_COOKIE.length + 1);
-  return value === 'vite' || (value && OWN_ID.test(value)) ? value : null;
-}
+const chosen = (request: IncomingMessage) => interfaceFrom(request.headers.cookie ?? '');
 
 const headersOf = (request: IncomingMessage) => ({
   get(name: string) { const value = request.headers[name.toLowerCase()]; return Array.isArray(value) ? value.join(', ') : value ?? null; },
@@ -110,22 +108,22 @@ async function sendFile(request: IncomingMessage, response: ServerResponse, fold
 /** First in the page, since a stylesheet can fail before anything below it is read. */
 const NOTICE_FAILURES = `<script>addEventListener('error',function(event){var file=event.target;if(file.tagName==='SCRIPT'||file.rel==='stylesheet'){document.documentElement.setAttribute('${FAILED_ATTRIBUTE}','');var help=document.getElementById('${START_HELP_ID}');if(help)help.hidden=false}},true)</script>`;
 
-/** What draws the page: a build's files, or whatever a live server asks the page to load. */
-interface Source { head: string; loading: string; notice?: string }
+/** What draws the page: a build's files, or whatever a live server asks the page to load. `outline` names what it shows first. */
+interface Source { head: string; outline: (name: string) => string; notice?: string }
 
-function builtSource(build: InterfaceBuild & { id: string }, page: keyof typeof build.pages, files: string, notice?: string): Source {
+function builtSource(repo: string, build: InterfaceBuild & { id: string }, page: keyof typeof build.pages, files: string, notice?: string): Source {
   const at = (file: string) => `${files}${build.id}/${file}`;
   const own = build.pages[page];
   return {
     head: `${[...build.css, ...(own?.css ?? [])].map(file => `<link rel="stylesheet" href="${at(file)}">`).join('')}
 ${[...build.js, ...(own?.js ?? [])].filter(file => file !== build.entry).map(file => `<link rel="modulepreload" href="${at(file)}">`).join('')}
 <script type="module" src="${at(build.entry)}"></script>`,
-    loading: page === 'dashboard' ? build.loading : '',
+    outline: name => readOutline(repo, build.id, name),
     notice,
   };
 }
 
-function document(source: Source, attributes: Record<string, string | undefined>, context: PageContext): string {
+function document(source: Source, outline: string, attributes: Record<string, string | undefined>, context: PageContext): string {
   const html = Object.entries(attributes).filter(([, value]) => value !== undefined).map(([name, value]) => ` ${name}="${escapeHtml(value!)}"`).join('');
   return `<!DOCTYPE html><html lang="en" class="dark"${html}><head><meta charset="utf-8">
 <script id="ri-appearance">${APPEARANCE_SCRIPT}</script>
@@ -143,7 +141,7 @@ ${PAGE_COLOR}
 <link rel="icon" href="/icon.svg" sizes="any" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-icon.png" sizes="180x180" type="image/png">
 ${source.head}
-</head><body class="antialiased"><div id="root" style="display:contents">${source.loading}</div>
+</head><body class="antialiased"><div id="root" style="display:contents">${outline}</div>
 <script id="${PAGE_CONTEXT_ID}" type="application/json">${scriptJson(context)}</script>
 ${START_HELP}</body></html>`;
 }
@@ -159,18 +157,22 @@ export interface InterfaceHandler {
  * This installation's own build is read once, as Next reads its own, so one made
  * while this server runs changes nothing until it starts again. A version of the
  * owner's own is read for each page, so a new build shows on the next one.
+ *
+ * In development the standard screens are still Next's, which shows an edit as
+ * it's saved. They are too in an installation that has no build of ours.
  */
-export function createInterfaceHandler(repo: string): InterfaceHandler {
+export function createInterfaceHandler(repo: string, { development = false } = {}): InterfaceHandler {
   const build = readInterfaceBuild(repo);
+  const standard = development ? null : build;
   const folder = interfaceFolder(repo);
 
   const choices = async (request: IncomingMessage, adding: Choices['adding']): Promise<string> => {
     const team = (await import('@/lib/home/authority')).showsTeam();
     const own = !team && await isOwner(request) ? await describeOwn() : [];
     const now = chosen(request);
-    const here = now === 'vite' ? build : own.some(({ id }) => id === now);
+    const here = now === 'next' ? standard : own.some(({ id }) => id === now);
     return choicePage({
-      now: now && here ? now : 'standard', trial: !!build, own,
+      now: here ? now : 'standard', previous: !!standard, own,
       // One that's listed already has its own button.
       adding: team || (!adding?.problem && own.some(({ folder }) => folder === adding?.folder)) ? null : adding,
     });
@@ -195,22 +197,20 @@ export function createInterfaceHandler(repo: string): InterfaceHandler {
       if (typeof added === 'string') return sendHtml(request, response, await choices(request, { folder, problem: added }));
       use = added.id;
     }
-    const kept = use === 'vite' || (use && OWN_ID.test(use)) ? use : '';
+    const kept = use === 'next' || (use && OWN_ID.test(use)) ? use : '';
     // Settings reads it, to say which one is in use.
     redirect(response, 303, '/', { 'Set-Cookie': `${INTERFACE_COOKIE}=${kept}; Path=/; Max-Age=${kept ? YEAR_SECONDS : 0}; SameSite=Lax` });
   };
 
   /** What this browser's choice comes to for one page. Null leaves the page to Next. */
   const sourceFor = async (request: IncomingMessage, choice: string, page: keyof InterfaceBuild['pages'], team: boolean): Promise<Source | null> => {
-    const builtIn = (notice?: string) => build && builtSource(build, page, FILES_PATH, notice);
-    if (choice === 'vite') return builtIn();
     // A folder is on its owner's own computer, so a team's server has none. One that was removed is the same as none.
-    const own = !team && await isOwner(request) ? findOwn(choice) : null;
-    if (!own) return null;
+    const own = choice !== 'standard' && !team && await isOwner(request) ? findOwn(choice) : null;
+    if (!own) return standard && builtSource(repo, standard, page, FILES_PATH);
     const state = await readOwn(own);
-    if (state.shows === 'live') return { head: state.head, loading: '' };
-    if (state.shows === 'build') return builtSource(state.build, page, `${FILES_PATH}${own.id}/`);
-    return builtIn(`“${nameOf(own)}” can’t open. ${state.why}`);
+    if (state.shows === 'live') return { head: state.head, outline: () => '' };
+    if (state.shows === 'build') return builtSource(own.folder, state.build, page, `${FILES_PATH}${own.id}/`);
+    return build && builtSource(repo, build, page, FILES_PATH, `“${nameOf(own)}” can’t open. ${state.why}`);
   };
 
   const page = async (request: IncomingMessage, response: ServerResponse, pathname: string, choice: string): Promise<boolean> => {
@@ -223,7 +223,9 @@ export function createInterfaceHandler(repo: string): InterfaceHandler {
     if (!source) return false;
     const space = route.space ? spacePageFor(route.space) : null;
     const { initialHomeContext, attributes } = await documentContext(headersOf(request), { team, space });
-    sendHtml(request, response, document(source, attributes, { team, space, initialHomeContext, notice: source.notice }));
+    // A team that isn't connected any more says so instead, and only the interface knows how.
+    const outline = space && space.status !== 'active' ? '' : source.outline(outlineFor(route.page, new URL(request.url!, 'http://localhost'), !!initialHomeContext));
+    sendHtml(request, response, document(source, outline, attributes, { team, space, initialHomeContext, notice: source.notice }));
     return true;
   };
 
@@ -244,8 +246,11 @@ export function createInterfaceHandler(repo: string): InterfaceHandler {
       if (pathname.startsWith(FILES_PATH)) return reading ? file(request, response, pathname).then(() => true) : false;
       if (pathname === CHOICE_PATH) return choose(request, response).then(() => true);
       const choice = chosen(request);
+      const toNext = choice === 'next' || (choice === 'standard' && !standard);
       // A tab still on Next's interface asks for a page's data at the page's own address.
-      if (!choice || !reading || request.headers.rsc !== undefined) return false;
+      if (!reading || toNext || request.headers.rsc !== undefined) return false;
+      // Most requests are for the API, and go straight on.
+      if (!routeFor(pathname, false) && !routeFor(pathname, true)) return false;
       return page(request, response, pathname, choice);
     },
     connect(request, socket, head, pathname) {

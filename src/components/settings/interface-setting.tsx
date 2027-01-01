@@ -72,8 +72,8 @@ export function InterfaceSetting() {
       </p>
       <Card as="ul" padding="none" className="overflow-hidden">
         <Row id="standard" now={now} onUse={use} name="Standard">Ri’s own screens.</Row>
-        {/* It's for trying out, so it's chosen on /interface. Listed only where it's in use. */}
-        {now === 'vite' && <Row id="vite" now={now} onUse={use} name="Trial">The same screens, built a new way.</Row>}
+        {/* It's there in case the standard one has a problem, so it's chosen on /interface. Listed only where it's in use. */}
+        {now === 'next' && <Row id="next" now={now} onUse={use} name="Previous">The same screens, built the way they were before.</Row>}
         {own.map(({ id, name, folder, about }) => (
           <Row key={id} id={id} now={now} onUse={use} name={name} onRemove={() => void remove(id)}>
             <span className="block truncate font-mono">{displayPath(folder)}</span>

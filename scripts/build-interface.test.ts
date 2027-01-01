@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { readInterfaceBuild } from '../src/service/interface-build';
+import { readInterfaceBuild, readOutline } from '../src/service/interface-build';
 import { buildInterface } from './build-interface.mjs';
 
 /** A small checkout with an interface of one page, built the way the real one is. */
@@ -25,18 +25,22 @@ beforeEach(() => {
   write('src/components/runs.css', 'main{color:blue}');
   write('src/lib/navigation/browser.tsx', `export const here='the browser’s own';`);
   write('src/lib/navigation/index.ts', `export {useRouter as here} from 'next/navigation';`);
-  write('src/components/home/home-loading.tsx', `export function HomeLoading(){return <p>Opening</p>;}`);
+  write('src/interface/draw-outlines.tsx', `import {here} from '@/lib/navigation';export {INTERFACE_CONTRACT as contract} from './contract';export const drawOutlines=async()=>({drawn:{home:'<p>'+here+'</p>'},failed:['runs: no window']});`);
 });
 afterEach(() => { vi.restoreAllMocks(); fs.rmSync(root, { recursive: true, force: true }); });
 
 it('leaves a build the Home can serve, with what each page loads', async () => {
+  const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const { id } = await buildInterface(root);
   const build = readInterfaceBuild(root)!;
   expect(build.id).toBe(id);
   expect(build.js[0]).toBe(build.entry);
   expect(build.css).toHaveLength(1);
   expect(build.pages.runs).toMatchObject({ js: [expect.stringMatching(/\.js$/)], css: [expect.stringMatching(/\.css$/)] });
-  expect(build.loading).toBe('<p>Opening</p>');
+  expect(readOutline(root, id, 'home')).toBe('<p>the browser’s own</p>');
+  // One it couldn't draw is left out, and the page starts empty.
+  expect(warned).toHaveBeenCalledWith(expect.stringContaining('runs: no window'));
+  expect(readOutline(root, id, 'runs')).toBe('');
   // What a Home checks before it shows a build from another checkout.
   expect(build.contract).toBe(7);
   for (const file of [...build.js, ...build.css, ...build.pages.runs!.js, ...build.pages.runs!.css]) {
