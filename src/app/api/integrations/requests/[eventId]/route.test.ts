@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import type { NextRequest } from 'next/server';
 
 /**
  * The Connect card's buttons land here, and only a person should be able to press them: the route
@@ -30,7 +29,7 @@ function post(body: unknown, headers: Record<string, string> = {}): Promise<Resp
       method: 'POST',
       headers: { 'content-type': 'application/json', ...headers },
       body: JSON.stringify(body),
-    }) as unknown as NextRequest,
+    }) as unknown as Request,
     { params: Promise.resolve({ eventId: 'ev-1' }) },
   );
 }

@@ -18,7 +18,6 @@ import http from 'node:http';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { chromium } from 'playwright-core';
-import { NextRequest } from 'next/server';
 import { afterEach, expect, it } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 
@@ -61,7 +60,7 @@ it('follows two chats and four terminals over one connection, leaving the others
     }
     streams++;
     open.add(res);
-    const response = await GET(new NextRequest(url.toString()));
+    const response = await GET(new Request(url.toString()));
     response.headers.forEach((v, k) => res.setHeader(k, v));
     res.flushHeaders();
     const reader = response.body!.getReader();

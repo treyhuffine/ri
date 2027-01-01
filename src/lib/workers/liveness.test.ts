@@ -5,7 +5,6 @@
  * that a quiet computer stops counting, its stream is closed the way a drop
  * is, and a heartbeat brings it back.
  */
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { runtimePeerRelease } from '@/lib/releases/runtime-identity';
@@ -106,7 +105,7 @@ describe('the stream route', () => {
 
   async function openStream() {
     const { GET } = await import('@/app/api/workers/me/stream/route');
-    const response = await GET(new NextRequest('http://127.0.0.1/api/workers/me/stream?after=0', { headers: headers() }));
+    const response = await GET(new Request('http://127.0.0.1/api/workers/me/stream?after=0', { headers: headers() }));
     expect(response.status).toBe(200);
     const reader = response.body!.getReader();
     // Read in the background until the home ends the stream.
@@ -124,7 +123,7 @@ describe('the stream route', () => {
   async function heartbeat() {
     const { POST } = await import('@/app/api/workers/me/heartbeat/route');
     const body = { protocol: WORKER_PROTOCOL, version: 'test', harnesses: [], state: 'awake' };
-    const response = await POST({ headers: headers(), json: () => Promise.resolve(body) } as unknown as NextRequest);
+    const response = await POST({ headers: headers(), json: () => Promise.resolve(body) } as unknown as Request);
     expect(response.status).toBe(200);
   }
 

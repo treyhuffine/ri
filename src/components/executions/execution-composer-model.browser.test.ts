@@ -37,7 +37,7 @@ beforeAll(async () => {
         <main className="bg-background text-foreground p-4" style={{paddingTop:params.has('main')?0:560,marginLeft:+(params.get('left')??0),width:+(params.get('width')??900),height:740,display:'flex',flexDirection:'column'}}>{params.has('main')?<HarnessChat/>:<Chat/>}</main><Toaster/>
       </WorkContext></TipProvider></QueryClientProvider>);
   `, [{ name: 'no-router', setup(build) {
-    build.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'no-router' }));
+    build.onResolve({ filter: /^@\/lib\/navigation$/ }, () => ({ path: 'navigation', namespace: 'no-router' }));
     build.onLoad({ filter: /.*/, namespace: 'no-router' }, () => ({ loader: 'js', contents: `
       const router={push(){},replace(){}}, search=new URLSearchParams();
       export const useRouter=()=>router; export const useSearchParams=()=>search; export const usePathname=()=>'/'; export const useParams=()=>({});` }));

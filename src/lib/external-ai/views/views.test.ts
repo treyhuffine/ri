@@ -4,7 +4,6 @@
  * discovers and draws it with the same data as the deck and task list.
  */
 import fs from 'node:fs';
-import { NextRequest } from 'next/server';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
@@ -57,18 +56,13 @@ describe('over MCP', () => {
     await home.cleanup();
   });
 
-  function forwarded(auth: Response): Headers {
-    const headers = new Headers();
-    for (const [name, value] of auth.headers) if (name.startsWith('x-middleware-request-')) headers.set(name.slice('x-middleware-request-'.length), value);
-    return headers;
-  }
   async function serve(input: string | URL | Request, init?: RequestInit): Promise<Response> {
-    const request = new NextRequest(input instanceof Request ? input : String(input), { ...init, signal: init?.signal ?? undefined });
+    const request = new Request(input instanceof Request ? input : String(input), { ...init, signal: init?.signal ?? undefined });
     const { proxy } = await import('@/proxy');
-    const auth = proxy(request);
-    if (auth.headers.get('x-middleware-next') !== '1') return auth;
+    const headers = proxy(request);
+    if (headers instanceof Response) return headers;
     const route = await import('@/app/api/home/[transport]/route');
-    return route[request.method as 'GET' | 'POST' | 'DELETE'](new NextRequest(request, { headers: forwarded(auth) }));
+    return route[request.method as 'GET' | 'POST' | 'DELETE'](new Request(request, { headers }));
   }
   async function assistant(): Promise<Client> {
     const q = await import('@/lib/db/queries');

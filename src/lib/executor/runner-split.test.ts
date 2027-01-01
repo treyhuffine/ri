@@ -417,8 +417,7 @@ describe('who may answer a prompt (P2.6)', () => {
   async function answerRoute(chatId: string, requestId: string, body: object, credential?: string) {
     const { POST } = await import('@/app/api/sessions/[id]/pending-input/[requestId]/route');
     const { SESSION_CREDENTIAL_HEADER } = await import('@/lib/actions/session-credential');
-    const { NextRequest } = await import('next/server');
-    const request = new NextRequest(`http://127.0.0.1/api/sessions/${chatId}/pending-input/${requestId}`, {
+    const request = new Request(`http://127.0.0.1/api/sessions/${chatId}/pending-input/${requestId}`, {
       method: 'POST',
       body: JSON.stringify(body),
       headers: credential ? { [SESSION_CREDENTIAL_HEADER]: credential } : {},

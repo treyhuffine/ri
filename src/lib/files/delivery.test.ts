@@ -1,6 +1,5 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { previewFile } from './source';
@@ -28,7 +27,7 @@ afterEach(async () => { (await import('@/lib/home/identity')).resetHomeIdentityC
 
 it('streams audio/video byte ranges, conditional reads and HEAD without a text preview cap', async () => {
   await fs.writeFile(path.join(folder, 'demo.mp4'), Buffer.from('0123456789'));
-  const get = (headers = {}, method = 'GET') => media(new NextRequest('http://ri.local/?path=demo.mp4', { headers, method }), { params: Promise.resolve({ id: sessionId }) });
+  const get = (headers = {}, method = 'GET') => media(new Request('http://ri.local/?path=demo.mp4', { headers, method }), { params: Promise.resolve({ id: sessionId }) });
   const partial = await get({ range: 'bytes=2-5' });
   expect(partial.status).toBe(206); expect(await partial.text()).toBe('2345');
   expect(partial.headers.get('content-range')).toBe('bytes 2-5/10'); expect(partial.headers.get('content-type')).toBe('video/mp4');
@@ -46,7 +45,7 @@ it('only opens exact references shared in this chat, including unknown formats',
   await expect(previewFile(source)).rejects.toMatchObject({ status: 403 });
   q.insertChatEvent({ sessionId, role: 'assistant', source: 'agent', content: `[Result](${file})` });
   expect(await readFilePreview(source)).toMatchObject({ kind: 'file', size: 4 });
-  const saved = await download(new NextRequest(`http://ri.local/?path=${encodeURIComponent(file)}`), { params: Promise.resolve({ id: sessionId }) });
+  const saved = await download(new Request(`http://ri.local/?path=${encodeURIComponent(file)}`), { params: Promise.resolve({ id: sessionId }) });
   expect(saved.status).toBe(200); expect(Buffer.from(await saved.arrayBuffer())).toEqual(Buffer.from([0, 1, 2, 3]));
   expect(saved.headers.get('content-disposition')).toContain('attachment;');
   const other = q.createChatSession({ harness: 'claude', type: 'coordinator' });
@@ -55,7 +54,7 @@ it('only opens exact references shared in this chat, including unknown formats',
 it('rejects traversal, directories, missing files and non-media inline delivery', async () => {
   await fs.writeFile(path.join(folder, 'README'), 'Notes');
   for (const [file, status] of [['../outside/secret.txt', 400], ['missing.zip', 404], ['.', 400]] as const) await expect(previewFile({ kind: 'session', sessionId, path: file })).rejects.toMatchObject({ status });
-  const response = await media(new NextRequest('http://ri.local/?path=README'), { params: Promise.resolve({ id: sessionId }) });
+  const response = await media(new Request('http://ri.local/?path=README'), { params: Promise.resolve({ id: sessionId }) });
   expect(response.status).toBe(415);
   await expect(previewFile({ kind: 'attachment', fileName: '../secret.bin' })).rejects.toMatchObject({ status: 400 });
 });
@@ -77,14 +76,14 @@ it('reports the exact location tried for a missing inferred file without searchi
 it('accepts video uploads and serves uploaded media with seeking and an original-name download', async () => {
   const bytes = Buffer.from('0123456789');
   const form = new FormData(); form.append('file', new File([new Uint8Array(bytes)], 'Screen recording.mp4', { type: 'video/mp4' }));
-  const response = await upload(new NextRequest('http://ri.local/api/attachments', { method: 'POST', body: form }));
+  const response = await upload(new Request('http://ri.local/api/attachments', { method: 'POST', body: form }));
   expect(response.status).toBe(201);
   const record = await response.json();
   expect(record).toMatchObject({ mimeType: 'video/mp4', originalName: 'Screen recording.mp4' });
   expect(await readFilePreview({ kind: 'attachment', fileName: record.fileName })).toMatchObject({ kind: 'video', size: 10 });
-  const range = await attachment(new NextRequest('http://ri.local/?media=video', { headers: { range: 'bytes=4-7' } }), { params: Promise.resolve({ fileName: record.fileName }) });
+  const range = await attachment(new Request('http://ri.local/?media=video', { headers: { range: 'bytes=4-7' } }), { params: Promise.resolve({ fileName: record.fileName }) });
   expect(range.status).toBe(206); expect(range.headers.get('content-type')).toBe('video/mp4'); expect(await range.text()).toBe('4567');
-  const saved = await attachment(new NextRequest('http://ri.local/?download=1&name=Screen%20recording.mp4'), { params: Promise.resolve({ fileName: record.fileName }) });
+  const saved = await attachment(new Request('http://ri.local/?download=1&name=Screen%20recording.mp4'), { params: Promise.resolve({ fileName: record.fileName }) });
   expect(saved.headers.get('content-disposition')).toContain('filename="Screen recording.mp4"'); expect(await saved.text()).toBe('0123456789');
 });
 
@@ -94,7 +93,7 @@ it('distinguishes audio and video WebM attachments using their recorded media ty
   const video = await saveAttachment({ data: Buffer.from('webm'), originalName: 'demo.webm', mimeType: 'video/webm' });
   expect(await readFilePreview({ kind: 'attachment', fileName: audio.fileName, media: 'audio' })).toMatchObject({ kind: 'audio' });
   expect(await readFilePreview({ kind: 'attachment', fileName: video.fileName, media: 'video' })).toMatchObject({ kind: 'video' });
-  const result = await attachment(new NextRequest('http://ri.local/?media=video'), { params: Promise.resolve({ fileName: video.fileName }) });
+  const result = await attachment(new Request('http://ri.local/?media=video'), { params: Promise.resolve({ fileName: video.fileName }) });
   expect(result.headers.get('content-type')).toBe('video/webm');
   await result.arrayBuffer();
 });
@@ -104,11 +103,11 @@ it('serves relative HTML and images from the agent main chat folder too', async 
   await fs.writeFile(path.join(folder, 'report.html'), '<h1>Agent report</h1>');
   await fs.writeFile(path.join(folder, 'shot.png'), png);
   const { GET: html } = await import('@/app/api/sessions/[id]/html/route');
-  const htmlResponse = await html(new NextRequest('http://ri.local/?path=report.html'), { params: Promise.resolve({ id: sessionId }) });
+  const htmlResponse = await html(new Request('http://ri.local/?path=report.html'), { params: Promise.resolve({ id: sessionId }) });
   expect(htmlResponse.status).toBe(200);
   expect(await htmlResponse.text()).toContain('<h1>Agent report</h1>');
   const { GET: image } = await import('@/app/api/sessions/[id]/reply-image/route');
-  const imageResponse = await image(new NextRequest('http://ri.local/?path=shot.png'), { params: Promise.resolve({ id: sessionId }) });
+  const imageResponse = await image(new Request('http://ri.local/?path=shot.png'), { params: Promise.resolve({ id: sessionId }) });
   expect(imageResponse.status).toBe(200);
   expect(Buffer.from(await imageResponse.arrayBuffer()).equals(png)).toBe(true);
 });
@@ -121,7 +120,7 @@ it('serves an image outside the folder that a file tool in this chat read, and n
   const q = await import('@/lib/db/queries');
   q.insertChatEvent({ sessionId, role: 'assistant', source: 'tool_call', toolName: 'Read', toolInput: { file_path: read } });
   const { GET: image } = await import('@/app/api/sessions/[id]/reply-image/route');
-  const get = (file: string) => image(new NextRequest(`http://ri.local/?path=${encodeURIComponent(file)}`), { params: Promise.resolve({ id: sessionId }) });
+  const get = (file: string) => image(new Request(`http://ri.local/?path=${encodeURIComponent(file)}`), { params: Promise.resolve({ id: sessionId }) });
   const opened = await get(read);
   expect(opened.status).toBe(200);
   expect(Buffer.from(await opened.arrayBuffer()).equals(png)).toBe(true);

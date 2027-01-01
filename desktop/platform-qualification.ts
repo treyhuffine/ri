@@ -31,7 +31,7 @@ export function fixtureEnvironment(env: Partial<NodeJS.ProcessEnv>, fixture: { t
   return { ...next, HOME: fixture.accountHome ?? path.join(fixture.temporary, 'account'), NODE_ENV: 'production',
     RI_ROOT: path.join(fixture.temporary, 'home'), RI_DB_PATH: path.join(fixture.temporary, 'database.sqlite'),
     RI_CONFIG_DIR: path.join(fixture.temporary, 'config'), RI_WORK_DIR: path.join(fixture.temporary, 'work'),
-    RI_INSTALL_ROOT: path.join(fixture.temporary, 'installed'), RI_DESKTOP: '1', RI_DESKTOP_MODE: 'production', NEXT_DIST_DIR: '.next-desktop',
+    RI_INSTALL_ROOT: path.join(fixture.temporary, 'installed'), RI_DESKTOP: '1', RI_DESKTOP_MODE: 'production',
     // Each fixture Home is new, and the search model is 210 MB. search-smoke.ts runs it once instead.
     RI_SEARCH_MODEL_DOWNLOAD: 'off' };
 }

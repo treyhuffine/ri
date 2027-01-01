@@ -35,7 +35,7 @@ fs.mkdirSync(fixtureHome);
 for (const name of Object.keys(process.env)) {
   if (/^(?:RI_|OPENAI_|ANTHROPIC_|GROQ_|BEAMD_|CLAUDE_|CODEX_|CURSOR_|OPENCODE_)/.test(name)) delete process.env[name];
 }
-Object.assign(process.env, { HOME: fixtureHome, XDG_CONFIG_HOME: path.join(fixtureHome, '.config'), PATH: '/usr/bin:/bin:/usr/sbin:/sbin', RI_ROOT: path.join(temporary, 'home'), RI_INSTALL_ROOT: path.join(temporary, 'installed'), RI_DESKTOP_STATE_DIR: path.join(temporary, 'desktop-state'), RI_DESKTOP: '1', RI_DESKTOP_MODE: 'production', NEXT_DIST_DIR: '.next-desktop' });
+Object.assign(process.env, { HOME: fixtureHome, XDG_CONFIG_HOME: path.join(fixtureHome, '.config'), PATH: '/usr/bin:/bin:/usr/sbin:/sbin', RI_ROOT: path.join(temporary, 'home'), RI_INSTALL_ROOT: path.join(temporary, 'installed'), RI_DESKTOP_STATE_DIR: path.join(temporary, 'desktop-state'), RI_DESKTOP: '1', RI_DESKTOP_MODE: 'production' });
 writeDesktopHomeIntent();
 let server: https.Server | undefined;
 let envelope: object;

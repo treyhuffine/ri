@@ -10,7 +10,7 @@ beforeAll(async () => {
     import React from 'react';import {createRoot} from 'react-dom/client';
     import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
     import {TipProvider} from './src/components/ui/tip';
-    import RunsPage from './src/app/runs/page';
+    import RunsPage from './src/interface/pages/runs';
     import {VerbRow,ThingTile,SetupRow} from './src/components/mobile/mobile-create-sheet';import {MessageSquarePlus,CheckSquare} from 'lucide-react';
     const params=new URLSearchParams(location.search);
     document.documentElement.classList.toggle('dark',params.get('theme')==='dark');
@@ -19,8 +19,8 @@ beforeAll(async () => {
   `, [{ name: 'synthetic-page-data', setup(build) {
     // Expose the existing presentation helpers without mounting unrelated data hooks.
     build.onLoad({ filter: /mobile-create-sheet\.tsx$/ }, args => ({ loader: 'tsx', resolveDir: path.dirname(args.path), contents: fs.readFileSync(args.path, 'utf8') + '\nexport {VerbRow, ThingTile, SetupRow};' }));
-    build.onResolve({ filter: /(?:^next\/navigation$|use-triggers$|contexts\/dashboard-context$)/ }, args => ({ path: args.path, namespace: 'page-data' }));
-    build.onLoad({ filter: /.*/, namespace: 'page-data' }, args => ({ loader: 'ts', contents: args.path === 'next/navigation' ? `export const useRouter=()=>({push(){}});export const usePathname=()=>'/runs';export const useSearchParams=()=>new URLSearchParams();` : args.path.endsWith('use-triggers') ? `export const useRuns=()=>({data:[{id:'run',status:'completed',triggerKind:'cron',summary:'Prepared the weekly operations review for the whole team, including delivery notes and the next steps for every account.',startedAt:'2026-11-20T10:30:00Z',costUsd:0.2}]});` : `export const useOptionalDashboard=()=>null;export const useDashboard=()=>({mobileCreateOpen:true,setMobileCreateOpen(){},openNote(){},openTask(){},setQuickCaptureOpen(){}});` }));
+    build.onResolve({ filter: /(?:^@\/lib\/navigation$|use-triggers$|contexts\/dashboard-context$)/ }, args => ({ path: args.path, namespace: 'page-data' }));
+    build.onLoad({ filter: /.*/, namespace: 'page-data' }, args => ({ loader: 'ts', contents: args.path === '@/lib/navigation' ? `export const useRouter=()=>({push(){}});export const usePathname=()=>'/runs';export const useSearchParams=()=>new URLSearchParams();` : args.path.endsWith('use-triggers') ? `export const useRuns=()=>({data:[{id:'run',status:'completed',triggerKind:'cron',summary:'Prepared the weekly operations review for the whole team, including delivery notes and the next steps for every account.',startedAt:'2026-11-20T10:30:00Z',costUsd:0.2}]});` : `export const useOptionalDashboard=()=>null;export const useDashboard=()=>({mobileCreateOpen:true,setMobileCreateOpen(){},openNote(){},openTask(){},setQuickCaptureOpen(){}});` }));
   } }], { css: true });
 }, 120_000);
 afterAll(async () => { await fixture?.close(); });

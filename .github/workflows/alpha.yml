@@ -111,7 +111,7 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           pnpm exec vitest run --config desktop/vitest.config.ts desktop/windows-platform.test.ts desktop/package-layout.test.ts desktop/package-preflight.test.ts
-          pnpm exec vitest run --config desktop/vitest.config.ts desktop/package-files.test.ts -t "Windows Next externals"
+          pnpm exec vitest run --config desktop/vitest.config.ts desktop/package-files.test.ts -t "on Windows"
           pnpm exec vitest run src/lib/service/client.test.ts
       - name: Set up the Developer ID, when there is one
         id: apple
@@ -133,17 +133,6 @@ jobs:
           test "$GITHUB_ACTIONS" = true
           test "$RUNNER_ENVIRONMENT" = github-hosted
           sudo mdutil -a -i off || sudo mdutil -i off /System/Volumes/Data
-      - name: Build the production app with a bounded heap
-        if: ${{ !inputs.installer_run }}
-        env:
-          RI_ROOT: ${{ runner.temp }}/ri-alpha-build-home
-          RI_DB_PATH: ''
-          RI_CONFIG_DIR: ''
-          RI_WORK_DIR: ''
-          NEXT_DIST_DIR: .next-desktop
-          NODE_ENV: production
-          RI_BUILD_MEMORY_LIMIT_GB: '16'
-        run: node scripts/next-build.mjs
       - name: Watch which processes use the DMG volume
         if: runner.os == 'macOS' && !inputs.installer_run
         # dmgbuild sometimes can't unmount its volume ("Resource busy"). Record each change in
@@ -192,7 +181,7 @@ jobs:
         shell: bash
         # desktop/windows-package.sh lets through Node's known abort on exit, once packaging is done.
         run: |
-          args=(--share --skip-build)
+          args=(--share)
           if [ -n "$UPGRADE_TEST" ]; then args+=("$UPGRADE_TEST"); fi
           if [ "$RUNNER_OS" = Windows ]; then bash desktop/windows-package.sh "${args[@]}"
           else pnpm desktop:package "${args[@]}"; fi

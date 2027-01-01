@@ -58,8 +58,8 @@ export function TeamHome() {
   );
 }
 
-/** This link must remain available even when the team's API never responds. */
+/** This link must remain available even when the team's API never responds. It loads the
+ * page again, since another space needs its own API client. */
 function BackToMyRi() {
-  // eslint-disable-next-line @next/next/no-html-link-for-pages -- A space change needs a new root layout and API client, not client-side routing.
   return <Button asChild variant="secondary" size="sm" className="inline-flex w-full items-center justify-center"><a href="/">Back to My Ri</a></Button>;
 }

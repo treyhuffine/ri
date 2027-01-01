@@ -1,4 +1,3 @@
-import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -73,7 +72,7 @@ describe('global agent skill settings', () => {
         installed: 1, skipped: 0, conflicts: 1, errors: 0,
       },
     });
-    const response = await PUT(new NextRequest('http://localhost/api/harness/skills/global', { method: 'PUT', body: JSON.stringify({ enabled: true }) }));
+    const response = await PUT(new Request('http://localhost/api/harness/skills/global', { method: 'PUT', body: JSON.stringify({ enabled: true }) }));
 
     expect(response.status).toBe(409);
     expect((await response.json()).error).toBe(
@@ -82,7 +81,7 @@ describe('global agent skill settings', () => {
   });
 
   it('rejects a non-boolean choice', async () => {
-    const request = new NextRequest('http://localhost/api/harness/skills/global', {
+    const request = new Request('http://localhost/api/harness/skills/global', {
       method: 'PUT',
       body: JSON.stringify({ enabled: 'yes' }),
     });
@@ -105,7 +104,7 @@ describe('global agent skill settings', () => {
     ]);
     mocks.removeOwnedProjectSkillLinks.mockResolvedValue({ entries: [], removed: 1 });
 
-    const request = new NextRequest('http://localhost/api/harness/skills/global', {
+    const request = new Request('http://localhost/api/harness/skills/global', {
       method: 'PUT',
       body: JSON.stringify({ enabled: true }),
     });
@@ -127,7 +126,7 @@ it('keeps desktop onboarding away from global skills and project cleanup', async
   mocks.installAppRootSkills.mockResolvedValue({ installed: 2, errors: 0 });
   expect(await (await GET(new Request('http://localhost/api/test'))).json()).toEqual({ enabled: false, configured: true, appOnly: true, installed: false, conflicts: [], folders: [] });
   expect(mocks.inspectGlobalSkills).not.toHaveBeenCalled();
-  const response = await PUT(new NextRequest('http://localhost/api/harness/skills/global', { method: 'PUT', body: JSON.stringify({ enabled: true }) }));
+  const response = await PUT(new Request('http://localhost/api/harness/skills/global', { method: 'PUT', body: JSON.stringify({ enabled: true }) }));
   expect(response.status).toBe(200);
   expect(mocks.installAppRootSkills).toHaveBeenCalledOnce();
   expect(mocks.configureGlobalSkill).not.toHaveBeenCalled();

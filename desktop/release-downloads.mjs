@@ -145,7 +145,7 @@ export function manifestsOffering(existing, version) {
 
 const writeJson = (file, value) => fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
 
-// Run as a command, on Windows too, where the build jobs record their files (as scripts/next-build.mjs does).
+// Run as a command, on Windows too, where the build jobs record their files.
 const invoked = (() => {
   try { return import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1] ?? '')).href; } catch { return false; }
 })();

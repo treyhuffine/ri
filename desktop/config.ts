@@ -21,7 +21,7 @@ export function demoEnvironment(repo: string, original: NodeJS.ProcessEnv, mode:
   const root = demoRoot(repo, { RI_DESKTOP_ROOT: original.RI_DESKTOP_ROOT, RI_DESKTOP_STATE_DIR: original.RI_DESKTOP_STATE_DIR }, mode);
   const env = { ...original };
   // Empty overrides use the path helpers' root-relative defaults and prevent
-  // Next's .env loader from filling them back in with a real data path.
+  // a checkout's .env files from filling them back in with a real data path.
   for (const [name, desktopName] of [[DB_PATH_ENV, 'RI_DESKTOP_DATABASE'], [CONFIG_DIR_ENV, 'RI_DESKTOP_CONFIG'], [WORK_DIR_ENV, 'RI_DESKTOP_WORK']]) {
     env[name] = original.RI_DESKTOP_ASSOCIATED === '1' && original[desktopName] ? path.resolve(original[desktopName]!) : '';
   }
@@ -32,7 +32,6 @@ export function demoEnvironment(repo: string, original: NodeJS.ProcessEnv, mode:
   env.RI_DESKTOP = '1';
   env.RI_DESKTOP_REPO = repo;
   env.RI_DESKTOP_MODE = mode;
-  env.NEXT_DIST_DIR = mode === 'development' ? '.next-desktop-dev' : '.next-desktop';
   return env;
 }
 

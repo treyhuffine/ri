@@ -2,7 +2,7 @@
  *
  *   pnpm desktop:team-smoke [--personal] [--production] [--join <team origin>]
  *   (with --join, set RI_TEAM_SMOKE_INVITE to an invitation link made in that team.
- *   --production serves from the production build, `node desktop/launch.mjs --build-only`)
+ *   --production serves what `pnpm desktop:build` built, not the source)
  *
  * A fresh desktop with no personal Ri:
  *   1. Create a team from the welcome's quiet action: the team gets its own
@@ -432,7 +432,7 @@ async function runPersonal() {
 }
 
 async function run() {
-  if (production && !fs.existsSync(path.resolve(__dirname, '../.next-desktop/BUILD_ID'))) throw new Error('Build the desktop app first: pnpm exec node desktop/launch.mjs --build-only');
+  if (production && !fs.existsSync(path.resolve(__dirname, '../dist/interface/current'))) throw new Error('Build the desktop app first: pnpm desktop:build');
   let failure: unknown;
   try {
     if (personal) {

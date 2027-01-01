@@ -307,7 +307,6 @@ export function WorkspaceCreateModal({ open, onOpenChange }: WorkspaceCreateModa
                         {uploading ? (
                           <Loader2 size={15} className="animate-spin" />
                         ) : image ? (
-                          // eslint-disable-next-line @next/next/no-img-element
                           <img src={image} alt="" className="h-6 w-6 rounded-md object-cover" />
                         ) : emoji ? (
                           <span className="text-lg leading-none">{emoji}</span>

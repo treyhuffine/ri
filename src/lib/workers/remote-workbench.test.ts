@@ -102,12 +102,11 @@ type Handler = (req: Request, ctx: { params: Promise<Record<string, string>> }) 
 
 /** Call one of the home's terminal routes in process, as the browser would. */
 async function route(base: 'sessions' | 'workspaces', id: string, sub: string, method: string, body?: unknown, headers: Record<string, string> = {}) {
-  const { NextRequest } = await import('next/server');
   const file = sub === '' ? 'terminals' : `terminals/[terminalId]${sub.includes('/') ? `/${sub.split('/')[1]}` : ''}`;
   const terminalId = sub.split('/')[0] || undefined;
   const mod = (await import(`@/app/api/${base}/[id]/${file}/route`)) as Record<string, Handler>;
   const url = `http://127.0.0.1/api/${base}/${id}/terminals${terminalId ? `/${sub}` : ''}`;
-  const req = new NextRequest(url, {
+  const req = new Request(url, {
     method,
     headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -246,10 +245,9 @@ describe('an agent that lives on a connected device', () => {
     const { runOnFor } = await import('@/lib/setups/run-on');
     expect(runOnFor(workspaceId)!.livesOn).toEqual({ deviceId, name: 'Laptop', isHome: false, folder: repo });
 
-    const { NextRequest } = await import('next/server');
     const get = async (sub: string) => {
       const mod = (await import(`@/app/api/workspaces/[id]/${sub.split('?')[0]}/route`)) as Record<string, Handler>;
-      const res = await mod.GET(new NextRequest(`http://127.0.0.1/api/workspaces/${workspaceId}/${sub}`), { params: Promise.resolve({ id: workspaceId }) });
+      const res = await mod.GET(new Request(`http://127.0.0.1/api/workspaces/${workspaceId}/${sub}`), { params: Promise.resolve({ id: workspaceId }) });
       return { status: res.status, body: (await res.json()) as Record<string, unknown> };
     };
     fs.writeFileSync(path.join(repo, 'README.md'), '# demo, edited on the laptop\n');
@@ -267,11 +265,10 @@ describe('an agent that lives on a connected device', () => {
   it("changes its files there, from the Files tab, and never the home's copy (merged with the desktop's editing)", async () => {
     const q = await import('@/lib/db/queries');
     const homeFolder = q.getWorkspace(workspaceId)!.cwd;
-    const { NextRequest } = await import('next/server');
     const call = async (sub: string, method: string, body?: unknown) => {
       const mod = (await import(`@/app/api/workspaces/[id]/${sub.split('?')[0]}/route`)) as Record<string, Handler>;
       const res = await mod[method]!(
-        new NextRequest(`http://127.0.0.1/api/workspaces/${workspaceId}/${sub}`, {
+        new Request(`http://127.0.0.1/api/workspaces/${workspaceId}/${sub}`, {
           method,
           ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
         }),
@@ -287,7 +284,7 @@ describe('an agent that lives on a connected device', () => {
     const form = new FormData();
     form.append('path', 'uploads/photo.bin');
     form.append('file', new Blob([bytes]), 'photo.bin');
-    const uploaded = await upload(new NextRequest(`http://127.0.0.1/api/workspaces/${workspaceId}/file/upload`, { method: 'POST', body: form }), { params: Promise.resolve({ id: workspaceId }) });
+    const uploaded = await upload(new Request(`http://127.0.0.1/api/workspaces/${workspaceId}/file/upload`, { method: 'POST', body: form }), { params: Promise.resolve({ id: workspaceId }) });
     expect(uploaded.status).toBe(200);
     // One memcmp. `toEqual` walks the 6 MB byte by byte and holds the event loop for tens of
     // seconds, long enough that the home misses its pings and the laptop reconnects mid-test.

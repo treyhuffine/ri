@@ -308,19 +308,18 @@ describe('retention and evidence authority', () => {
 
   it('opens only HTML saved on the requested handoff as a sandboxed document', async () => {
     const { GET } = await import('@/app/api/attachments/[fileName]/route');
-    const { NextRequest } = await import('next/server');
     const html = '<button>Try it</button><script>document.title="Demo"</script>';
     const { POST } = await import('@/app/api/attachments/route');
     const form = new FormData();
     form.append('file', new File([html], 'demo.html', { type: 'text/html' }));
-    const upload = await POST(new NextRequest('http://localhost/api/attachments', { method: 'POST', body: form }));
+    const upload = await POST(new Request('http://localhost/api/attachments', { method: 'POST', body: form }));
     expect(upload.status).toBe(201);
     const file = await upload.json();
     expect(file.mimeType).toBe('text/plain');
     const text = await saveAttachment({ data: Buffer.from(html), originalName: 'demo.txt', mimeType: 'text/plain' });
     const { result } = createWorkResult(human, { requestId: 'demo', body: 'Test the app.', attachments: [file, text] });
     const other = createWorkResult(human, { requestId: 'other', body: 'One more test.' }).result;
-    const serve = (fileName: string, query = '') => GET(new NextRequest('http://localhost/api/attachments/' + fileName + query), { params: Promise.resolve({ fileName }) });
+    const serve = (fileName: string, query = '') => GET(new Request('http://localhost/api/attachments/' + fileName + query), { params: Promise.resolve({ fileName }) });
     const query = '?handoff=' + result.id;
     expect((await serve(file.fileName, '?handoff=' + other.id)).status).toBe(404);
     expect((await serve(text.fileName, query)).status).toBe(404);

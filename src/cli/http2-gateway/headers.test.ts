@@ -100,7 +100,7 @@ describe('rewriteLocation', () => {
   });
 
   it('upgrades a self-referential http redirect on the public host to https', () => {
-    // Next builds absolute URLs (e.g. OAuth callbacks) from its loopback HTTP
+    // The server builds absolute URLs (e.g. OAuth callbacks) from its loopback HTTP
     // connection → `http://<publichost>/…`. The browser is on https, so the
     // scheme must be upgraded or it bounces to a plaintext URL on the TLS port.
     expect(rewriteLocation('http://localhost:4224/?settings=plugins', cfg)).toBe(

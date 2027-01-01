@@ -1,4 +1,3 @@
-import { NextRequest } from 'next/server';
 import { listTasks, createTask } from '@/lib/db/queries';
 import type { CreateTaskInput, TaskStatusFilter } from '@/db/types';
 import { withCompression } from '@/lib/api/compression';
@@ -15,9 +14,9 @@ const CREATE_STATUSES = new Set<string>(['consider', 'todo']);
 // does not compress route handlers. See lib/api/compression.ts.
 export const GET = withCompression(handleGET);
 
-async function handleGET(request: NextRequest) {
+async function handleGET(request: Request) {
   try {
-    const params = request.nextUrl.searchParams;
+    const params = new URL(request.url).searchParams;
 
     const rawStatus = params.get('status');
     const statusFilter = rawStatus
@@ -44,7 +43,7 @@ async function handleGET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
   try {
     const body: CreateTaskInput = await request.json();
 

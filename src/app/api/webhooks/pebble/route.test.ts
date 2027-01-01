@@ -1,5 +1,4 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 
 const mocks = vi.hoisted(() => ({
   createExternalStream: vi.fn(),
@@ -12,12 +11,6 @@ const mocks = vi.hoisted(() => ({
   transcribe: vi.fn(),
   onStreamCaptured: vi.fn(),
   unlink: vi.fn(),
-  after: vi.fn(),
-}));
-
-vi.mock('next/server', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('next/server')>()),
-  after: mocks.after,
 }));
 
 vi.mock('@/lib/db/queries', () => ({
@@ -78,7 +71,7 @@ interface RequestOptions {
   headers?: Record<string, string>;
 }
 
-function multipartRequest(options: RequestOptions = {}): NextRequest {
+function multipartRequest(options: RequestOptions = {}): Request {
   const formData = new FormData();
   formData.set('recordedAt', options.recordedAt ?? RECORDED_AT);
   formData.set('client', options.client ?? 'ring');
@@ -101,7 +94,7 @@ function multipartRequest(options: RequestOptions = {}): NextRequest {
   }
   headers.set('x-index-trigger', options.trigger ?? 'single-click-hold');
 
-  return new NextRequest('http://localhost/api/webhooks/pebble', {
+  return new Request('http://localhost/api/webhooks/pebble', {
     method: 'POST',
     headers,
     body: formData,
@@ -112,7 +105,7 @@ function audio(type = 'audio/mp4'): Blob {
   return new Blob([new Uint8Array([1, 2, 3, 4])], { type });
 }
 
-function oversizedStreamingRequest(contentLength?: string): NextRequest {
+function oversizedStreamingRequest(contentLength?: string): Request {
   const oneMiB = new Uint8Array(1024 * 1024);
   let chunksSent = 0;
   const body = new ReadableStream<Uint8Array>({
@@ -135,9 +128,9 @@ function oversizedStreamingRequest(contentLength?: string): NextRequest {
     body,
     duplex: 'half',
   };
-  return new NextRequest(
+  return new Request(
     'http://localhost/api/webhooks/pebble',
-    init as unknown as NonNullable<ConstructorParameters<typeof NextRequest>[1]>,
+    init as unknown as NonNullable<ConstructorParameters<typeof Request>[1]>,
   );
 }
 
@@ -156,9 +149,6 @@ beforeEach(() => {
   mocks.saveAttachment.mockResolvedValue(STORED_ATTACHMENT);
   mocks.attachmentPath.mockReturnValue('/tmp/attachment.m4a');
   mocks.unlink.mockResolvedValue(undefined);
-  mocks.after.mockImplementation((task: () => unknown) => {
-    void task();
-  });
 });
 
 afterAll(() => {
@@ -203,7 +193,7 @@ describe('POST /api/webhooks/pebble', () => {
   });
 
   it('requires multipart/form-data', async () => {
-    const request = new NextRequest('http://localhost/api/webhooks/pebble', {
+    const request = new Request('http://localhost/api/webhooks/pebble', {
       method: 'POST',
       headers: {
         authorization: `Bearer ${SECRET}`,
@@ -245,7 +235,7 @@ describe('POST /api/webhooks/pebble', () => {
   );
 
   it('rejects malformed multipart bytes', async () => {
-    const request = new NextRequest('http://localhost/api/webhooks/pebble', {
+    const request = new Request('http://localhost/api/webhooks/pebble', {
       method: 'POST',
       headers: {
         authorization: `Bearer ${SECRET}`,
@@ -486,6 +476,7 @@ describe('POST /api/webhooks/pebble', () => {
       triage_queued: false,
       server_transcription_queued: true,
     });
+    expect(mocks.transcribe).not.toHaveBeenCalled();
     expect(mocks.updateStream).not.toHaveBeenCalled();
 
     await vi.waitFor(() => expect(mocks.transcribe).toHaveBeenCalledWith(
@@ -493,7 +484,6 @@ describe('POST /api/webhooks/pebble', () => {
       'local/parakeet-tdt-0.6b-v3',
       { signal: expect.any(AbortSignal) },
     ));
-    expect(mocks.after).toHaveBeenCalledOnce();
     releaseTranscription?.('Server transcript');
     await vi.waitFor(() => expect(mocks.updateStream).toHaveBeenCalledWith(
       'stream-1',

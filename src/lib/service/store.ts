@@ -95,7 +95,7 @@ function cloneFolders(resources: string, destination: string) {
     for (const top of ['node', 'server']) {
       execFileSync(untraced('/bin/cp'), ['-c', '-R', path.join(/* turbopackIgnore: true */ resources, top), path.join(/* turbopackIgnore: true */ destination, top)], { stdio: 'ignore' });
     }
-    // A stored release's link to its own cache isn't one of its files.
+    // A Next release's link to its own cache isn't one of its files.
     fs.rmSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ destination, 'server/.next-desktop/cache'), { recursive: true, force: true });
     return true;
   } catch {
@@ -149,7 +149,8 @@ function copyRelease(resources: string, destination: string, manifest: RuntimeMa
   fs.copyFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ resources, 'runtime-manifest.json'), path.join(/* turbopackIgnore: true */ destination, 'runtime-manifest.json'));
 }
 
-/** Next's cache is writable state, so it lives outside the unchanging release.
+/** Only for a release from before Ri left Next, which an update can still go back to.
+ * Next's cache is writable state, so it lives outside the unchanging release.
  * One per release: it holds only build-derived data (Ri uses no image or data
  * cache), so Homes on the same release can share it. */
 function linkReleaseCache(base: string, id: string, directory: string) {

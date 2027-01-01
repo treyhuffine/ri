@@ -1,5 +1,5 @@
 /**
- * A team's first start through the real boot (`instrumentation.ts`): it
+ * A team's first start through the real boot (`src/service/startup.ts`): it
  * resolves the team before any personal work, so nothing personal is made
  * or started, from the first start (docs/homes-spec.md §9.1, §9.2, P6.3).
  *
@@ -61,7 +61,7 @@ function claudeHistory(root: string) {
 
 beforeEach(async () => {
   home = await createTestHome({ prefix: 'ri-team-boot-', openDb: false });
-  const env = { NEXT_RUNTIME: 'nodejs', OPENAI_API_KEY: 'sk-test-ambient', ANTHROPIC_API_KEY: 'sk-ant-test-ambient', ...claudeHistory(home.root) };
+  const env = { OPENAI_API_KEY: 'sk-test-ambient', ANTHROPIC_API_KEY: 'sk-ant-test-ambient', ...claudeHistory(home.root) };
   for (const [key, value] of Object.entries(env)) {
     savedEnv[key] = process.env[key];
     process.env[key] = value;
@@ -92,8 +92,7 @@ afterEach(async () => {
 it('starts a team as a team, with nothing personal made or started', async () => {
   const { writeTeamIntent } = await import('@/lib/home/team-intent');
   writeTeamIntent({ creationId: 'boot-create-1', name: 'Family' });
-  const { register } = await import('../../../instrumentation');
-  await register();
+  await (await import('@/service/startup')).startHome();
 
   const q = await import('@/lib/db/queries');
   expect(q.getHome()).toMatchObject({ kind: 'team', name: 'Family' });
@@ -122,8 +121,7 @@ it('starts a team as a team, with nothing personal made or started', async () =>
 });
 
 it('starts a personal home as before, where the same harnesses and history are found', async () => {
-  const { register } = await import('../../../instrumentation');
-  await register();
+  await (await import('@/service/startup')).startHome();
   const q = await import('@/lib/db/queries');
   expect(q.getHome()?.kind).toBe('personal');
   expect(q.listTriggers().length).toBeGreaterThan(0);
@@ -153,7 +151,7 @@ it('Team boot stops a recorded surviving process before admitting work from the 
     const file = harnessProcessRecordPath(); fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify({ entries: [{ chatSessionId: 'interrupted-chat', owner: previous, process }] }));
     (await import('@/lib/home/team-intent')).writeTeamIntent({ creationId: 'survivor-fixture', name: 'Team' });
-    await (await import('../../../instrumentation')).register();
+    await (await import('@/service/startup')).startHome();
     expect(await processIdentity(survivor.pid!)).toBeNull();
     expect(JSON.parse(fs.readFileSync(file, 'utf8')).entries).toEqual([]);
   } finally { owner.kill('SIGKILL'); survivor.kill('SIGKILL'); }

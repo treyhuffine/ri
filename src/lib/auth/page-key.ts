@@ -1,6 +1,7 @@
 import { getHome, isWorkerApiKey } from '@/lib/db/queries';
 import { teamCallerFor, teamSessionCookieName } from '@/lib/team/credential';
 import { lookupApiToken } from './api-token';
+import { readCookie } from './cookies';
 import { isHostKeyHash } from './host-key';
 import type { RequestKey } from './request-key';
 import { SESSION_COOKIE_NAME } from './session';
@@ -12,11 +13,8 @@ export function pageViewerKey(headers: Pick<Headers, 'get'>): RequestKey | null 
   const home = getHome();
   if (!home) return null;
   const cookieName = home.kind === 'team' ? teamSessionCookieName() : SESSION_COOKIE_NAME;
-  const cookie = headers.get('cookie')?.split(';').map(part => part.trim()).find(part => part.startsWith(`${cookieName}=`));
-  let cookieToken: string | null = null;
-  try { cookieToken = cookie ? decodeURIComponent(cookie.slice(cookieName.length + 1)) : null; } catch { /* malformed cookies do not authenticate */ }
   const authorization = headers.get('authorization');
-  const token = authorization?.startsWith('Bearer ') ? authorization.slice(7).trim() : cookieToken;
+  const token = authorization?.startsWith('Bearer ') ? authorization.slice(7).trim() : readCookie(headers, cookieName);
   if (!token || isSessionToken(token)) return null;
   const found = lookupApiToken(token);
   if (!found || found.key.role === 'ai_client' || found.key.role === 'app_client' || isWorkerApiKey(found.key.id)) return null;

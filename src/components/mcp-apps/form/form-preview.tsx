@@ -39,7 +39,6 @@ function ResourcePreview({formId, uri}: {formId: string; uri: string}) {
   return <div className="max-h-[60vh] space-y-3 overflow-auto">{query.data.contents.map((item, index) => {
     if (item.text !== undefined) return <pre key={index} className="whitespace-pre-wrap break-words rounded-md bg-muted/40 p-3 text-xs [overflow-wrap:anywhere]">{item.text}</pre>;
     if (item.blob && item.mimeType?.startsWith('image/') && item.mimeType !== 'image/svg+xml') {
-      // eslint-disable-next-line @next/next/no-img-element -- a server's preview image, inlined as data
       return <img key={index} src={`data:${item.mimeType};base64,${item.blob}`} alt="" className="max-h-[55vh] w-full rounded-md object-contain" />;
     }
     return <p key={index} className="text-xs text-muted-foreground">This preview is a {item.mimeType ?? 'binary'} file, which Ri does not show here.</p>;

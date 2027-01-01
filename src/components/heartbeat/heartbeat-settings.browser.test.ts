@@ -71,7 +71,7 @@ beforeAll(async () => {
     '@/hooks/use-heartbeat', '@/hooks/use-user-state', '@/hooks/use-harness-models', '@/hooks/use-default-selection',
     '@/components/settings/settings-destination', '@/components/home/home-context', '@/components/settings/settings-store',
     '@/components/triggers/awake-note', '@/hooks/use-make-default', '@/hooks/use-recent-models', '@/hooks/use-picker-rows', '@/components/settings/harness-connection-ui',
-    'next/link', 'next/navigation',
+    '@/lib/navigation/link', '@/lib/navigation',
   ];
   const stubFilter = new RegExp(`^(?:fixture-data|${stubbed.join('|')})$`);
   const bundle = await build({

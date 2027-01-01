@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { NextRequest } from 'next/server';
 import { getDb, resetDb } from '@/lib/db';
 import { getUserState, updateUserState } from '@/lib/db/queries';
 import { writeAuthConfig } from '@/lib/auth/config-file';
@@ -38,7 +37,7 @@ afterEach(() => {
 });
 
 function patch(body: unknown, credential?: string) {
-  return PATCH(new NextRequest('http://localhost/api/user-state', {
+  return PATCH(new Request('http://localhost/api/user-state', {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', ...(credential ? { [SESSION_CREDENTIAL_HEADER]: credential } : {}) },
     body: JSON.stringify(body),

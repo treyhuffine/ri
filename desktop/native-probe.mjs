@@ -14,17 +14,6 @@ void (async () => {
   runtime('sqlite-vec').load(db);
   console.info('SQLite/vector:', db.prepare('select vec_version() version').get());
   db.close();
-  const nextModules = path.join(process.cwd(), '.next-desktop/node_modules');
-  if (fs.existsSync(nextModules)) for (const name of fs.readdirSync(nextModules).filter(name => /^sqlite-vec-[a-f0-9]+$/.test(name))) {
-    for (const adapter of [runtime(path.join(nextModules, name)), await import(pathToFileURL(path.join(nextModules, name, 'index.mjs')).href)]) {
-      const nextDb = new (runtime('better-sqlite3'))(':memory:');
-      try {
-        adapter.load(nextDb);
-        assert(nextDb.prepare('select vec_version() version').get().version);
-      } finally { nextDb.close(); }
-    }
-    console.info('Next SQLite/vector CJS and ESM external:', name);
-  }
   // Search by meaning's engine, from the one build packaging kept (none on Intel Macs).
   if (process.platform === 'darwin' && process.arch === 'x64') console.info('Search engine: none on Intel Macs');
   else console.info('Search engine:', runtime('onnxruntime-node').env.versions);

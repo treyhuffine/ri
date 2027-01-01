@@ -1,5 +1,5 @@
 /**
- * Recovery fixture: a disposable Home booted through the real instrumentation register(),
+ * Recovery fixture: a disposable Home booted through the real startup (`src/service/startup.ts`),
  * with fake providers for every harness. Usage: tsx boot-child.ts <root> <team|personal> <plant>
  * plant: none | corrupt (unreadable harness record) | survivor:<pid json> (pre-written record file)
  *
@@ -32,7 +32,6 @@ async function main() {
   process.env.RI_WORK_DIR = path.join(root, '.work');
   process.env.RI_DB_PATH = path.join(root, 'data.db');
   process.env.RI_MIRROR_DISABLED = '1';
-  process.env.NEXT_RUNTIME = 'nodejs';
   delete process.env.OPENAI_API_KEY;
   fs.mkdirSync(process.env.RI_WORK_DIR, { recursive: true });
   const { installFakeHarness } = await import('@/test/fixtures/fake-harness');
@@ -67,7 +66,7 @@ async function main() {
   const record = path.join(process.env.RI_WORK_DIR, 'harness-processes.json');
   if (plant === 'corrupt') fs.writeFileSync(record, '{"entries": [', { mode: 0o600 });
   const started = Date.now();
-  await (await import('../../../instrumentation')).register();
+  await (await import('@/service/startup')).startHome();
   const registerMs = Date.now() - started;
   const { executionRecoveryProblem } = await import('@/lib/home/execution-startup');
   const config = JSON.parse(fs.readFileSync(path.join(process.env.RI_CONFIG_DIR, 'config.json'), 'utf8')) as { localToken: string };

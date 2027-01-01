@@ -47,6 +47,11 @@ async function findAction(name: string) {
 const ctx = { remote: false } as const;
 
 describe('coordinator core actions (areas / deck / search / user state / notes)', () => {
+  it('shows an agent the shape of the data, from the source beside the server', async () => {
+    const schema = await (await findAction('describe_schema')).handler({} as never, ctx) as { source: string };
+    expect(schema.source).toContain("export const tasks = sqliteTable(");
+  });
+
   it('exposes the legacy-chat-parity surface', async () => {
     const { actions } = await import('./registry');
     const names = actions.map((a) => a.name);

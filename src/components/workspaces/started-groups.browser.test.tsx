@@ -68,7 +68,7 @@ beforeAll(async () => {
     name: 'document-navigation',
     setup(api) {
       api.onResolve({ filter: /^@\/contexts\/dashboard-context$/ }, () => ({ path: 'dashboard', namespace: 'fixture' }));
-      api.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'fixture' }));
+      api.onResolve({ filter: /^@\/lib\/navigation$/ }, () => ({ path: 'navigation', namespace: 'fixture' }));
       api.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({ loader: 'tsx', resolveDir: process.cwd(), contents: path === 'dashboard' ? `
         import {useWorkActivity,useWorkNavigation} from '@/contexts/work-context';
         export function useDashboard(){return {...useWorkActivity(),...useWorkNavigation(),activeView:{kind:'home'},setActiveView:view=>window.actions.push({kind:'navigate',value:view})};}

@@ -1,14 +1,13 @@
-import { NextRequest } from 'next/server';
 import { beforeEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ owner: vi.fn(), status: vi.fn() }));
 vi.mock('@/lib/service/owner-auth', () => ({ isInstallationOwner: mocks.owner }));
 vi.mock('@/lib/service/client', () => ({ serviceStatus: mocks.status }));
 import { GET } from './route';
-const request = () => new NextRequest('https://localhost/api/service');
+const request = () => new Request('https://localhost/api/service');
 beforeEach(() => { vi.clearAllMocks(); mocks.owner.mockReturnValue(false); });
 
 it('does not expose local startup excerpts or retained update errors to paired devices', async () => {
-  const status = { phase: 'failed', error: 'Next.js: Error: private-local-diagnostic', update: { phase: 'recovery-required', error: 'Startup failed: private-update-diagnostic' } };
+  const status = { phase: 'failed', error: 'Error: private-local-diagnostic', update: { phase: 'recovery-required', error: 'Startup failed: private-update-diagnostic' } };
   mocks.status.mockResolvedValue(status);
   const response = await GET(request());
   const body = await response.json();
@@ -22,7 +21,7 @@ it('does not expose local startup excerpts or retained update errors to paired d
 
 it('keeps detailed diagnostics available to the installation owner', async () => {
   mocks.owner.mockReturnValue(true);
-  const status = { phase: 'failed', error: 'Next.js: Error: actionable cause', update: { phase: 'recovery-required', error: 'Startup failed: actionable cause' } };
+  const status = { phase: 'failed', error: 'Error: actionable cause', update: { phase: 'recovery-required', error: 'Startup failed: actionable cause' } };
   mocks.status.mockResolvedValue(status);
   expect(await (await GET(request())).json()).toEqual({ ...status, canManage: true, canUseUpdates: true, platform: process.platform });
 });

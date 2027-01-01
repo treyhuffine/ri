@@ -5,11 +5,10 @@
  * work at home is settled with the revocation (`retireWorker`).
  */
 
-import type { NextRequest } from 'next/server';
 import { requireWorker } from '@/lib/workers/route-auth';
 import { retireWorker } from '@/lib/workers/retire';
 
-export async function DELETE(request: NextRequest) {
+export async function DELETE(request: Request) {
   const worker = requireWorker(request.headers);
   if (worker instanceof Response) return worker;
   retireWorker(worker.apiKeyId, worker.device.id, 'Local execution turned off on this device');

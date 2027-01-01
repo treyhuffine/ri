@@ -216,9 +216,8 @@ describe('chat/session search', () => {
     expect(q.searchChatSessions({ query: 'providerfacet', source: 'claude' })
       .map((result) => result.id)).toEqual([claudeId]);
 
-    const { NextRequest } = await import('next/server');
     const { GET } = await import('@/app/api/sessions/search/route');
-    const response = await GET(new NextRequest(
+    const response = await GET(new Request(
       'http://localhost/api/sessions/search?q=providerfacet&source=opencode',
     ));
     expect(response.status).toBe(200);
@@ -254,9 +253,8 @@ describe('chat/session search', () => {
     expect(q.searchChatSessions({ query: 'agentfacet', workspaceId: site }).map((r) => r.id)).toEqual([siteChat]);
     expect(q.searchChatSessions({ query: 'agentfacet', workspaceId: site, status: 'active' })).toHaveLength(0);
 
-    const { NextRequest } = await import('next/server');
     const { GET } = await import('@/app/api/sessions/search/route');
-    const response = await GET(new NextRequest(
+    const response = await GET(new Request(
       `http://localhost/api/sessions/search?q=agentfacet&workspaceId=${ri}`,
     ));
     expect(response.status).toBe(200);
@@ -286,15 +284,14 @@ describe('chat/session search', () => {
     expect(scoped[0]!.workspaceName).toBe('Quiet');
     expect(q.listHistorySessions({ workspaceIds: [busy] }).map((r) => r.id).sort()).toEqual(busyChats.sort());
 
-    const { NextRequest } = await import('next/server');
     const { GET } = await import('@/app/api/sessions/history/route');
-    const scopedResponse = await GET(new NextRequest(`http://localhost/api/sessions/history?workspaceId=${quiet}`));
+    const scopedResponse = await GET(new Request(`http://localhost/api/sessions/history?workspaceId=${quiet}`));
     expect(scopedResponse.status).toBe(200);
     expect((await scopedResponse.json() as { sessions: Array<{ id: string }> }).sessions.map((r) => r.id))
       .toEqual([quietChat]);
-    const allResponse = await GET(new NextRequest('http://localhost/api/sessions/history'));
+    const allResponse = await GET(new Request('http://localhost/api/sessions/history'));
     expect((await allResponse.json() as { sessions: unknown[] }).sessions).toHaveLength(4);
-    const bothResponse = await GET(new NextRequest(`http://localhost/api/sessions/history?workspaceId=${quiet},${busy}`));
+    const bothResponse = await GET(new Request(`http://localhost/api/sessions/history?workspaceId=${quiet},${busy}`));
     expect((await bothResponse.json() as { sessions: unknown[] }).sessions).toHaveLength(4);
   });
 
@@ -313,13 +310,12 @@ describe('chat/session search', () => {
     // One with no activity of its own goes by when it started, in SQLite's own format.
     db.prepare("UPDATE chat_sessions SET last_activity_at = NULL, started_at = '2026-01-01 00:00:00' WHERE id = ?").run(ids[0]);
 
-    const { NextRequest } = await import('next/server');
     const { GET } = await import('@/app/api/sessions/history/route');
     type Page = { sessions: Array<{ id: string }>; nextCursor: string | null };
     const read = async (before: string | null): Promise<Page> => {
       const url = new URL(`http://localhost/api/sessions/history?workspaceId=${agent}`);
       if (before) url.searchParams.set('before', before);
-      const response = await GET(new NextRequest(url));
+      const response = await GET(new Request(url));
       expect(response.status).toBe(200);
       return response.json();
     };
@@ -336,7 +332,7 @@ describe('chat/session search', () => {
     const after = await read(pages[0].nextCursor);
     expect(after.sessions.map((s) => s.id)).toEqual(pages[1].sessions.map((s) => s.id));
 
-    const bad = await GET(new NextRequest('http://localhost/api/sessions/history?before=nonsense'));
+    const bad = await GET(new Request('http://localhost/api/sessions/history?before=nonsense'));
     expect(bad.status).toBe(400);
   });
 
@@ -555,9 +551,8 @@ describe('chat/session search', () => {
       events: [{ source: 'user', content: 'send the wireframes to Dana' }],
     });
 
-    const { NextRequest } = await import('next/server');
     const { GET } = await import('@/app/api/sessions/search/route');
-    const response = await GET(new NextRequest('http://localhost/api/sessions/search?q=wireframes'));
+    const response = await GET(new Request('http://localhost/api/sessions/search?q=wireframes'));
     expect(response.status).toBe(200);
     expect(
       (await response.json() as Array<{ id: string; matchedIn: string; snippet: string | null }>).map((r) => [

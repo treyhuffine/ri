@@ -10,7 +10,6 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { chromium } from 'playwright-core';
-import { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { API_KEY_ID_HEADER, API_KEY_SCOPE_HEADER } from '@/lib/auth/request-key';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
@@ -58,7 +57,7 @@ async function viaHome(teamId: string, rest: string, init: { method?: string; sc
   headers.set(API_KEY_ID_HEADER, 'personal-key');
   if (init.scope) headers.set(API_KEY_SCOPE_HEADER, init.scope);
   headers.set('cookie', 'ri_session=personal-secret');
-  const request = new NextRequest(url, { method: init.method ?? 'GET', headers, body: init.body });
+  const request = new Request(url, { method: init.method ?? 'GET', headers, body: init.body });
   const handler = (init.method ?? 'GET') === 'POST' ? POST : GET;
   return handler(request, { params: Promise.resolve({ teamId, path: url.pathname.split('/').slice(4).map(decodeURIComponent) }) });
 }

@@ -15,17 +15,16 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { NextRequest } from 'next/server';
 import { agentReplyMentions, fileToolCallNamed, getChatSessionWithExecution } from '@/lib/db/queries';
 import { executionResourcePolicy } from '@/lib/workspaces/access';
 import { findReplyImage } from '@/lib/sessions/reply-images';
 import { imageThumbnail, imageVersion } from '@/lib/attachments/image-thumbnail';
 import { sessionFileLocation } from '@/lib/sessions/file-location';
 
-export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const requested = request.nextUrl.searchParams.get('path');
+    const requested = new URL(request.url).searchParams.get('path');
     if (!requested) return Response.json({ error: 'Missing path parameter' }, { status: 400 });
 
     const session = getChatSessionWithExecution(id);
@@ -41,7 +40,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     );
     if (!image.ok) return Response.json({ error: image.error }, { status: image.status });
 
-    const thumbnail = request.nextUrl.searchParams.get('thumbnail') === '1';
+    const thumbnail = new URL(request.url).searchParams.get('thumbnail') === '1';
     const etag = `"${await imageVersion(image.file, thumbnail)}"`;
     const cacheHeaders = { ETag: etag, 'Cache-Control': 'private, no-cache' };
     if (request.headers.get('if-none-match') === etag) return new Response(null, { status: 304, headers: cacheHeaders });

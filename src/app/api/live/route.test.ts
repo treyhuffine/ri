@@ -5,7 +5,6 @@
  * refusing the page its one stream.
  */
 
-import { NextRequest } from 'next/server';
 import { afterEach, expect, it, vi } from 'vitest';
 
 const feeds = vi.hoisted(() => [] as Array<{ sessionId: string; after: string | null; options: unknown }>);
@@ -23,7 +22,7 @@ afterEach(() => {
 });
 
 async function open(sub: unknown) {
-  const response = await GET(new NextRequest(`http://home/api/live?sub=${encodeURIComponent(JSON.stringify(sub))}`));
+  const response = await GET(new Request(`http://home/api/live?sub=${encodeURIComponent(JSON.stringify(sub))}`));
   await response.body?.cancel();
   return response;
 }

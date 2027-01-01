@@ -11,17 +11,16 @@
  */
 
 import path from 'node:path';
-import { NextRequest } from 'next/server';
 import { getDevice, getWorkspace } from '@/lib/db/queries';
 import { PDF_FILE, pdfError, pdfResponse } from '@/lib/attachments/pdf-delivery';
 import { agentDeviceFor } from '@/lib/setups/run-on';
 import { isExistingDir } from '@/lib/terminal/owner';
 import { sanitizeRelPath } from '@/lib/workspaces/read-file';
 
-export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const requested = request.nextUrl.searchParams.get('path');
+    const requested = new URL(request.url).searchParams.get('path');
     if (!requested) return pdfError(400, 'Missing path parameter');
     if (!PDF_FILE.test(requested)) return pdfError(415, 'Only PDF files open here.');
 

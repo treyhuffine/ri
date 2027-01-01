@@ -9,14 +9,14 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { chromium } from 'playwright-core';
-import manifest from '../src/app/manifest';
+import { webAppManifest } from '../src/service/web-app-manifest';
 
 const repo = process.cwd();
 async function main() {
 let gatewayDown = false;
 const publicFiles = new Map([
   ['/notifications-sw.js', 'text/javascript'], ['/offline.html', 'text/html'],
-  ...manifest().icons!.map(icon => [icon.src, icon.type!] as [string, string]),
+  ...webAppManifest.icons.map(icon => [icon.src, icon.type] as [string, string]),
 ]);
 const server = http.createServer((request, response) => {
   void (async () => {
@@ -28,7 +28,7 @@ const server = http.createServer((request, response) => {
       response.end(await readFile(path.join(repo, 'public', url.pathname)));
     } else if (url.pathname === '/manifest.webmanifest') {
       response.setHeader('Content-Type', 'application/manifest+json');
-      response.end(JSON.stringify(manifest()));
+      response.end(JSON.stringify(webAppManifest));
     } else if (url.pathname.startsWith('/api/')) {
       response.setHeader('Content-Type', 'application/json');
       response.end(JSON.stringify({ private: 'private-api-fixture' }));

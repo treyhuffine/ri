@@ -5,7 +5,6 @@
  * as the member, body revisions, and no AI anywhere.
  */
 
-import { NextRequest } from 'next/server';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '@/lib/api/client';
 import { apiErrorStatus } from '@/lib/api/error-status';
@@ -38,14 +37,10 @@ const ROUTES: Array<[RegExp, () => Promise<RouteModule>]> = [
 
 /** One request through the real proxy and, when it lets it through, the real route. */
 async function serve(input: string | URL | Request, init?: RequestInit): Promise<Response> {
-  const request = new NextRequest(input instanceof Request ? input.url : String(input), { ...init, signal: init?.signal ?? undefined });
+  const request = new Request(input instanceof Request ? input.url : String(input), { ...init, signal: init?.signal ?? undefined });
   const { proxy } = await import('@/proxy');
-  const auth = proxy(request);
-  if (auth.headers.get('x-middleware-next') !== '1') return auth;
-  const headers = new Headers(request.headers);
-  for (const [name, value] of auth.headers) {
-    if (name.startsWith('x-middleware-request-')) headers.set(name.slice('x-middleware-request-'.length), value);
-  }
+  const headers = proxy(request);
+  if (headers instanceof Response) return headers;
   const path = new URL(request.url).pathname;
   const route = ROUTES.find(([pattern]) => pattern.test(path));
   if (!route) return Response.json({ error: 'no route in this test' }, { status: 599 });
@@ -53,7 +48,7 @@ async function serve(input: string | URL | Request, init?: RequestInit): Promise
   const handler = mod[request.method as 'GET' | 'POST'];
   if (!handler) return Response.json({ error: 'method' }, { status: 405 });
   const params = Promise.resolve({ fileName: route[0].exec(path)?.[1] ?? '' });
-  return handler(new NextRequest(request, { headers }), { params });
+  return handler(new Request(request, { headers }), { params });
 }
 
 async function post(path: string, body: unknown, token?: string): Promise<Response> {

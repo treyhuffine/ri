@@ -1,5 +1,5 @@
 /**
- * Builds the Vite interface into `dist/interface/<build>/`, where `<build>` is
+ * Builds the interface into `dist/interface/<build>/`, where `<build>` is
  * a hash of what's in it (docs/vite-interface.md). Each build has an address of
  * its own, so a tab opened on one keeps loading its own files after the next.
  * `dist/interface/current` names the one a Home that starts now serves.
@@ -23,7 +23,7 @@ const katexFonts = normalizePath(path.join(path.dirname(createRequire(import.met
 const KEEP_EARLIER = 2;
 
 /** Packages that only work on the Home. Reaching one means server code was about to ship to browsers. */
-const SERVER_PACKAGES = /^(next|better-sqlite3|sqlite-vec|drizzle-orm\/better-sqlite3|node-pty|ws|electron|@agentex\/[^/]+|@beamd\/cli)(\/|$)/;
+const SERVER_PACKAGES = /^(hono|@hono\/node-server|better-sqlite3|sqlite-vec|drizzle-orm\/better-sqlite3|node-pty|ws|electron|@agentex\/[^/]+|@beamd\/cli)(\/|$)/;
 
 /**
  * Fails the build when the interface's own code reaches the server, naming the import.
@@ -62,7 +62,6 @@ export function shared(root, mode = 'production') {
     logLevel: 'warn',
     resolve: {
       alias: [
-        { find: /^@\/lib\/navigation(\/link)?$/, replacement: `${root}/src/lib/navigation/browser.tsx` },
         { find: /^@\//, replacement: `${root}/src/` },
         // Tailwind writes KaTeX's stylesheet into ours, and its font addresses stay relative to the package.
         { find: /^fonts\/(?=KaTeX_)/, replacement: `${katexFonts}/` },
@@ -75,7 +74,7 @@ export function shared(root, mode = 'production') {
   };
 }
 
-/** 'use client' is for Next. A module loaded both ways is only a missed split. @type {import('rolldown').InputOptions['onwarn']} */
+/** Packages mark their own code 'use client', which means nothing here. A module loaded both ways is only a missed split. @type {import('rolldown').InputOptions['onwarn']} */
 const onwarn = (warning, warn) => {
   if (warning.code !== 'MODULE_LEVEL_DIRECTIVE' && warning.code !== 'INEFFECTIVE_DYNAMIC_IMPORT') warn(warning);
 };
@@ -142,7 +141,7 @@ export async function buildInterface(checkout = repo) {
         outDir: staging,
         assetsDir: '',
         manifest: 'manifest.json',
-        // The browsers Next builds for.
+        // The browsers Ri supports.
         target: ['chrome111', 'edge111', 'firefox111', 'safari16.4'],
         reportCompressedSize: false,
         chunkSizeWarningLimit: Infinity,
@@ -201,7 +200,7 @@ if (invoked) {
   // Vite believes this over the mode it's given, and the live server and an agent's shell can have another value.
   process.env.NODE_ENV = 'production';
   buildInterface(process.argv[2]).then(
-    ({ id, files }) => console.info(`Vite interface ${id} built: ${files} files.`),
+    ({ id, files }) => console.info(`Interface ${id} built: ${files} files.`),
     error => { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; },
     // Drawing an outline leaves the app's own timers running.
   ).finally(() => process.exit());

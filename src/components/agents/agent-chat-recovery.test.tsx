@@ -14,7 +14,7 @@ const h = vi.hoisted(() => ({
   composerMounts: 0, composerUnmounts: 0, drafts: new Map<string, string>(),
   newBodies: [] as unknown[],
 }));
-vi.mock('next/navigation', async () => {
+vi.mock('@/lib/navigation', async () => {
   const { useSyncExternalStore } = await import('react');
   const sub = (f: () => void) => { h.listeners.add(f); return () => h.listeners.delete(f); };
   const go = (u: string) => { h.url = new URL(u, h.url); for (const f of h.listeners) f(); };

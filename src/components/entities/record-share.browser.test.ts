@@ -84,7 +84,7 @@ beforeAll(async () => {
       '@/components/spaces/team-label': `export const TeamLabel=()=>null;`,
       '@/hooks/use-default-selection': `export const useDefaultSelection=()=>({harness:'claude',model:'opus',effort:'high',variant:null});export const useSetDefaultSelection=()=>({mutate(){}});`,
       '@/hooks/use-harness-models': `export const useHarnessModels=()=>({models:[{id:'opus',label:'Opus'}]});export const useRefreshHarnessModels=()=>({mutate(){}});export const harnessModelsQueryOptions=()=>({queryKey:['models'],queryFn:async()=>({models:[]})});`,
-      'next/navigation': `export const useRouter=()=>({push:url=>window.opened.push('page:'+url),back(){}});export const useSearchParams=()=>new URLSearchParams(location.search);export const usePathname=()=>'/';`,
+      '@/lib/navigation': `export const useRouter=()=>({push:url=>window.opened.push('page:'+url),back(){}});export const useSearchParams=()=>new URLSearchParams(location.search);export const usePathname=()=>'/';`,
     };
     for (const [name, contents] of Object.entries(modules)) {
       const escaped = name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');

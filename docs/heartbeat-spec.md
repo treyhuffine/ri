@@ -49,7 +49,7 @@ A new sentinel id in `src/lib/triggers/reserved.ts`:
 heartbeat: '00000000-0000-0000-0000-000000000005',
 ```
 
-It's seeded at boot, only if missing, by `ensureHeartbeatTrigger()` (new, in `src/lib/heartbeat/trigger.ts`). That's called from `instrumentation.ts` next to `ensureMorningDeckTrigger()` and `ensureStreamTriageTriggers()`. It never flips `enabled` on an existing row, so turning it off survives restarts.
+It's seeded at boot, only if missing, by `ensureHeartbeatTrigger()` (new, in `src/lib/heartbeat/trigger.ts`). That's called from `src/service/startup.ts` next to `ensureMorningDeckTrigger()` and `ensureStreamTriageTriggers()`. It never flips `enabled` on an existing row, so turning it off survives restarts.
 
 | Setting | Field | Default | Editable |
 |---|---|---|---|

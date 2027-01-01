@@ -11,7 +11,7 @@ vi.mock('@/hooks/use-results', () => ({
   useInfiniteResults: (input: unknown) => { lists.pages(input); return { data: { pages: state.pages }, isPending: false, error: null }; },
 }));
 vi.mock('@/components/chat-ui/handoffs/result-renderer', () => ({ ResultRenderer: () => createElement('span', null, 'Shared handoff renderer') }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/contexts/dashboard-context', () => ({ useDashboard: () => ({ theme: 'light', themePreference: 'light', setThemePreference: vi.fn(), openAreasList: vi.fn() }) }));
 vi.mock('@/components/tasks/task-list', () => ({ TaskList: () => null }));
 vi.mock('@/components/notes/note-list', () => ({ NoteList: () => null }));

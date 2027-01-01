@@ -16,7 +16,6 @@ import { servicePaths } from '../src/lib/service/paths';
 import { redactServiceLine } from '../src/lib/service/logging';
 import { digestFile } from '../src/lib/service/runtime-manifest';
 import { PAIRING_TOKEN_FRAGMENT_KEY } from '../src/constants/app';
-import { copyNextVectorExtension } from './package-files.mjs';
 import type { HarnessAuthResponse } from '../src/lib/server/operations/harness/auth';
 import { openedNoteTitle } from './renderer-locators';
 
@@ -56,12 +55,7 @@ const install = async (candidate = installer) => {
     fs.renameSync(`${archive}.new`, archive);
     fs.cpSync(path.join(repository, 'dist/desktop'), path.join(installation, 'resources/server/dist/desktop'), { recursive: true });
     const server = path.join(installation, 'resources/server');
-    const sdk = path.join(server, '.next-desktop/node_modules/@agentex');
-    for (const directory of [path.join(server, 'node_modules/@agentex/agent'), ...fs.readdirSync(sdk).filter(name => name.startsWith('agent-')).map(name => path.join(sdk, name))]) {
-      fs.copyFileSync(require.resolve('@agentex/agent/utils/binary'), path.join(directory, 'dist/utils/binary.js'));
-    }
-    // Exercise the current packaging layout while reusing the web build.
-    copyNextVectorExtension(server);
+    fs.copyFileSync(require.resolve('@agentex/agent/utils/binary'), path.join(server, 'node_modules/@agentex/agent/dist/utils/binary.js'));
     await run(path.join(installation, 'resources/node/node.exe'), [path.join(repository, 'desktop/native-probe.mjs')], {
       cwd: path.join(installation, 'resources/server'), windowsHide: true, timeout: 125_000,
     });

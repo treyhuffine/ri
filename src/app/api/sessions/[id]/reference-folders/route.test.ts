@@ -7,7 +7,6 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { setUpAgentOn } from '@/test/fixtures/setups';
@@ -37,7 +36,7 @@ afterEach(async () => {
 
 async function picker(chatId: string) {
   const { GET } = await import('./route');
-  const res = await GET(new NextRequest(`http://home/api/sessions/${chatId}/reference-folders`), { params: Promise.resolve({ id: chatId }) });
+  const res = await GET(new Request(`http://home/api/sessions/${chatId}/reference-folders`), { params: Promise.resolve({ id: chatId }) });
   return ((await res.json()) as { referenceFolders: Array<Record<string, unknown>> }).referenceFolders;
 }
 

@@ -1,4 +1,3 @@
-import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const queries = vi.hoisted(() => ({ registerWebPushSubscription: vi.fn(), getWebPushSubscriptionByEndpoint: vi.fn(), deleteWebPushSubscriptionForUser: vi.fn(), listNotificationChannels: vi.fn() }));
 vi.mock('@/lib/db/queries', () => queries);
@@ -9,7 +8,7 @@ import { POST as status } from './status/route';
 import { defaultChannelEvents } from '@/lib/notifications/events';
 
 const subscription = { endpoint: 'https://push.example/private-endpoint', keys: { p256dh: 'public-key', auth: 'secret-auth' } };
-const request = (body: unknown) => new NextRequest('https://ri.example/api/notifications/web-push', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+const request = (body: unknown) => new Request('https://ri.example/api/notifications/web-push', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
 beforeEach(() => {
   vi.resetAllMocks();
   queries.registerWebPushSubscription.mockReturnValue(true);
@@ -77,7 +76,7 @@ describe('browser push routes', () => {
   });
   it.each([subscribe, unsubscribe, status])('bounds bodies and handles invalid JSON without echoing input', async handler => {
     expect((await handler(request({ junk: 'x'.repeat(9000) }))).status).toBe(413);
-    const malformed = new NextRequest('https://ri.example/api/notifications/web-push', { method: 'POST', body: '{secret' });
+    const malformed = new Request('https://ri.example/api/notifications/web-push', { method: 'POST', body: '{secret' });
     const response = await handler(malformed); expect(response.status).toBe(400); expect(await response.text()).not.toContain('{secret');
   });
   it('requires keys for endpoint status and does not accept arbitrary deletion shapes', async () => {

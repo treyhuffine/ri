@@ -47,7 +47,7 @@ const STUBS = `
   }
 `;
 const stubs: Plugin = { name: 'stubs', setup(api) {
-  api.onResolve({ filter: /^(next\/navigation|@\/components\/dashboard\/(content-panel|panel-layout)|@\/components\/(agents\/agent-beside-chat|documents\/documents-page))$/ }, () => ({ path: 'stubs', namespace: 'stubs' }));
+  api.onResolve({ filter: /^(@\/lib\/navigation|@\/components\/dashboard\/(content-panel|panel-layout)|@\/components\/(agents\/agent-beside-chat|documents\/documents-page))$/ }, () => ({ path: 'stubs', namespace: 'stubs' }));
   api.onLoad({ filter: /.*/, namespace: 'stubs' }, () => ({ contents: STUBS, loader: 'tsx', resolveDir: process.cwd() }));
 } };
 

@@ -108,7 +108,6 @@ export function NativePage({ view, hidden, picking, recording, children }: {
   const front = view.state?.tabs.find(tab => tab.id === view.state?.activeTabId);
   return (
     <div ref={space} className="ri-browser-page" data-native-page>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
       {picture && !hidden && <img src={picture.image.src} alt="" className="absolute inset-x-0 top-0 w-full" />}
       {children}
       {picking && aside && <PickHere key={front?.id} view={view} picture={picture} picking={picking} url={front?.url ?? ''} title={front?.title ?? ''} />}

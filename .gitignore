@@ -27,18 +27,12 @@ code-archive
 # testing
 /coverage
 
-# next.js
-/.next/
-/.next-verify/
-/.next-ws-dev/
-/.next-smoke/
-/.next-bundle-audit/
-/.next-desktop/
-/.next-desktop-dev/
-# Any other Next build folder (NEXT_DIST_DIR=.next-<name> for a second dev
-# server). Tailwind scans every file git doesn't ignore, and a build cache's
-# binary files turn into garbage classes that break every dev server's CSS.
-/.next-*/
+# Left over from when Ri was built with Next.js. Tailwind scans every file git
+# doesn't ignore, and these hold text that turns into broken classes.
+/.next*/
+/next-env.d.ts
+
+# builds
 /.electron-demo/
 /out/
 .turbo
@@ -70,13 +64,9 @@ yarn-error.log*
 
 # vercel
 .vercel
-/.next-plugin-ready/
 
 # typescript
 *.tsbuildinfo
-# Custom NEXT_DIST_DIR builds get their own generated route configuration.
-/tsconfig.next-*.json*
-next-env.d.ts
 .reference/
 
 .gstack/

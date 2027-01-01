@@ -6,6 +6,7 @@ import { permitsCookieMutation } from '@/lib/auth/request-origin';
 import { SESSION_CHAT_HEADER, API_KEY_ID_HEADER, API_KEY_SCOPE_HEADER, CALLER_LOCATION_HEADER, FORWARDED_KEY_HEADERS, MEMBER_ID_HEADER, MEMBER_ROLE_HEADER } from '@/lib/auth/request-key';
 import { isTeamAuthority } from '@/lib/home/authority';
 import { teamCallerFor, teamSessionCookieName } from '@/lib/team/credential';
+import { readCookie } from '@/lib/auth/cookies';
 import { SESSION_COOKIE_NAME } from '@/lib/auth/session';
 import { isSessionToken } from '@/lib/auth/session-token';
 import { getHome, isWorkerApiKey, touchApiKey } from '@/lib/db/queries';
@@ -29,8 +30,7 @@ export function permitsWebSocketOrigin(request: Request): boolean {
 function cookieToken(headers: Headers): string | null {
   // A team's session cookie has its own name (src/lib/team/credential.ts).
   const name = isTeamAuthority() ? teamSessionCookieName() : SESSION_COOKIE_NAME;
-  const raw = headers.get('cookie')?.split(';').map(part => part.trim()).find(part => part.startsWith(`${name}=`));
-  try { return raw ? decodeURIComponent(raw.slice(name.length + 1)) : null; } catch { return null; }
+  return readCookie(headers, name);
 }
 
 /** In a team, only a member's sign-in opens a connection, and it acts as that member. */

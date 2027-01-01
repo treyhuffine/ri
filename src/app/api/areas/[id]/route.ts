@@ -1,4 +1,3 @@
-import type { NextRequest } from 'next/server';
 import { getArea, updateArea } from '@/lib/db/queries';
 import type { UpdateAreaInput } from '@/db/types';
 import { withCompression } from '@/lib/api/compression';
@@ -8,7 +7,7 @@ import { withCompression } from '@/lib/api/compression';
 export const GET = withCompression(handleGET);
 
 async function handleGET(
-  _request: NextRequest,
+  _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
@@ -27,7 +26,7 @@ async function handleGET(
 }
 
 export async function PATCH(
-  request: NextRequest,
+  request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {

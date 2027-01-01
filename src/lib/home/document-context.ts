@@ -21,7 +21,7 @@ export interface DocumentContext {
   };
 }
 
-/** The same answer for both interfaces: Next's layout, and the page the Home writes for Vite's. */
+/** What the page the Home writes carries about whose it is (`src/service/interface.ts`). */
 export async function documentContext(
   headers: Pick<Headers, 'get'>,
   { team, space }: { team: boolean; space: SpacePage | null },

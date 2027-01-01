@@ -1,9 +1,8 @@
-import type { NextRequest } from 'next/server';
 import { requireWorker } from '@/lib/workers/route-auth';
 import { getWorkerCommand, agentMessageAdmission } from '@/lib/db/queries';
 
 /** Live check after device preparation, immediately before native acceptance. */
-export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
   const worker = requireWorker(request.headers);
   if (worker instanceof Response) return worker;

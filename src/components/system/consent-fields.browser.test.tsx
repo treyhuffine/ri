@@ -1,63 +1,45 @@
-/** The real server-built consent form, with no React hydration. */
+/** The consent form an app's request shows, as the form itself sends it. */
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import { browserFixture } from "@/test/fixtures/browser-fixture";
-import type { AuthorizeRequest } from "@/lib/oauth/flow";
-
-vi.mock("@/lib/integrations/hub/consent", () => ({
-  hubConsentFor: async () => ({
-    accounts: [
-      {
-        connectionId: "account",
-        toolkitId: "mail",
-        service: "Mail",
-        account: "demo@example.test",
-        tools: [
-          { name: "read_mail", description: "Read mail", requested: true },
-          {
-            name: "send_mail",
-            description: "Send mail",
-            requested: false,
-            asks: true,
-          },
-        ],
-      },
-    ],
-    services: [{ name: "tasks", description: "Read tasks", requested: true }],
-  }),
-}));
-vi.mock("@/lib/oauth/issuer", () => ({
-  OAUTH_PATHS: { decide: "/api/oauth/authorize" },
-}));
-vi.mock("@/lib/oauth/consent", () => ({
-  consentCopy: () => ({ origin: "From example.test" }),
-  consentFields: () => [
-    ["client_id", "sample-client"],
-    ["state", "sample-state"],
-  ],
-}));
 import { OAUTH_PATHS } from "@/lib/oauth/issuer";
-import { HubConsent } from "@/app/oauth/authorize/hub-consent";
+import { HubConsent } from "@/components/oauth/hub-consent";
 import { testTimeouts } from '@/test/fixtures/browser-timeouts';
 
 let fixture: Awaited<ReturnType<typeof browserFixture>>;
 let html: string;
 beforeAll(async () => {
-  const request = {
-    client: {
-      id: "sample-client",
-      name: "Sample app",
-      clientUri: "https://example.test",
-    },
-    audience: "hub",
-    scope: null,
-  } as AuthorizeRequest;
   html = renderToStaticMarkup(
-    await HubConsent({
-      request,
-      params: new URLSearchParams(),
-      issuer: "https://ri.example.test",
-    }),
+    <HubConsent
+      view={{
+        show: "hub",
+        name: "Sample app",
+        runsAt: "example.test",
+        origin: "From example.test",
+        purpose: null,
+        action: OAUTH_PATHS.decide,
+        host: "ri.example.test",
+        fields: [
+          ["client_id", "sample-client"],
+          ["state", "sample-state"],
+        ],
+        options: {
+          accounts: [
+            {
+              connectionId: "account",
+              toolkitId: "mail",
+              service: "Mail",
+              account: "demo@example.test",
+              tools: [
+                { name: "read_mail", description: "Read mail", requested: true, asks: false },
+                { name: "send_mail", description: "Send mail", requested: false, asks: true },
+              ],
+            },
+          ],
+          services: [{ name: "list_tasks", tool: "list_tasks", description: "Read tasks", write: false, requested: true }],
+        },
+      }}
+    />,
   );
   fixture = await browserFixture("", [], { css: true });
 }, 120_000);
@@ -65,7 +47,7 @@ afterAll(async () => {
   await fixture?.close();
 });
 for (const theme of ["light", "dark"])
-  it(`keeps native consent controls and submission before hydration (${theme})`, async () => {
+  it(`keeps native consent controls and submission (${theme})`, async () => {
     const page = await fixture.browser.newPage({
       viewport: { width: 900, height: 1100 },
     });
@@ -120,7 +102,7 @@ for (const theme of ["light", "dark"])
         ["client_id", "sample-client"],
         ["state", "sample-state"],
         ["tool:account", "send_mail"],
-        ["service", "tasks"],
+        ["service", "list_tasks"],
         ["decision", "deny"],
       ]);
     } finally {

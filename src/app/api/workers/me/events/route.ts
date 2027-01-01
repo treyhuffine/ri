@@ -5,7 +5,6 @@
  * from there: a replay is skipped, and a gap stops the batch.
  */
 
-import type { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { getAckedEventSeq, setAckedEventSeq } from '@/lib/db/queries';
 import { applyWorkerEvents } from '@/lib/executor/apply';
@@ -37,7 +36,7 @@ const body = z.object({
   gone: z.number().int().nonnegative().optional(),
 });
 
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
   const read = await readWorkerBody(request);
   if (read instanceof Response) return read;
   // After the last await, and nothing awaits from here to the writes.

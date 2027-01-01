@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 import { DESKTOP_NOTIFICATION_AGE_MS, desktopNotificationPath } from './desktop-contract';
 import type { NotificationEvent } from './types';
 
@@ -30,7 +29,7 @@ beforeEach(async () => {
 });
 afterAll(async () => { (await import('@/lib/db')).resetDb(); vi.unstubAllEnvs(); fs.rmSync(base, { recursive: true, force: true }); });
 const since = () => new Date(Date.now() - 86400000).toISOString();
-const request = (body?: unknown, owner = 'owner', capability = 'private-desktop-capability') => new NextRequest('https://localhost/api/desktop/notifications', {
+const request = (body?: unknown, owner = 'owner', capability = 'private-desktop-capability') => new Request('https://localhost/api/desktop/notifications', {
   method: body === undefined ? 'GET' : 'POST', headers: { authorization: `Bearer ${owner}`, 'x-ri-desktop-client': capability, 'content-type': 'application/json' },
   ...(body === undefined ? {} : { body: JSON.stringify(body) }),
 });

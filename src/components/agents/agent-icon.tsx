@@ -73,7 +73,6 @@ export function AgentPicture({
   return (
     <span className={cn('relative flex items-center justify-center flex-shrink-0', dims.box, className)}>
       {image ? (
-        // eslint-disable-next-line @next/next/no-img-element
         <img src={image} alt="" className={cn('rounded-md object-cover', dims.box)} />
       ) : emoji ? (
         <span className={cn('leading-none', dims.emoji)} aria-hidden>

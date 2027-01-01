@@ -239,7 +239,6 @@ function PreviewHeader({
         aria-hidden
       >
         {iconImage ? (
-          // eslint-disable-next-line @next/next/no-img-element
           <img src={iconImage} alt="" className="w-7 h-7 rounded-md object-cover" />
         ) : iconEmoji ? (
           <span className="text-base leading-none">{iconEmoji}</span>

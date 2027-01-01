@@ -67,7 +67,6 @@ function FallbackIcon({ target }: { target: OpenTarget }) {
 function AppIcon({ app }: { app: { target: OpenTarget; iconDataUrl: string | null } }) {
   if (app.iconDataUrl) {
     return (
-      // eslint-disable-next-line @next/next/no-img-element
       <img
         src={app.iconDataUrl}
         alt=""

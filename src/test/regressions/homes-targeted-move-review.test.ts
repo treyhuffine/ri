@@ -11,7 +11,6 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { ensureHomeIdentity, resetHomeIdentityCache } from '@/lib/home/identity';
@@ -39,7 +38,7 @@ function workspace(name: string, cwd: string) {
 }
 async function patch(id: string, body: Record<string, unknown>) {
   const { PATCH } = await import('@/app/api/workspaces/[id]/route');
-  return PATCH(new NextRequest(`http://localhost:42999/api/workspaces/${id}`, {
+  return PATCH(new Request(`http://localhost:42999/api/workspaces/${id}`, {
     method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   }), { params: Promise.resolve({ id }) });
 }

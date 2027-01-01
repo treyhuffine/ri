@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import type { NextRequest } from 'next/server';
 import type {
   SkillCommandDescriptor,
   RuntimeCommandInventory,
@@ -71,8 +70,8 @@ function descriptor(overrides: Partial<SkillCommandDescriptor> = {}): SkillComma
   };
 }
 
-function makeRequest(): NextRequest {
-  return new Request('http://localhost/api/sessions/sess-1/slash-commands') as unknown as NextRequest;
+function makeRequest(): Request {
+  return new Request('http://localhost/api/sessions/sess-1/slash-commands') as unknown as Request;
 }
 
 function makeParams(id: string = SESSION_ID) {

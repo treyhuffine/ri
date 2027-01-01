@@ -15,7 +15,6 @@ export const tabName = (tab: BrowserViewTab) => tab.title || tab.url.replace(/^h
 export function TabIcon({ tab, loading }: { tab: BrowserViewTab; loading: boolean }) {
   if (loading) return <Loader2 className="ri-browser-icon animate-spin motion-reduce:animate-none" aria-hidden />;
   // A site's own icon, fetched by the browser that has the page open.
-  // eslint-disable-next-line @next/next/no-img-element
   if (tab.icon) return <img src={tab.icon} alt="" className="ri-browser-icon" />;
   return <Globe className="ri-browser-icon" aria-hidden />;
 }

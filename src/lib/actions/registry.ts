@@ -186,6 +186,7 @@ import { parseSkillRef, skillRef } from '@/lib/skills/locations';
 import { getSkillView, newSkill, skillsOverview } from '@/lib/skills/manage';
 import { createSkillShape, locationFrom, moveSkillShape, saveSkillShape } from '@/lib/skills/params';
 import path from 'node:path';
+import { runtimeRepository } from '@/lib/releases/runtime-identity';
 import { fetchLiveSignals, serverFetch, ServerResponseError } from './server-client';
 import { SESSION_CREDENTIAL_ENV, SESSION_CREDENTIAL_HEADER } from './session-credential';
 import { condenseEvents, derivePendingFromEvents } from './session-oversight';
@@ -353,9 +354,8 @@ const describe_schema = defineAction({
     'without arbitrary SQL access.',
   params: {},
   handler: () => {
-    // schema.ts is a small, self-contained file bundled with the app source.
-    // Path derived from this module's location so it works from any cwd.
-    const schemaPath = require.resolve('@/lib/db/schema');
+    // The source ships beside the server (SERVER_SOURCES in desktop/package-files.mjs).
+    const schemaPath = path.join(/* turbopackIgnore: true */ runtimeRepository(), 'src/lib/db/schema.ts');
     const src = fs.readFileSync(schemaPath, 'utf8');
     return { path: schemaPath, source: src };
   },

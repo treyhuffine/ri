@@ -559,7 +559,6 @@ function connectionRequest<T>(request: ConnectionSetupRequest, options: { root?:
   // the personal installation's (docs/homes-spec.md §9.1).
   if (options.root) {
     Object.assign(setupEnv, { RI_ROOT: options.root, RI_DESKTOP_ROOT: options.root, RI_DB_PATH: '', RI_CONFIG_DIR: '', RI_WORK_DIR: '', RI_DESKTOP_ASSOCIATED: '' });
-    if (mode === 'development') setupEnv.NEXT_DIST_DIR = '.next-desktop-team-dev';
   }
   return setupRequest<T>(process.env.RI_DESKTOP_NODE!, repo, setupEnv, request, options.timeoutMs);
 }
@@ -1550,7 +1549,7 @@ function startConnection() {
   const child = fork(path.join(repo, 'dist/desktop/backend.cjs'), [], { cwd: repo, execPath: process.env.RI_DESKTOP_NODE,
     execArgv: [], env, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
   backend = child;
-  // Next prints its browser pairing URL at boot. Desktop pairing happens over
+  // The server prints its browser pairing URL at boot. Desktop pairing happens over
   // private IPC, so avoid copying that credential into terminal/test logs.
   for (const [input, output] of [[backend.stdout, process.stdout], [backend.stderr, process.stderr]] as const) {
     if (input) createInterface({ input }).on('line', (line) => {

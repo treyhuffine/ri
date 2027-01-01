@@ -3,8 +3,7 @@ import type { Duplex } from 'node:stream';
 import type { AnyRouter } from '@trpc/server';
 import { SPACE_ID_PATTERN } from '@/lib/spaces/document';
 
-/** Published by Next instrumentation, so sockets use Next's domain runtime,
- * rather than a second bundled router in the custom HTTP host. */
+/** Published as the Home starts, for the HTTP server to hand sockets to. */
 export interface WebSocketRuntime {
   upgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void;
   close(): Promise<void>;

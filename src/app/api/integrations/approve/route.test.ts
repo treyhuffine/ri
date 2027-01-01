@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import type { NextRequest } from 'next/server';
 import type { ApprovalCheckInput } from '@integrations/engine';
 
 /**
@@ -39,7 +38,7 @@ function post(body: unknown, headers: Record<string, string> = {}): Promise<Resp
       method: 'POST',
       headers: { 'content-type': 'application/json', ...headers },
       body: JSON.stringify(body),
-    }) as unknown as NextRequest,
+    }) as unknown as Request,
   );
 }
 

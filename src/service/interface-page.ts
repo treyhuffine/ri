@@ -1,7 +1,7 @@
 /**
  * What the Home draws itself, without an interface (docs/vite-interface.md):
- * the `/interface` page, and the message a page shows when its interface can't
- * start. Both have to work with no build and no stylesheet, so the few colors
+ * the `/interface` page, the answer to a wrong address, and the message a page
+ * shows when its interface can't start. All have to work with no build and no stylesheet, so the few colors
  * and sizes they need from `src/styles/theme.css` and the Button are here.
  */
 import { APP_NAME } from '@/constants/app';
@@ -34,33 +34,39 @@ export const START_HELP = `${LOOK}<div id="${START_HELP_ID}" class="ri-plain" ro
 <script>(function(){var page=document.documentElement,help=document.getElementById('${START_HELP_ID}');if(page.hasAttribute('${FAILED_ATTRIBUTE}'))help.hidden=false;setTimeout(function(){if(!page.hasAttribute('${STARTED_ATTRIBUTE}'))help.hidden=false},20000)})()</script>`;
 
 export interface Choices {
-  /** `standard`, `next`, or the id of a version of the owner's own. */
+  /** `standard`, or the id of a version of the owner's own. */
   now: string;
-  /** Whether the standard one is Vite's, so Next's is another. */
-  previous: boolean;
   own: InterfaceChoice[];
   /** A folder to add, from the link `pnpm interface:dev` prints. */
   adding: { folder: string; problem?: string } | null;
 }
 
-/**
- * The way back when an interface can't show Settings, and where a link to a new
- * version leads. Nothing here needs an interface, or a script.
- */
-export function choicePage({ now, previous, own, adding }: Choices): string {
-  const row = (name: string, about: string, field: string, value: string, main = false) => `<li><div><strong>${escapeHtml(name)}</strong><span>${about}</span></div>${
-    field === 'use' && value === now ? '<span>In use</span>' : `<form method="post"><input type="hidden" name="${field}" value="${escapeHtml(value)}"><button class="button${main ? ' main' : ''}">Use</button></form>`}</li>`;
-  const added = adding && `<ul>${row(adding.folder.split(/[\\/]/).filter(Boolean).at(-1) ?? adding.folder, `<code>${escapeHtml(adding.folder)}</code>${
-    adding.problem ? `<span role="alert" style="color:var(--danger)">${escapeHtml(adding.problem)}</span>` : 'Your own version. It runs as you, so use code you trust.'}`, 'add', adding.folder, true)}</ul>`;
-  return `<!DOCTYPE html><html lang="en" class="dark"><head><meta charset="utf-8"><script>${APPEARANCE_SCRIPT}</script>
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Choose an interface · ${APP_NAME}</title><link rel="icon" href="/icon.svg" type="image/svg+xml">
+/** A page of the Home's own, in the app's look, for when there's no interface to draw one. */
+const plainPage = (title: string, main: string) => `<!DOCTYPE html><html lang="en" class="dark"><head><meta charset="utf-8"><script>${APPEARANCE_SCRIPT}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${title} · ${APP_NAME}</title><link rel="icon" href="/icon.svg" type="image/svg+xml">
 ${LOOK}<style>html{background:oklch(.985 .0012 264);color-scheme:light}html.dark{background:oklch(.145 .0028 264);color-scheme:dark}body{margin:0}
 main{box-sizing:border-box;max-width:29rem;margin:0 auto;padding:max(12vh,env(safe-area-inset-top)) 16px max(32px,env(safe-area-inset-bottom))}
 img{display:block;width:36px;height:36px;border-radius:9px}h1{margin:16px 0 2px;font-size:18px;line-height:1.3;font-weight:600}p{margin:0;color:var(--quiet)}
 ul{margin:20px 0 0;padding:0;list-style:none;border:1px solid var(--line);border-radius:12px;background:var(--pane)}li{display:flex;align-items:center;gap:12px;padding:12px 12px 12px 16px}li+li{border-top:1px solid var(--line)}
 li>div{flex:1;min-width:0}strong{display:block;font-weight:500}li span{display:block;color:var(--quiet);font-size:12px}code{display:block;font:11px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}form{margin:0}</style></head>
-<body class="ri-plain"><main><img src="/icon.svg" alt=""><h1>Choose an interface</h1><p>For this browser only. Your chats, tasks, and notes stay the same.</p>
-${added ?? ''}<ul>${row('Standard', `${APP_NAME}’s own screens.`, 'use', 'standard')}${previous ? row('Previous', 'The same screens, built the way they were before.', 'use', 'next') : ''}${
-  own.map(({ id, name, folder, about }) => row(name, `<code>${escapeHtml(folder)}</code>${escapeHtml(about)}`, 'use', id)).join('')}</ul>
-<p style="margin-top:20px"><a class="button" href="/">Open ${APP_NAME}</a></p></main></body></html>`;
+<body class="ri-plain"><main><img src="/icon.svg" alt=""><h1>${title}</h1>${main}<p style="margin-top:20px"><a class="button" href="/">Open ${APP_NAME}</a></p></main></body></html>`;
+
+/** What a wrong address gets. */
+export const missingPage = () => plainPage('Page not found', '<p>Nothing is at this address. It may have moved, or the link may be wrong.</p>');
+
+/** A checkout nobody has built yet. An installed Ri always has its screens. */
+export const unbuiltPage = () => plainPage('The screens aren’t built yet', `<p>Run this in ${APP_NAME}’s folder, then load this page again.</p><p><code>pnpm interface:build</code></p>`);
+
+/**
+ * The way back when an interface can't show Settings, and where a link to a new
+ * version leads. Nothing here needs an interface, or a script.
+ */
+export function choicePage({ now, own, adding }: Choices): string {
+  const row = (name: string, about: string, field: string, value: string, main = false) => `<li><div><strong>${escapeHtml(name)}</strong><span>${about}</span></div>${
+    field === 'use' && value === now ? '<span>In use</span>' : `<form method="post"><input type="hidden" name="${field}" value="${escapeHtml(value)}"><button class="button${main ? ' main' : ''}">Use</button></form>`}</li>`;
+  const added = adding && `<ul>${row(adding.folder.split(/[\\/]/).filter(Boolean).at(-1) ?? adding.folder, `<code>${escapeHtml(adding.folder)}</code>${
+    adding.problem ? `<span role="alert" style="color:var(--danger)">${escapeHtml(adding.problem)}</span>` : 'Your own version. It runs as you, so use code you trust.'}`, 'add', adding.folder, true)}</ul>`;
+  return plainPage('Choose an interface', `<p>For this browser only. Your chats, tasks, and notes stay the same.</p>
+${added ?? ''}<ul>${row('Standard', `${APP_NAME}’s own screens.`, 'use', 'standard')}${
+  own.map(({ id, name, folder, about }) => row(name, `<code>${escapeHtml(folder)}</code>${escapeHtml(about)}`, 'use', id)).join('')}</ul>`);
 }

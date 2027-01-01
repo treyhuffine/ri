@@ -1,4 +1,4 @@
-/** Source Electron + real Next dev sign-in, including a rejected request and
+/** Source Electron + real development server sign-in, including a rejected request and
  * retry without replacing the Home or restarting its healthy background owner. */
 import assert from 'node:assert/strict';
 import type { BrowserWindow } from 'electron';
@@ -36,14 +36,14 @@ void acceptance('development-viewer', async fixture => {
   const before = await serviceStatus();
   assert.equal(before?.phase, 'running');
   fixture.check('An HTTP 500 sign-in failure reports the server error without asking to pair again');
-  await setup.locator('#open').click();
+  // The app tries again by itself. Anyone quicker than that presses Try again.
   await waitForHome(page);
   await assertSameNativeWindow(fixture.app!, initialWindow);
   fixture.origin = new URL(page.url()).origin;
   const home = await api<{ id: string }>(page, '/api/home');
   assert(home.id);
   assert.equal((await serviceStatus())?.runId, before?.runId);
-  fixture.check('Retry signs in through the real dev API and cookie without replacing the running Home');
+  fixture.check('The app signs in again through the real dev API and cookie without replacing the running Home');
   await api(page, '/api/user-state', 'PATCH', { onboardedAt: new Date().toISOString() });
   await fixture.navigate('/');
   await page.locator('aside:visible').first().waitFor();

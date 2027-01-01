@@ -37,7 +37,6 @@ export function StreamAttachments({ attachments }: StreamAttachmentsProps) {
         }
         if (a.mimeType.startsWith('image/')) {
           return (
-            // eslint-disable-next-line @next/next/no-img-element
             <img
               key={a.fileName}
               src={url}

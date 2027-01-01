@@ -1,4 +1,4 @@
-import { NextRequest } from 'next/server';
+import { statusOf } from '@/test/fixtures/gate';
 import { Client } from '@modelcontextprotocol/client';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
@@ -30,20 +30,13 @@ afterEach(async () => {
   await home.cleanup();
 });
 
-function forwarded(auth: Response): Headers {
-  const headers = new Headers();
-  for (const [name, value] of auth.headers) {
-    if (name.startsWith('x-middleware-request-')) headers.set(name.slice('x-middleware-request-'.length), value);
-  }
-  return headers;
-}
 async function serve(input: string | URL | Request, init?: RequestInit): Promise<Response> {
-  const request = new NextRequest(input instanceof Request ? input : String(input), { ...init, signal: init?.signal ?? undefined });
+  const request = new Request(input instanceof Request ? input : String(input), { ...init, signal: init?.signal ?? undefined });
   const { proxy } = await import('@/proxy');
-  const auth = proxy(request);
-  if (auth.headers.get('x-middleware-next') !== '1') return auth;
+  const headers = proxy(request);
+  if (headers instanceof Response) return headers;
   const route = await import('@/app/api/home/[transport]/route');
-  return route[request.method as 'GET' | 'POST' | 'DELETE'](new NextRequest(request, { headers: forwarded(auth) }));
+  return route[request.method as 'GET' | 'POST' | 'DELETE'](new Request(request, { headers }));
 }
 async function connect(token: string, headers: Record<string, string> = {}) {
   const client = new Client({ name: 'outside-assistant', version: '1.0.0' });
@@ -57,9 +50,10 @@ async function settings(token = viewer) {
   const { proxy } = await import('@/proxy');
   const { createTRPCContext } = await import('@/lib/trpc/init');
   const { externalAiRouter } = await import('./router');
-  const request = new NextRequest(`${BASE}/api/trpc/externalAi.list`, { headers: { authorization: `Bearer ${token}`, origin: 'https://untrusted.example' } });
-  const auth = proxy(request);
-  return externalAiRouter.createCaller(createTRPCContext(new Request(request.url, { headers: forwarded(auth) })));
+  const request = new Request(`${BASE}/api/trpc/externalAi.list`, { headers: { authorization: `Bearer ${token}`, origin: 'https://untrusted.example' } });
+  const headers = proxy(request);
+  if (headers instanceof Response) throw new Error(`Refused with ${headers.status}`);
+  return externalAiRouter.createCaller(createTRPCContext(new Request(request.url, { headers })));
 }
 async function call(client: Client, name: string, args: Record<string, unknown> = {}) {
   // A tool the server never registered is refused at the protocol level (MCP SDK 2.x), not as a result.
@@ -146,14 +140,15 @@ it('refuses browser, WebSocket, team, files, NL MCP and administrative access', 
   const { token } = await (await settings()).create({ name: 'Outside' });
   const { proxy } = await import('@/proxy');
   for (const path of ['/api/trpc/tasks.list', '/api/trpc/externalAi.create', '/api/home/sse', '/api/mcp', '/api/team/mcp', '/api/attachments/example.txt', '/api/workers/me', '/api/settings/base-url']) {
-    const response = proxy(new NextRequest(`${BASE}${path}`, { headers: { authorization: `Bearer ${token}`, 'x-ri-api-key-scope': 'viewer' } }));
-    expect(response.status, path).toBe(403);
+    const response = proxy(new Request(`${BASE}${path}`, { headers: { authorization: `Bearer ${token}`, 'x-ri-api-key-scope': 'viewer' } }));
+    expect(statusOf(response), path).toBe(403);
   }
   const { POST } = await import('@/app/api/session/route');
-  expect((await POST(new NextRequest(`${BASE}/api/session`, { method: 'POST', headers: { authorization: `Bearer ${token}` } }))).status).toBe(401);
+  expect((await POST(new Request(`${BASE}/api/session`, { method: 'POST', headers: { authorization: `Bearer ${token}` } }))).status).toBe(401);
   const { createWebSocketContext } = await import('@/lib/trpc/ws-auth');
   expect(() => createWebSocketContext(new Request(BASE, { headers: { authorization: `Bearer ${token}` } }), {})).toThrow(expect.objectContaining({ code: 'FORBIDDEN' }));
-  await expect((await settings(token)).create({ name: 'Cannot mint another key' })).rejects.toThrow();
+  // It can't reach the settings at all, so it can't mint another key.
+  await expect(settings(token)).rejects.toThrow('Refused with 403');
 });
 
 it('revokes at the next request, even for an already initialized MCP client, and leaves other clients working', async () => {
@@ -227,8 +222,8 @@ it('refuses personal client management and personal-shaped keys on a team', asyn
     const stray = q.createApiKey({ role: 'ai_client', name: 'No member', memberId: null, deviceId: null });
     const { proxy } = await import('@/proxy');
     for (const path of [HOME_MCP_PATH, '/api/team/mcp']) {
-      const response = proxy(new NextRequest(`${BASE}${path}`, { headers: { authorization: `Bearer ${stray.token.plaintext}` } }));
-      expect(response.status).toBe(401);
+      const response = proxy(new Request(`${BASE}${path}`, { headers: { authorization: `Bearer ${stray.token.plaintext}` } }));
+      expect(statusOf(response)).toBe(401);
     }
   } finally { await team.cleanup(); }
 });

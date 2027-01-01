@@ -2,8 +2,7 @@
  * home: opening them, closing one, quitting with text still unsaved in every one,
  * and all of them coming back. Only native dialogs are controlled.
  * RI_DESKTOP_PACKAGE=... pnpm desktop:multi-window-smoke, or without a package
- * from source, after `pnpm desktop:build`. That uses the production build
- * `node desktop/launch.mjs --build-only` leaves, or Next's dev server without one. */
+ * from source, after `pnpm desktop:build`. */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,12 +19,9 @@ interface Dialogs { asked: { message: string; detail: string; buttons: string[];
 type NativeFixture = typeof globalThis & { riWindowDialogs: Dialogs };
 
 const source = !process.env.RI_DESKTOP_PACKAGE;
-const development = source && !fs.existsSync(path.resolve(__dirname, '../.next-desktop/BUILD_ID'));
 
 void acceptance('multi-window-smoke', async fixture => {
   let main = await fixture.launch();
-  // Next's dev server compiles every page and route the first time it's asked for, longer than a check waits.
-  if (development) await main.evaluate(async routes => { for (const route of routes) await fetch(route).catch(() => {}); }, ['/api/notes', '/api/tasks', '/notes', '/note/none', '/task/none', '/api/trpc/notes.get', '/']);
   const service = await serviceStatus();
   const database = path.join(fixture.root, 'data.db');
   const stored = (id: string) => {
@@ -278,4 +274,4 @@ void acceptance('multi-window-smoke', async fixture => {
   fixture.app = undefined; fixture.page = undefined;
   assert(stored(leftNote.id).includes('Typed as the other window crashed.'), 'Quitting after a crash lost another window’s text');
   fixture.check('Quit after the main window crashes still saves the others');
-}, { source, development }).catch(error => { console.error(error); process.exitCode = 1; });
+}, { source }).catch(error => { console.error(error); process.exitCode = 1; });

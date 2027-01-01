@@ -73,7 +73,7 @@ Apply asks through `message-queue-state.ts` too (`drainQueue`), never by
 importing `message-queue.ts`: the send path leads back to apply, and that
 loop, loaded as its own chunk, makes Turbopack's Windows production build
 panic. The queue gives its sender there when it loads
-(`provideQueueSender`), and the home's startup (`instrumentation.ts`) loads
+(`provideQueueSender`), and the home's startup (`src/service/startup.ts`) loads
 it, so the queue moves with no screen open.
 
 ## Messages with a time

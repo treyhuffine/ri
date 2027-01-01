@@ -2,11 +2,11 @@
 import '@/app/globals.css';
 import { lazy, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
-import { startNavigation } from '@/lib/navigation/browser';
+import { startNavigation } from '@/lib/navigation';
 import { currentSpaceId } from '@/lib/spaces/document';
 import { Interface, PAGES } from './interface';
 import { readPageContext, START_HELP_ID } from './page-context';
-import { PAGE_MODULES, routeFor, type PageModule } from './routes';
+import { LOADED_PAGES, PAGE_MODULES, routeFor, type PageModule } from './routes';
 
 const context = readPageContext();
 let drewOne = false;
@@ -30,11 +30,15 @@ async function load(page: PageModule) {
 const pages: Partial<Record<PageModule, ComponentType>> = {};
 for (const page of PAGE_MODULES) pages[page] = lazy(() => load(page));
 
-/** A team's space is a document of its own (src/lib/spaces/document.ts), so moving in or out of one loads it. */
+/**
+ * A team's space is a document of its own (src/lib/spaces/document.ts), so moving in or out of one
+ * loads it. So does a page the Home fills in.
+ */
 startNavigation(url => {
   const route = routeFor(url.pathname, context.team);
   if (!route) return null;
   if ('redirect' in route) return route.redirect;
+  if (LOADED_PAGES.has(route.page)) return null;
   return route.space === currentSpaceId() ? url.pathname + url.search + url.hash : null;
 });
 

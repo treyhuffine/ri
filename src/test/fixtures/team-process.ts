@@ -43,9 +43,8 @@ async function main(): Promise<void> {
         await turn.say('Fake provider completed the request.');
       });
     }
-    process.env.NEXT_RUNTIME = 'nodejs';
     // The actual server boot must migrate/recover before any test data writes.
-    await (await import('../../../instrumentation')).register();
+    await (await import('@/service/startup')).startHome();
   }
   const { ensureHomeIdentity } = await import('@/lib/home/identity');
   const { home } = ensureHomeIdentity();

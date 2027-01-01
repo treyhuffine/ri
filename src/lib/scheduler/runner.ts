@@ -1,6 +1,6 @@
 /**
  * Scheduler runner — owns the 60s tick, the boot recovery, and the
- * dispatch chokepoint. Started from `instrumentation.ts` once per Node
+ * dispatch chokepoint. Started from `src/service/startup.ts` once per Node
  * process; the tick is `unref`'d so a stuck trigger doesn't keep the
  * process alive at shutdown.
  *
@@ -96,8 +96,8 @@ function installSchedulerShutdownHooks(): void {
 }
 
 /**
- * Start the periodic tick. Idempotent — safe to call from
- * `instrumentation.ts` even on HMR re-init. Returns the running state's
+ * Start the periodic tick. Idempotent — `src/service/startup.ts`
+ * calls it once. Returns the running state's
  * `tickCount` so tests can wait for a known number of ticks.
  */
 export function startScheduler(): void {

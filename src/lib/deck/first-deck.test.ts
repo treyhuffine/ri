@@ -26,8 +26,7 @@ afterEach(async () => {
 
 async function openDeck(): Promise<{ id: string; framing: string | null; items: DeckItem[] } | null> {
   const { GET } = await import('@/app/api/deck/route');
-  const { NextRequest } = await import('next/server');
-  return (await GET(new NextRequest('http://127.0.0.1/api/deck'))).json();
+  return (await GET(new Request('http://127.0.0.1/api/deck'))).json();
 }
 
 async function addTasks(...titles: string[]): Promise<string[]> {
