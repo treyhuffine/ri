@@ -238,7 +238,7 @@ const value = (id: string, text: string) =>
   `(() => { const el = document.getElementById(${JSON.stringify(id)}); el.value = ${JSON.stringify(text)}; el.dispatchEvent(new Event('input')); return true; })()`;
 const click = (id: string) => `(() => { document.getElementById(${JSON.stringify(id)}).click(); return true; })()`;
 const text = (needle: string) => `document.body && document.body.innerText.includes(${JSON.stringify(needle)})`;
-const tasksReady = `document.querySelector('[aria-label="Task view"]') && document.body.textContent.includes('Assigned to me')`;
+const tasksReady = `document.documentElement.dataset.riAuthority === 'team' && [...document.querySelectorAll('button')].some(button => button.textContent.includes('Open board'))`;
 const localTeam = (url: URL) => url.protocol === 'https:' && url.hostname === 'localhost';
 
 /** Real renderer, shared entity sheet and native standard Team title bar. */
