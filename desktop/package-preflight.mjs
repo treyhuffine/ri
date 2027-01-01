@@ -49,3 +49,10 @@ export function macSigning({ platform = process.platform, release = false, share
   if (team && !identity.endsWith(`(${team})`)) throw new Error(`CSC_NAME "${identity}" isn't a Developer ID in the team APPLE_TEAM_ID names. Sign with that team's Developer ID, or fix APPLE_TEAM_ID.`);
   return { identity, codesignIdentity: `${DEVELOPER_ID_PREFIX}${identity}`, notarize: true, ...(env.CSC_KEYCHAIN ? { keychain: env.CSC_KEYCHAIN } : {}) };
 }
+
+/** A disposable Windows installer that upgrades a stable or prerelease build. */
+export function upgradeFixtureVersion(version) {
+  const core = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?$/.exec(version);
+  if (!core) throw new Error(`Not an installer version: ${version}`);
+  return `${core[1]}.${core[2]}.${Number(core[3]) + 1}`;
+}

@@ -62,4 +62,8 @@ See [Updates and channels](/docs/guides/updates) and [Keep Ri running on a compu
 
 ## Preview builds
 
-Alpha builds come from every change to Ri. They're for testing, sometimes broken, and they don't update themselves. Use them only if you want to try what's next and can install a newer one by hand.
+Try Ri's newest changes with [Ri Nightly](https://github.com/treyhuffine/ri/releases/tag/nightly). A new one comes out each night, once it has passed its tests and been installed on Mac, Windows, and Linux. When nothing changed or a test failed, the last good one stays.
+
+Ri Nightly replaces your normal Ri and uses your real data, including chats, agents, and sign-ins. [Back up first](/docs/guides/backups). An older version may not open data a newer one has changed.
+
+Nightlies are for testing and sometimes broken. See [Updates and channels](/docs/guides/updates) for how you get a newer one.

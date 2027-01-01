@@ -1,5 +1,6 @@
 function parts(version: string) {
-  const [core, pre] = version.split('-', 2);
+  const [core, ...suffix] = version.split('+', 1)[0].split('-');
+  const pre = suffix.join('-');
   return { numbers: core.split('.').map(Number), pre };
 }
 
@@ -13,5 +14,16 @@ export function compareVersions(a: string, b: string) {
   if (left.pre === right.pre) return 0;
   if (!left.pre) return 1;
   if (!right.pre) return -1;
-  return left.pre < right.pre ? -1 : 1;
+  const aParts = left.pre.split('.'), bParts = right.pre.split('.');
+  for (let i = 0; i < Math.max(aParts.length, bParts.length); i++) {
+    const a = aParts[i], b = bParts[i];
+    if (a === b) continue;
+    if (a === undefined) return -1;
+    if (b === undefined) return 1;
+    const aNumber = /^\d+$/.test(a), bNumber = /^\d+$/.test(b);
+    if (aNumber && bNumber) return Number(a) - Number(b);
+    if (aNumber !== bNumber) return aNumber ? -1 : 1;
+    return a < b ? -1 : 1;
+  }
+  return 0;
 }

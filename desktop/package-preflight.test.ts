@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { assertDesktopPackagingRuntime, DESKTOP_NODE_VERSION, macSigning } from './package-preflight.mjs';
+import { assertDesktopPackagingRuntime, DESKTOP_NODE_VERSION, macSigning, upgradeFixtureVersion } from './package-preflight.mjs';
 
 it.each(['darwin', 'linux'] as const)('supports both package architectures on %s using the pinned runtime', platform => {
   for (const arch of ['arm64', 'x64']) expect(() => assertDesktopPackagingRuntime({ platform, arch, nodeVersion: DESKTOP_NODE_VERSION })).not.toThrow();
@@ -110,4 +110,8 @@ describe('Mac signing', () => {
     expect(result.stderr).toContain('Notarizing with an Apple ID needs APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID');
     expect(result.stdout + result.stderr).not.toContain('PACKAGING_SIDE_EFFECT_BEFORE_PREFLIGHT');
   });
+});
+
+it.each([['0.1.11', '0.1.12'], ['0.1.12-nightly.20270101.9', '0.1.13']])('makes a valid higher Windows upgrade fixture for %s', (version, expected) => {
+  expect(upgradeFixtureVersion(version)).toBe(expected);
 });

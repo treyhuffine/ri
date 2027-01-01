@@ -1,14 +1,8 @@
 /**
- * The rolling alpha release (docs/alpha-builds.md). After an alpha run on main, each
- * platform that passed replaces its files on one pre-release tagged `alpha`, under a
- * name without the version, so its download link never changes. A platform that
- * didn't pass keeps its previous file, and the notes say which one is older.
- * SHA256SUMS and downloads.json (the website's manifest, desktop/release-downloads.mjs)
- * describe every file on the release, whichever run built it.
- *
- *   node desktop/alpha-release.mjs <downloaded artifacts folder>
- *
- * Runs in the alpha workflow with GH_TOKEN and the usual GITHUB_* variables.
+ * Publish Ri Nightly to the rolling `nightly` pre-release (docs/alpha-builds.md).
+ * Scheduled main runs must pass Checks and all five installer lifecycle jobs.
+ * Stable names keep download links working. Legacy alpha is never changed.
+ * Run: node desktop/alpha-release.mjs <downloaded artifacts folder>
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,17 +12,17 @@ import { fileEntry, manifest, sha256File, sha256sums } from './release-downloads
 
 /** Each alpha target, its build artifact, and the fixed names its installers are published under. */
 export const PLATFORMS = [
-  { target: 'macos-arm64', label: 'Mac, Apple silicon', platform: 'darwin', arch: 'arm64', artifact: 'ri-alpha-darwin-arm64', files: [[/\.dmg$/, 'Ri-mac-arm64.dmg']] },
-  { target: 'macos-x64', label: 'Mac, Intel', platform: 'darwin', arch: 'x64', artifact: 'ri-alpha-darwin-x64', files: [[/\.dmg$/, 'Ri-mac-x64.dmg']] },
-  { target: 'windows-x64', label: 'Windows x64', platform: 'win32', arch: 'x64', artifact: 'ri-alpha-win32-x64', files: [[/^Ri-Setup-.+-x64\.exe$/, 'Ri-Setup-x64.exe']] },
-  { target: 'linux-x64', label: 'Linux x64', platform: 'linux', arch: 'x64', artifact: 'ri-alpha-linux-x64', files: [[/\.AppImage$/, 'Ri-linux-x64.AppImage'], [/\.deb$/, 'Ri-linux-x64.deb']] },
-  { target: 'linux-arm64', label: 'Linux arm64', platform: 'linux', arch: 'arm64', artifact: 'ri-alpha-linux-arm64', files: [[/\.AppImage$/, 'Ri-linux-arm64.AppImage'], [/\.deb$/, 'Ri-linux-arm64.deb']] },
+  { target: 'macos-arm64', os: 'macos-15', label: 'Mac, Apple silicon', platform: 'darwin', arch: 'arm64', artifact: 'ri-alpha-darwin-arm64', files: [[/\.dmg$/, 'Ri-Nightly-mac-arm64.dmg']] },
+  { target: 'macos-x64', os: 'macos-15-intel', label: 'Mac, Intel', platform: 'darwin', arch: 'x64', artifact: 'ri-alpha-darwin-x64', files: [[/\.dmg$/, 'Ri-Nightly-mac-x64.dmg']] },
+  { target: 'windows-x64', os: 'windows-2025', label: 'Windows x64', platform: 'win32', arch: 'x64', artifact: 'ri-alpha-win32-x64', files: [[/^Ri-Setup-.+-x64\.exe$/, 'Ri-Nightly-Setup-x64.exe']] },
+  { target: 'linux-x64', os: 'ubuntu-22.04', label: 'Linux x64', platform: 'linux', arch: 'x64', artifact: 'ri-alpha-linux-x64', files: [[/\.AppImage$/, 'Ri-Nightly-linux-x64.AppImage'], [/\.deb$/, 'Ri-Nightly-linux-x64.deb']] },
+  { target: 'linux-arm64', os: 'ubuntu-22.04-arm', label: 'Linux arm64', platform: 'linux', arch: 'arm64', artifact: 'ri-alpha-linux-arm64', files: [[/\.AppImage$/, 'Ri-Nightly-linux-arm64.AppImage'], [/\.deb$/, 'Ri-Nightly-linux-arm64.deb']] },
 ];
 
 /** The platforms whose build job passed in this run, from the run's jobs list. */
 export function passedPlatforms(jobs) {
   const passed = new Set(jobs.filter(job => job.conclusion === 'success').map(job => job.name));
-  return PLATFORMS.filter(platform => passed.has(`Alpha ${platform.target}`));
+  return PLATFORMS.filter(platform => passed.has(`Nightly ${platform.target}`));
 }
 
 /** What a platform's build job recorded beside its files (release-downloads.mjs build):
@@ -53,7 +47,7 @@ export function stage(platform, artifacts, out) {
 }
 
 // Which build each platform's file came from, kept in the notes where the page doesn't show it.
-const STATE = /<!-- alpha-builds (\{.*?\}) -->/;
+const STATE = /<!-- nightly-builds (\{.*?\}) -->/;
 export const readBuilds = body => JSON.parse(body?.match(STATE)?.[1] ?? '{}');
 
 /**
@@ -80,7 +74,7 @@ export function alphaDownloads({ builds, local, assets, version, commit, publish
       }));
     }
   }
-  const downloads = manifest({ channel: 'alpha', version, commit, publishedAt, notesUrl: `${server}/${repo}/releases/tag/${tag}`, files });
+  const downloads = manifest({ channel: 'nightly', version, commit, publishedAt, notesUrl: `${server}/${repo}/releases/tag/${tag}`, files });
   return { downloads, sums: sha256sums(downloads.files) };
 }
 
@@ -93,25 +87,25 @@ export function releaseNotes({ builds, commit, server, repo, tag }) {
   const date = Object.values(builds).find(build => build.commit === commit)?.date;
   const rows = PLATFORMS.map(platform => {
     const build = builds[platform.target];
-    if (!build) return `| ${platform.label} | Not built yet | | | |`;
+    if (!build) return `| ${platform.label} | Not built yet | | | | |`;
     const links = platform.files.map(([, name]) => `[${name}](${base}/releases/download/${tag}/${name})`).join('<br>');
-    return `| ${platform.label} | ${links} | ${short(build.commit)} | ${longDate(build.date)} | [#${build.number}](${base}/actions/runs/${build.run}) |`;
+    return `| ${platform.label} | ${links} | ${short(build.commit)} | ${longDate(build.date)} | [#${build.number}](${base}/actions/runs/${build.run}) | ${build.installerChecked === true ? 'Passed' : build.installerChecked === false ? 'Not run' : 'Not recorded'} |`;
   });
   const macs = PLATFORMS.filter(platform => platform.platform === 'darwin' && builds[platform.target]);
   const unnotarized = macs.filter(platform => !builds[platform.target].notarized);
   const opening = 'Open the DMG and drag Ri into Applications, then open Ri.';
   const mac = macs.length && !unnotarized.length
     ? `**Mac.** ${opening} Ri needs macOS 13.5 or newer.`
-    : `**Mac.** ${opening} ${!macs.length || unnotarized.length === macs.length ? 'Alpha builds are' : `The ${unnotarized[0].label} build is`} not notarized by Apple, so macOS blocks the first launch. Open System Settings, then Privacy & Security, and choose Open Anyway. Ri needs macOS 13.5 or newer.`;
+    : `**Mac.** ${opening} ${!macs.length || unnotarized.length === macs.length ? 'Nightly builds are' : `The ${unnotarized[0].label} build is`} not notarized by Apple, so macOS blocks the first launch. Open System Settings, then Privacy & Security, and choose Open Anyway. Ri needs macOS 13.5 or newer.`;
   const older = PLATFORMS.filter(platform => builds[platform.target] && builds[platform.target].commit !== commit).map(platform => {
     const build = builds[platform.target];
     return `**${platform.label} is older.** No newer build of it has passed, so its file is still from ${short(build.commit)} on ${longDate(build.date)}.`;
   });
   return [
-    `The newest alpha build of Ri from \`main\`, built from ${short(commit)}${date ? ` on ${longDate(date)}` : ''}. Every alpha run on \`main\` replaces these files, so the links below always download the latest build of each platform.`,
+    `Ri Nightly${Object.values(builds).find(build => build.commit === commit)?.version ? ` \`${Object.values(builds).find(build => build.commit === commit).version}\`` : ''} from \`main\`, built from ${short(commit)}${date ? ` on ${longDate(date)}` : ''}. Each checked nightly replaces all the files below, so these links keep working.`,
     '',
-    '| Platform | Download | Commit | Date | Build |',
-    '| --- | --- | --- | --- | --- |',
+    '| Platform | Download | Commit | Date | Build | Installer checks |',
+    '| --- | --- | --- | --- | --- | --- |',
     ...rows,
     ...(older.length ? ['', ...older] : []),
     '',
@@ -119,15 +113,19 @@ export function releaseNotes({ builds, commit, server, repo, tag }) {
     '',
     mac,
     '',
-    '**Windows.** Open `Ri-Setup-x64.exe`. If Windows says it protected your PC, choose More info, then Run anyway. Ri needs 64-bit Windows 10 version 1809 or newer, or Windows 11, on an Intel or AMD processor.',
+    '**Windows.** Open `Ri-Nightly-Setup-x64.exe`. If Windows says it protected your PC, choose More info, then Run anyway. Ri needs 64-bit Windows 10 version 1809 or newer, or Windows 11, on an Intel or AMD processor.',
     '',
-    '**Linux.** Make the AppImage executable with `chmod +x Ri-linux-x64.AppImage`, then open it. On Ubuntu or Debian you can install the package instead with `sudo apt install ./Ri-linux-x64.deb`. ARM computers use the arm64 files.',
+    '**Linux.** Make the AppImage executable with `chmod +x Ri-Nightly-linux-x64.AppImage`, then open it. On Ubuntu or Debian you can install the package instead with `sudo apt install ./Ri-Nightly-linux-x64.deb`. ARM computers use the arm64 files.',
     '',
-    'Alpha builds do not update themselves. To update, close Ri and install the newer file. Your data stays in place.',
+    'Scheduled previews are published only after Checks and installer tests pass on all five targets. The commit, date, and run above identify the exact build.',
+    '',
+    '**Back up before installing.** Ri Nightly replaces your normal Ri and uses your real data, including chats, agents, and sign-ins. An older version may not open data a newer one has changed. See [Backups](https://ri.app/docs/guides/backups).',
+    '',
+    'Nightly is not an update channel in Settings. Install newer nightlies by hand. On Mac and Linux, your existing Stable or Latest setting stays in place, and can offer a later release once its version is newer than this nightly. A fresh install starts on Stable. On Windows, install newer versions by hand.',
     '',
     `To check a download, compare it with \`SHA256SUMS\`, or run \`gh attestation verify <file> --repo ${repo}\` to see the build that made it.`,
     '',
-    `<!-- alpha-builds ${JSON.stringify(builds)} -->`,
+    `<!-- nightly-builds ${JSON.stringify(builds)} -->`,
   ].join('\n');
 }
 
@@ -145,7 +143,7 @@ export async function publish({ repo, tag, commit, server, files, built, work, v
   const view = () => JSON.parse(gh('api', `repos/${repo}/releases/tags/${tag}`));
   let release = null;
   try { release = view(); }
-  catch { gh('release', 'create', tag, '--repo', repo, '--target', commit, '--prerelease', '--latest=false', '--title', 'Ri alpha', '--notes', 'The first alpha build is uploading.'); }
+  catch { gh('release', 'create', tag, '--repo', repo, '--target', commit, '--prerelease', '--latest=false', '--title', 'Ri Nightly', '--notes', 'The first nightly build is uploading.'); }
   if (release !== null) gh('api', '--method', 'PATCH', `repos/${repo}/git/refs/tags/${tag}`, '-f', `sha=${commit}`, '-F', 'force=true');
   const builds = { ...readBuilds(release?.body), ...built };
   const local = new Map();
@@ -166,7 +164,7 @@ export async function publish({ repo, tag, commit, server, files, built, work, v
   }
   const notes = path.join(work, 'notes.md');
   fs.writeFileSync(notes, releaseNotes({ builds, commit, server, repo, tag }));
-  gh('release', 'edit', tag, '--repo', repo, '--prerelease', '--latest=false', '--notes-file', notes);
+  gh('release', 'edit', tag, '--repo', repo, '--prerelease', '--latest=false', '--title', 'Ri Nightly', '--notes-file', notes);
   return { builds, downloads };
 }
 
@@ -177,22 +175,30 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(proces
   if (!repo || !commit || !run || !number) throw new Error('Run this in the alpha workflow, which sets GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_RUN_ID and GITHUB_RUN_NUMBER');
   const { jobs } = JSON.parse(gh('api', `repos/${repo}/actions/runs/${run}/jobs?filter=latest&per_page=100`));
   const passed = passedPlatforms(jobs);
+  if (process.env.GITHUB_EVENT_NAME !== 'schedule' || process.env.GITHUB_REF !== 'refs/heads/main' || passed.length !== PLATFORMS.length || process.env.RI_ALPHA_INSTALLER_CHECKS !== 'true') {
+    throw new Error('Nightly previews require all five installer jobs to pass with lifecycle checks enabled');
+  }
   if (!passed.length) {
     console.info('No platform passed, so the alpha release is unchanged.');
   } else {
-    const version = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+    const version = process.env.RI_NIGHTLY_VERSION;
+    if (!/^\d+\.\d+\.\d+-nightly\.\d{8}\.[1-9]\d*$/.test(version ?? '')) throw new Error('Missing the planned nightly version');
+    const checks = JSON.parse(gh('api', `repos/${repo}/actions/workflows/checks.yml/runs?head_sha=${commit}&event=push&status=success&per_page=1`));
+    if (!checks.workflow_runs.some(check => check.head_sha === commit && check.head_branch === 'main' && check.event === 'push' && check.status === 'completed' && check.conclusion === 'success')) throw new Error('Checks must pass for the exact nightly commit');
     const date = new Date().toISOString().slice(0, 10);
     const built = Object.fromEntries(passed.map(platform => {
-      const { builtAt, notarized } = readBuild(platform, artifacts);
-      return [platform.target, { commit, date, run: Number(run), number: Number(number), builtAt, notarized: !!notarized }];
+      const { commit: recorded, version: builtVersion, builtAt, notarized } = readBuild(platform, artifacts);
+      if (recorded !== commit) throw new Error(`${platform.target} was built from another commit`);
+      if (builtVersion !== version) throw new Error(`${platform.target} was built with another version`);
+      return [platform.target, { commit, version, date, run: Number(run), number: Number(number), builtAt, notarized: !!notarized, installerChecked: process.env.RI_ALPHA_INSTALLER_CHECKS === 'true' }];
     }));
     const work = fs.mkdtempSync(path.join(artifacts, 'publish-'));
     const files = passed.flatMap(platform => stage(platform, artifacts, work));
-    const { downloads } = await publish({ repo, tag: 'alpha', commit, server, files, built, work, version });
+    const { downloads } = await publish({ repo, tag: 'nightly', commit, server, files, built, work, version });
     // This run's files alone, for the workflow to attest. Kept files were attested by their own runs.
     const subjects = path.join(artifacts, 'attest.sha256');
     fs.writeFileSync(subjects, sha256sums(downloads.files.filter(file => files.some(staged => path.basename(staged) === file.name))));
     if (output) fs.appendFileSync(output, `published=true\nsubjects=${subjects}\n`);
-    console.info(`Published ${files.map(file => path.basename(file)).join(', ')} to ${server}/${repo}/releases/tag/alpha`);
+    console.info(`Published ${files.map(file => path.basename(file)).join(', ')} to ${server}/${repo}/releases/tag/nightly`);
   }
 }

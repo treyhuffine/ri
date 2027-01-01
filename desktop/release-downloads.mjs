@@ -22,7 +22,7 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 export const FORMAT = 1;
-export const CHANNELS = ['stable', 'latest', 'alpha'];
+export const CHANNELS = ['stable', 'latest', 'alpha', 'nightly'];
 /** Node's platform names, as the site shows them. */
 export const PLATFORM_NAMES = { darwin: 'mac', win32: 'windows', linux: 'linux' };
 const PLATFORM_ORDER = ['mac', 'windows', 'linux'];
@@ -161,7 +161,7 @@ if (invoked) {
     const commit = v.commit ?? process.env.GITHUB_SHA;
     shortCommit(commit);
     fs.mkdirSync(path.dirname(v.out), { recursive: true });
-    writeJson(v.out, { platform: process.platform, arch: process.arch, commit, builtAt: isoSeconds(Date.now()), notarized: v.notarized });
+    writeJson(v.out, { platform: process.platform, arch: process.arch, version: JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version, commit, builtAt: isoSeconds(Date.now()), notarized: v.notarized });
     console.info(`Recorded the ${process.platform}-${process.arch} build of ${commit.slice(0, 7)}`);
   } else if (command === 'version') {
     for (const key of ['artifacts', 'version', 'commit', 'base-url', 'notes-url', 'out']) if (!v[key]) throw new Error(`Missing --${key}`);
