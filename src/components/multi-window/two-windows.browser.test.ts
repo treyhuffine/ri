@@ -96,19 +96,21 @@ async function openWindow(noteId: string, beside?: Page): Promise<Page> {
 }
 const paragraph = (page: Page, text: string) => page.locator('.rich-editor-body p', { hasText: text });
 /**
- * Where a person's caret is by the time they type. The editor hears of a click a
- * frame later, and on a busy computer a test can type before that, at the start.
+ * Where a person's caret is by the time they type. A test clicks in no time at
+ * all, and on a busy computer the editor can put its own caret back before it
+ * hears of the click. So click again until the caret is there, far enough apart
+ * not to count as a double click.
  */
 async function caretAtEndOf(page: Page, text: string) {
-  await paragraph(page, text).click();
   await expect.poll(async () => {
+    await paragraph(page, text).click();
     await page.keyboard.press('End');
     return page.evaluate(() => {
       const { editor } = document.querySelector('.rich-editor-body') as unknown as { editor: import('@tiptap/core').Editor };
       const { $head } = editor.state.selection;
       return $head.parentOffset === $head.parent.content.size && $head.parent.textContent;
     });
-  }).toContain(text);
+  }, { interval: 600, timeout: 10_000 }).toContain(text);
 }
 async function typeAtEndOf(page: Page, text: string, typed: string) {
   await caretAtEndOf(page, text);
