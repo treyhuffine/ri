@@ -19,6 +19,7 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { sanitizeChildEnv } from '@/lib/utils/sanitize-child-env';
 import { PortDetector } from './detect-port';
 import { confirmListening } from './net';
@@ -78,6 +79,8 @@ interface InternalRecord extends PreviewProcessRecord {
   pending: { stdout: string; stderr: string };
   /** Cleared after Stop / explicit kill — distinguishes intentional exits. */
   expectingExit: boolean;
+  /** A stop under way, until everything the command started is gone. */
+  stopping: Promise<void> | null;
   /** Aborts the in-flight confirm-listening poll on stop. */
   confirmAbort: AbortController | null;
   /** Resolves once the confirm-listening attempt settles (up/no-port/exit). */
@@ -117,13 +120,12 @@ class PreviewSupervisor extends EventEmitter {
   }): Promise<PreviewProcessRecord> {
     const existing = this.procs.get(input.key);
     if (existing) {
-      if (existing.expectingExit && existing.child && existing.status !== 'stopped' && existing.status !== 'crashed') {
-        // Stop-in-flight: wait it out, then spawn fresh.
-        await new Promise<void>((resolve) => {
-          existing.child!.once('exit', () => resolve());
-          setTimeout(resolve, KILL_GRACE_MS + 1_000);
-        });
-      } else if (existing.status === 'starting' || existing.status === 'running') {
+      if (existing.stopping) {
+        // Wait it out, then look again: another caller may have started it since.
+        await existing.stopping;
+        return this.start(input);
+      }
+      if (existing.status === 'starting' || existing.status === 'running') {
         return toPublic(existing);
       }
       this.procs.delete(input.key);
@@ -194,6 +196,7 @@ class PreviewSupervisor extends EventEmitter {
       logBytes: 0,
       pending: { stdout: '', stderr: '' },
       expectingExit: false,
+      stopping: null,
       confirmAbort: new AbortController(),
       settled,
       resolveSettled,
@@ -271,46 +274,20 @@ class PreviewSupervisor extends EventEmitter {
   }
 
   /**
-   * Stop a supervised process. SIGTERM, then SIGKILL after KILL_GRACE_MS.
-   * Returns the final record (status=`stopped`). No-op if nothing's running.
+   * Stop a supervised process and everything it started. SIGTERM, then SIGKILL
+   * after KILL_GRACE_MS. Returns the final record (status=`stopped`). No-op if
+   * nothing's running.
    */
   async stop(key: string): Promise<PreviewProcessRecord | null> {
     const rec = this.procs.get(key);
     if (!rec) return null;
-    if (rec.status === 'stopped' || rec.status === 'crashed') return toPublic(rec);
-
-    rec.expectingExit = true;
-    rec.confirmAbort?.abort();
-
-    const child = rec.child;
-    if (!child) {
-      rec.status = 'stopped';
-      rec.exitedAt = new Date().toISOString();
-      this.emit('status', { key: rec.key, status: 'stopped', port: null });
-      return toPublic(rec);
+    if (!rec.stopping) {
+      if (rec.status === 'stopped' || rec.status === 'crashed') return toPublic(rec);
+      rec.expectingExit = true;
+      rec.confirmAbort?.abort();
+      rec.stopping = stopGroup(rec.child!).finally(() => { rec.stopping = null; });
     }
-
-    try {
-      process.kill(-child.pid!, 'SIGTERM');
-    } catch {
-      try { child.kill('SIGTERM'); } catch { /* already gone */ }
-    }
-
-    await new Promise<void>((resolve) => {
-      const t = setTimeout(() => {
-        try {
-          process.kill(-child.pid!, 'SIGKILL');
-        } catch {
-          try { child.kill('SIGKILL'); } catch { /* ignore */ }
-        }
-        resolve();
-      }, KILL_GRACE_MS);
-      child.once('exit', () => {
-        clearTimeout(t);
-        resolve();
-      });
-    });
-
+    await rec.stopping;
     return toPublic(rec);
   }
 
@@ -434,6 +411,23 @@ class PreviewSupervisor extends EventEmitter {
     try { deletePid(rec.key); } catch { /* ignore */ }
     this.emit('status', { key: rec.key, status: rec.status, port: null });
   }
+}
+
+/**
+ * The shell can end while the server it started is still closing, holding the
+ * port. Opening the preview then would find that server, call it running, and
+ * lose it a moment later. So wait for the whole group, not the shell.
+ */
+async function stopGroup(child: ChildProcess): Promise<void> {
+  const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+  const signal = (name: NodeJS.Signals | 0) => {
+    try { return process.kill(-child.pid!, name); } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
+  };
+  if (!signal('SIGTERM')) child.kill('SIGTERM');
+  const deadline = Date.now() + KILL_GRACE_MS;
+  while (signal(0) && Date.now() < deadline) await sleep(25);
+  if (signal(0)) signal('SIGKILL');
+  await Promise.race([exited, sleep(1_000)]);
 }
 
 export class SupervisorError extends Error {
