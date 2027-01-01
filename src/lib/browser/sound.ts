@@ -17,9 +17,10 @@ import type { BrowserContext, CDPSession, Page } from 'playwright-core';
  * that wasn't there and it crashed, all its tabs with it. Nobody sees the bars
  * here, so there are none.
  *
- * On a Mac, Chromium won't capture a tab whose window it believes is covered,
- * and it can believe that of a window nobody sees. The last one says every
- * window counts as in view.
+ * On a Mac, Chromium won't capture a page it thinks is out of view. On macOS 15
+ * it thought so of every page here as soon as one tab had been closed, and still
+ * did after a restart, so nothing was heard again. The last one stops it looking.
+ * Ri's pages already run as if they're in view, so it costs nothing more.
  */
 export const SOUND_ARGS = ['--disable-audio-output', '--auto-accept-this-tab-capture', '--disable-infobars', '--disable-backgrounding-occluded-windows'];
 
