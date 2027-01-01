@@ -107,4 +107,30 @@ describe('supervisor', () => {
       expect(await isPortListening(port, 300)).toBe(false);
     }, { timeout: 5_000, interval: 200 });
   }, 18_000);
+
+  // Linux's shell is a process of its own beside the server, and ends first.
+  it('never takes the old server, still closing, for the one it just started', async () => {
+    const key = `test-${Date.now()}-restart`;
+    startedKeys.push(key);
+    const port = await allocatePort();
+    const sup = getSupervisor();
+    const script = path.join(tmpRoot, 'slow-to-close.js');
+    fs.writeFileSync(script, `process.on('SIGTERM', () => setTimeout(() => process.exit(0), 600));
+      require('http').createServer((q, s) => s.end(String(process.pid))).listen(process.env.PORT);`);
+    const input = { key, command: `node ${script} & wait`, cwd: tmpRoot, port };
+    const who = async () => (await fetch(`http://127.0.0.1:${port}`)).text();
+    const open = async () => { await sup.start(input); expect((await sup.awaitListening(key, 10_000))?.status).toBe('running'); return who(); };
+
+    const first = await open();
+    await sup.stop(key);
+    expect(await isPortListening(port, 300)).toBe(false);
+    const second = await open();
+    expect(second).not.toBe(first);
+
+    const stopped = sup.stop(key);
+    const third = await open();
+    await stopped;
+    expect(third).not.toBe(second);
+    expect(await who()).toBe(third);
+  }, 30_000);
 });
