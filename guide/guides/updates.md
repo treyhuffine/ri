@@ -58,11 +58,11 @@ In **Settings**, under **Updates**:
 
 Change it in **Settings**, or from a terminal with `ri update --channel latest` or `ri update --channel stable`.
 
-**Ri Nightly** builds are previews for trying Ri's newest changes. Download the [newest nightly](https://github.com/treyhuffine/ri/releases/tag/nightly) for Mac, Windows, and Linux. A new preview is published after Checks and installer tests pass on all five targets. If nothing changed, or a check failed, the previous preview stays available.
+**Ri Nightly** builds are previews for trying Ri's newest changes. Download the [newest nightly](https://github.com/treyhuffine/ri/releases/tag/nightly). A new one comes out each night, once it has passed its tests and been installed on Mac, Windows, and Linux. When nothing changed or a test failed, the last good one stays.
 
 Ri Nightly replaces your normal Ri and uses your real data, including chats, agents, and sign-ins. [Back up first](/docs/guides/backups). An older version may not open data a newer one has changed.
 
-Nightly is sometimes broken and is not a channel you can select in Settings. Install newer nightlies by hand. On Mac and Linux, your existing Stable or Latest setting stays in place. A fresh install starts on Stable. Ri will not offer a release older than your nightly, but can offer the next release once that version ships. On Windows, install newer versions by hand. The download page shows the nightly version, commit, and build date.
+Nightlies are sometimes broken, and they aren't a channel you can pick in Settings, so install each newer one by hand. On Mac and Linux, Ri still offers you the next release on your channel when it comes out. On Windows, install that by hand too.
 
 ## From a terminal
 

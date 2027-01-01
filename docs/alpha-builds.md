@@ -137,14 +137,11 @@ main. That tag write runs before asset replacement, so rejection there leaves
 the previous download unchanged. A build or installer failure also leaves the
 previous download unchanged.
 
-### Website rollout
+### The website
 
-The ri-web companion PR prefers the nightly manifest, falling back to the
-unchanged legacy Alpha downloads when Nightly does not exist. It never links to
-a missing Nightly release. That website PR may merge first. Alternatively,
-merge this PR, allow a qualified scheduled publication, and then move the site.
-Neither PR itself publishes installers. Do not remove the legacy alpha release
-while existing download links use it.
+ri.app offers Nightly once this release's `downloads.json` exists, and says
+nothing about it before then. Keep the old `alpha` release while links to its
+files are still in use.
 
 ## Installer qualification
 
