@@ -887,6 +887,8 @@ function release(session: BrowserSession, front: Front): void {
  */
 async function caughtUp(front: Front | null): Promise<void> {
   if (!front) return;
+  // A sharp picture holds up everything they do, and ends by itself. On a slow computer it takes over a second.
+  await front.shot?.catch(() => {});
   for (const until = Date.now() + 1_000; front.held.length && !front.gone && Date.now() < until;) {
     await within((front.shot ?? front.click)!, 1_000).catch(() => {});
   }
