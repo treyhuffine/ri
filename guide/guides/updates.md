@@ -58,7 +58,11 @@ In **Settings**, under **Updates**:
 
 Change it in **Settings**, or from a terminal with `ri update --channel latest` or `ri update --channel stable`.
 
-**Alpha** builds are previews made from every change to Ri, for testing. They're sometimes broken, they don't update themselves, and they aren't a channel you can switch to. Install a newer alpha by hand when you want one.
+**Ri Nightly** builds are previews for trying Ri's newest changes. Download the [newest nightly](https://github.com/treyhuffine/ri/releases/tag/nightly). A new one comes out each night, once it has passed its tests and been installed on Mac, Windows, and Linux. When nothing changed or a test failed, the last good one stays.
+
+Ri Nightly replaces your normal Ri and uses your real data, including chats, agents, and sign-ins. [Back up first](/docs/guides/backups). An older version may not open data a newer one has changed.
+
+Nightlies are sometimes broken, and they aren't a channel you can pick in Settings, so install each newer one by hand. On Mac and Linux, Ri still offers you the next release on your channel when it comes out. On Windows, install that by hand too.
 
 ## From a terminal
 

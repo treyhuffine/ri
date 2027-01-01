@@ -37,8 +37,10 @@ void acceptance('interaction-smoke', async fixture => {
     const note = await api<{ title: string; body: string }>(page, `/api/notes/${id}`);
     return note.title === initialTitle && note.body.includes(body);
   }, 'slideout title/body persisted after full-page shortcut');
-  // The page can still be reading the note back when the Home has it.
-  await eventually(async () => await title.inputValue() === initialTitle, 'title shown on the full page');
+  // The URL changes before the outgoing sheet finishes its closing animation.
+  // Its retained editor can still match the title locator until the sheet closes.
+  await page.getByRole('dialog', { name: 'Note', exact: true, includeHidden: true }).waitFor({ state: 'hidden' });
+  assert.equal(await title.inputValue(), initialTitle);
   assert((await page.locator('.rich-editor-body').innerText()).includes(body));
   fixture.check('Search palette, create note, editor body, and open-full-page shortcut save');
 

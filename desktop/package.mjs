@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createPublicKey } from 'node:crypto';
-import { assertDesktopPackagingRuntime, DESKTOP_NODE_VERSION, macSigning } from './package-preflight.mjs';
+import { assertDesktopPackagingRuntime, DESKTOP_NODE_VERSION, macSigning, upgradeFixtureVersion } from './package-preflight.mjs';
 import { extractPortableNode, fetchPortableNode, portableNodeBinary } from './portable-node.mjs';
 import { MAC_ICON_CATALOG, MAC_ICON_NAME } from '../scripts/compile-mac-icon.mjs';
 
@@ -235,8 +235,7 @@ if (!headless) {
     output = await build(packageOptions());
   }
   if (process.platform === 'win32' && process.argv.includes('--upgrade-test')) {
-    const parts = pkg.version.split('.').map(Number);
-    const upgradeVersion = `${parts[0]}.${parts[1]}.${parts[2] + 1}`;
+    const upgradeVersion = upgradeFixtureVersion(pkg.version);
     const upgradeOptions = packageOptions();
     upgradeOptions.config.extraMetadata = { version: upgradeVersion };
     upgradeOptions.config.directories.output = path.join(repo, 'release/windows-upgrade-test');
