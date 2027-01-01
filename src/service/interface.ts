@@ -21,7 +21,7 @@ import { permitsCookieMutation } from '@/lib/auth/request-origin';
 import { APPEARANCE_SCRIPT } from '@/lib/client/appearance-script';
 import { INTERFACE_COOKIE } from '@/lib/client/interface-choice';
 import { BUILD_ID, FILE_NAME, interfaceFolder, readInterfaceBuild, type InterfaceBuild } from './interface-build';
-import { CHOICE_PATH, choicePage, escapeHtml, START_HELP, type Choices } from './interface-page';
+import { CHOICE_PATH, choicePage, escapeHtml, PAGE_COLOR, START_HELP, type Choices } from './interface-page';
 import { addOwn, connectLive, describeOwn, findOwn, livePath, livePort, nameOf, OWN_ID, readOwn, sendLive } from './own-interface';
 
 const FILES_PATH = '/_interface/';
@@ -130,6 +130,7 @@ function document(source: Source, attributes: Record<string, string | undefined>
   return `<!DOCTYPE html><html lang="en" class="dark"${html}><head><meta charset="utf-8">
 <script id="ri-appearance">${APPEARANCE_SCRIPT}</script>
 ${NOTICE_FAILURES}
+${PAGE_COLOR}
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="${PAGE_THEME_COLOR}">
 <title>${APP_NAME}</title>

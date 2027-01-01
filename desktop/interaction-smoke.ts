@@ -196,28 +196,28 @@ void acceptance('interaction-smoke', async fixture => {
   assert.equal(fs.readFileSync(destination, 'utf8'), content);
   fixture.check('Authenticated upload and native attachment download with exact contents');
 
-  // The page that picks an interface is a plain form, and the window decides
-  // which navigations it lets through (docs/vite-interface.md).
+  // There in Settings, and back on the Home's own page, a plain form. The window
+  // decides which navigations it lets through (docs/vite-interface.md).
   const drawnByVite = () => page.evaluate(id => !!document.getElementById(id), PAGE_CONTEXT_ID);
-  const chooseInterface = async (name: 'Standard' | 'Trial') => {
-    await openWithHotkey(page, 'search', page.getByRole('combobox'), fixture.report);
-    await page.getByRole('combobox').fill('> Choose interface');
-    await page.getByRole('option', { name: /^Choose interface/ }).click();
-    await page.waitForURL(url => url.pathname === '/interface');
-    await page.locator('form').filter({ hasText: name }).getByRole('button').click();
-    await page.waitForURL(url => url.pathname === '/');
-    await hydrated(page);
-  };
   assert.equal(await drawnByVite(), false);
-  await chooseInterface('Trial');
-  assert.equal(await drawnByVite(), true);
+  await openWithHotkey(page, 'search', page.getByRole('combobox'), fixture.report);
+  await page.getByRole('combobox').fill('> Choose interface');
+  await page.getByRole('option', { name: /^Choose interface/ }).click();
+  await page.getByRole('button', { name: 'Use Trial' }).click();
+  await eventually(() => drawnByVite().catch(() => false), 'the Vite interface');
+  await hydrated(page);
+  await page.getByRole('dialog').getByText('Interface', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
   await openWithHotkey(page, 'search', page.getByRole('combobox'), fixture.report);
   await page.getByRole('combobox').fill(reloadTitle);
   await page.getByRole('option').filter({ hasText: reloadTitle }).first().click();
   await eventually(async () => await title.inputValue() === reloadTitle, 'the note in the Vite interface');
   await page.screenshot({ path: path.join(fixture.base, 'interaction-vite.png') });
   await hotkey(page, 'slideoutCloseAll');
-  await chooseInterface('Standard');
+  await page.goto(new URL('/interface', page.url()).href);
+  await page.getByRole('listitem').filter({ hasText: 'Standard' }).getByRole('button', { name: 'Use' }).click();
+  await page.waitForURL(url => url.pathname === '/');
+  await hydrated(page);
   assert.equal(await drawnByVite(), false);
   fixture.check('Vite interface chosen in the app, the same note in it, and back to the standard one');
   fixture.report.exclusions = ['Microphone/voice shortcuts and execution/terminal shortcuts are covered by separate provider/workbench qualification. No provider was started.'];

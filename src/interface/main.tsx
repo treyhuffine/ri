@@ -83,7 +83,7 @@ function Interface() {
     page.setAttribute(STARTED_ATTRIBUTE, '');
     // It can have shown while a slow connection was still loading this.
     if (!page.hasAttribute(FAILED_ATTRIBUTE)) document.getElementById(START_HELP_ID)?.setAttribute('hidden', '');
-    if (context.notice) toast(context.notice, { id: 'interface-notice', duration: Infinity, action: { label: 'Choose', onClick: () => window.location.assign('/interface') } });
+    if (context.notice) toast(context.notice, { id: 'interface-notice', duration: 10_000, action: { label: 'Choose', onClick: () => window.location.assign('/interface') } });
   }, []);
   return <NavigationProvider params={params}>
     {path => <AppShell team={context.team} space={context.space} initialHomeContext={context.initialHomeContext}><Page path={path} /></AppShell>}

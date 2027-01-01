@@ -11,7 +11,7 @@ The API, the database, agents and the desktop app don't change with the interfac
 
 ## Choosing it
 
-**Settings**, **General**, **Interface** lists the interfaces and says which one this browser shows. Search (⌘K) has it as **Choose interface**. Choosing sets one cookie, `ri_interface`, for that browser and loads the same page again.
+**Settings**, **General**, **Interface** lists the interfaces and says which one this browser shows. The command **Choose interface** (⌘K, Commands) leads there. Choosing sets one cookie, `ri_interface`, for that browser and loads the same page again.
 
 `/interface` offers the same choice on a plain page the Home's server writes. It needs no build, so it works when an interface draws nothing, and the message a broken page shows leads there.
 

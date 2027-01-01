@@ -38,7 +38,7 @@ export function InterfaceSetting() {
 
   const change = async (pick: () => Promise<string>) => {
     setChanging(true);
-    try { await choose(await pick()); } catch (error) { toast.error(apiErrorText(error)); setChanging(false); }
+    try { await choose(await pick()); } catch (error) { toast.error(apiErrorText(error)); } finally { setChanging(false); }
   };
   const use = (id: string) => void change(async () => id);
   const add = (folder: string) => void change(async () => (await trpcClient.interfaces.add.mutate({ folder })).id);
@@ -48,12 +48,12 @@ export function InterfaceSetting() {
   };
 
   return (
-    <section ref={section} className="space-y-2">
+    <section ref={section} className="scroll-mt-4 space-y-2">
       <h3 className="text-[12px] font-medium text-foreground">Interface</h3>
       <p className="text-[11px] text-muted-foreground/85">
         Ri’s screens are yours to change. Ask an agent to make your own version, then pick its folder here. The choice is for this browser or app only.
       </p>
-      <Card as="ul" padding="none" surface="plain" className="overflow-hidden">
+      <Card as="ul" padding="none" className="overflow-hidden">
         <Row id="standard" now={now} onUse={use} name="Standard">Ri’s own screens.</Row>
         {trial && <Row id="vite" now={now} onUse={use} name="Trial">The same screens, built a new way.</Row>}
         {own.map(({ id, name, folder, about }) => (

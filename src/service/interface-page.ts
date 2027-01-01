@@ -14,6 +14,9 @@ export const CHOICE_PATH = '/interface';
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => ESCAPES[character]);
 
+/** The app's page color until it starts. Without it a dark page is white while its stylesheet is on the way, or never comes. */
+export const PAGE_COLOR = `<style>html:not([${STARTED_ATTRIBUTE}]){background:oklch(.999 0 0);color-scheme:light}html.dark:not([${STARTED_ATTRIBUTE}]){background:oklch(.183 .0028 264);color-scheme:dark}</style>`;
+
 const LOOK = `<style>
 .ri-plain{--ink:oklch(.21 .0056 264);--quiet:oklch(.52 .0056 264);--pane:oklch(1 0 0);--line:oklch(.2 .01 264/.1);--track:oklch(.2 .01 264/.055);--press:oklch(.2 .01 264/.1);--on-ink:oklch(.99 0 0);--danger:oklch(.56 .19 25);color:var(--ink);font:13px/1.5 -apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI Variable Text','Segoe UI',system-ui,Inter,sans-serif}
 .dark .ri-plain{--ink:oklch(.955 .003 264);--quiet:oklch(.68 .004 264);--pane:oklch(.205 .003 264);--line:oklch(1 0 0/.09);--track:oklch(1 0 0/.055);--press:oklch(1 0 0/.1);--on-ink:oklch(.17 .003 264);--danger:oklch(.7 .17 24)}
@@ -27,7 +30,7 @@ const LOOK = `<style>
 
 /** Shown when the interface failed to load or stopped, or is slow to start. In the page, not in the interface. */
 export const START_HELP = `${LOOK}<div id="${START_HELP_ID}" class="ri-plain" role="alert" hidden style="position:fixed;inset:auto 0 max(16px,env(safe-area-inset-bottom));z-index:2147483647;pointer-events:none">
-<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:fit-content;max-width:calc(100% - 32px);box-sizing:border-box;margin:0 auto;padding:10px 10px 10px 16px;border-radius:16px;background:var(--pane);box-shadow:0 0 0 1px var(--line),0 18px 44px -14px rgb(0 0 0/.4);pointer-events:auto"><span style="margin-right:8px">${APP_NAME} couldn’t open this page yet.</span><a class="button main" href="">Try again</a><a class="button" href="${CHOICE_PATH}">Choose interface</a></div></div>
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:fit-content;max-width:calc(100% - 32px);box-sizing:border-box;margin:0 auto;padding:10px 10px 10px 16px;border-radius:16px;background:var(--pane);box-shadow:0 0 0 1px var(--line),0 18px 44px -14px rgb(0 0 0/.4);pointer-events:auto"><span style="margin-right:8px">${APP_NAME} couldn’t open this page yet.</span><span style="display:flex;gap:8px"><a class="button main" href="">Try again</a><a class="button" href="${CHOICE_PATH}">Choose interface</a></span></div></div>
 <script>(function(){var page=document.documentElement,help=document.getElementById('${START_HELP_ID}');if(page.hasAttribute('${FAILED_ATTRIBUTE}'))help.hidden=false;setTimeout(function(){if(!page.hasAttribute('${STARTED_ATTRIBUTE}'))help.hidden=false},20000)})()</script>`;
 
 export interface Choices {
