@@ -11,7 +11,7 @@ import { CHAT_UI_EXAMPLES } from '@/components/chat-ui/gallery/catalog';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-/** Swaps the modules that reach a Home, a folder or Next for the gallery's own. */
+/** Swaps the modules that reach a Home, a folder or the page's address for the gallery's own. */
 export const isolatedGallery: Plugin = { name: 'isolated-gallery', setup(builder) {
   builder.onResolve({ filter: /^@\/lib\/trpc\/client$/ }, () => ({ path: path.join(repo, 'src/components/chat-ui/gallery/fixture-client.ts') }));
   builder.onResolve({ filter: /^@\/lib\/folders\/source$/ }, () => ({ path: path.join(repo, 'src/components/chat-ui/gallery/folder-source.ts') }));
@@ -24,8 +24,8 @@ export const isolatedGallery: Plugin = { name: 'isolated-gallery', setup(builder
     const file = [base, `${base}.tsx`, `${base}.ts`, path.join(base, 'index.tsx')].find(file => existsSync(file));
     return file ? { path: file, sideEffects: false } : undefined;
   });
-  builder.onResolve({ filter: /^next\/(navigation|link)$/ }, args => ({ path: args.path, namespace: 'gallery-framework' }));
-  builder.onLoad({ filter: /.*/, namespace: 'gallery-framework' }, args => ({ contents: args.path === 'next/link'
+  builder.onResolve({ filter: /^@\/lib\/navigation(\/link)?$/ }, args => ({ path: args.path, namespace: 'gallery-navigation' }));
+  builder.onLoad({ filter: /.*/, namespace: 'gallery-navigation' }, args => ({ contents: args.path.endsWith('/link')
     ? 'import {createElement} from "react";export default function Link({prefetch,replace,scroll,...props}){return createElement("a",props)}'
     : 'export const useRouter=()=>({push(){},replace(){},refresh(){}});export const useSearchParams=()=>new URLSearchParams();export const usePathname=()=>"/gallery";', loader: 'js', resolveDir: repo }));
 } };

@@ -44,7 +44,6 @@ function ImagePreview({ file, remove, disabled }: { file: File; remove(): void; 
     return () => URL.revokeObjectURL(next);
   }, [file]);
   return <div className="relative shrink-0">
-    {/* eslint-disable-next-line @next/next/no-img-element */}
     <img ref={image} alt={file.name || 'Staged image'} className="h-24 w-24 rounded-xl object-cover border border-border shadow-sm" />
     <IconButton
       type="button"

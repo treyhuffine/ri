@@ -1,4 +1,5 @@
-/** What the consent page needs to know and say (`src/app/oauth/authorize`). */
+/** What the consent page needs to know and say (`authorize-view.ts`). */
+import { readCookie } from '@/lib/auth/cookies';
 import { SESSION_COOKIE_NAME } from '@/lib/auth/session';
 import { lookupApiToken } from '@/lib/auth/api-token';
 import { isSessionToken } from '@/lib/auth/session-token';
@@ -9,8 +10,8 @@ import type { AuthorizeRequest } from './flow';
 export const AUTHORIZE_FIELDS = ['response_type', 'client_id', 'redirect_uri', 'code_challenge', 'code_challenge_method', 'state', 'scope', 'resource'] as const;
 
 /** Whether the browser's session cookie is a working sign-in to this personal Ri (not a worker's, a session's or an assistant's key). */
-export function signedIn(cookies: { get(name: string): { value: string } | undefined }): boolean {
-  const token = cookies.get(SESSION_COOKIE_NAME)?.value;
+export function signedIn(headers: Pick<Headers, 'get'>): boolean {
+  const token = readCookie(headers, SESSION_COOKIE_NAME);
   if (!token || isSessionToken(token)) return false;
   const found = lookupApiToken(token);
   return Boolean(found && found.key.role === 'sign_in' && found.key.memberId === null);

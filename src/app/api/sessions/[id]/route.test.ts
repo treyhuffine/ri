@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NextRequest } from 'next/server';
 
 const getChatSessionWithExecution = vi.fn();
 const updateChatSession = vi.fn();
@@ -72,12 +71,12 @@ const existing = {
   prNumber: null,
 };
 
-function request(body: Record<string, unknown>): NextRequest {
+function request(body: Record<string, unknown>): Request {
   return new Request(`http://localhost/api/sessions/${SESSION_ID}`, {
     method: 'PATCH',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
-  }) as unknown as NextRequest;
+  }) as unknown as Request;
 }
 
 function params() {

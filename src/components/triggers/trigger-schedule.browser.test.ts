@@ -80,13 +80,13 @@ beforeAll(async () => {
       import React from 'react';
       import {createRoot} from 'react-dom/client';
       import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
-      import {RouterContext} from 'next/dist/shared/lib/router-context.shared-runtime';
       import {FixtureProvider,useFixture} from 'fixture-hooks';
       import {TriggerForm} from '@/components/triggers/trigger-form';
       import {TriggersModal} from '@/components/triggers/triggers-modal';
       import {openSchedulesWindow} from '@/lib/client/schedules-window';
+      import {startNavigation} from '@/lib/navigation';
+      startNavigation(url=>url.pathname+url.search);
       window.changes=[];
-      const router={push:(href)=>history.pushState(null,'',href),prefetch:async()=>{}};
       function App(){const {trigger}=useFixture();
         if(new URLSearchParams(location.search).has('modal')) return <>
           <button onClick={()=>openSchedulesWindow()}>Open schedules</button>
@@ -95,7 +95,7 @@ beforeAll(async () => {
         return <main className="mx-auto max-w-xl p-6">
         {location.search.includes('create')?<TriggerForm onCreated={()=>{}} onCancel={()=>{}}/>:<TriggerForm trigger={trigger}/>}
       </main>;}
-      createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient()}><RouterContext.Provider value={router}><FixtureProvider><App/></FixtureProvider></RouterContext.Provider></QueryClientProvider>);
+      createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient()}><FixtureProvider><App/></FixtureProvider></QueryClientProvider>);
     ` },
     bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic',
     define: { 'process.env.NODE_ENV': '"development"', 'process.env': '{}' },

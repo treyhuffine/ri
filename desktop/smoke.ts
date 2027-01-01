@@ -1,5 +1,5 @@
 import { writeDesktopHomeIntent } from '../src/lib/service/desktop-role-intent';
-/** Real Electron + real Next app. No certificate-bypass flag or mock frontend. */
+/** Real Electron + real server. No certificate-bypass flag or mock frontend. */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,7 +18,7 @@ import { viewerExit } from './viewer-exit';
 import { installTerminalCommand, removeTerminalCommand } from './cli-install';
 import { isProcessAlive, readServerRuntime } from '../src/lib/server-runtime/record';
 import { stopService } from '../src/lib/service/client';
-import { noteTitleField } from './renderer-locators';
+import { noteTitleField, openedNoteTitle } from './renderer-locators';
 
 const repo = path.resolve(__dirname, '..');
 const artifacts = path.join(repo, '.electron-demo');
@@ -138,7 +138,7 @@ try {
   const screenshot = path.join(artifacts, packaged ? 'packaged-onboarding.png' : 'smoke-onboarding.png');
   await page.screenshot({ path: screenshot });
   // Real MCP OAuth discovery, DCR, state, PKCE exchange, encrypted persistence,
-  // and the browser callback all run through production Next and Electron.
+  // and the browser callback all run through the production server and Electron.
   await page.evaluate(async () => fetch('/api/user-state', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ onboardedAt: new Date().toISOString() }) }));
   oauthFixture = await mockMcp();
   const connect = await page.evaluate(async (url) => {
@@ -218,15 +218,14 @@ try {
     const editor = page.getByRole('button', { name: /document|editor/i });
     if (await editor.count()) await editor.first().click();
   }
-  await title.waitFor();
-  await title.fill('Last keystrokes survive immediate quit');
+  await (await openedNoteTitle(page)).fill('Last keystrokes survive immediate quit');
   const runtime = readServerRuntime();
   assert(runtime, 'The demo did not publish its managed server record');
   console.info('[smoke] Quitting immediately after an edit');
   await quitDesktop(app);
   app = undefined;
   assert(!(await portIsClosed(runtime.publicPort)), 'The gateway stopped when only the GUI quit');
-  assert(!(await portIsClosed(Number(new URL(runtime.privateUpstreams.next).port))), 'Next stopped when only the GUI quit');
+  assert(!(await portIsClosed(Number(new URL(runtime.privateUpstreams.next).port))), 'The server stopped when only the GUI quit');
   assert(isProcessAlive(runtime.launcherPid), 'The service did not survive quitting');
   assert.equal(readServerRuntime()?.runId, runtime.runId, 'The running service identity changed');
   console.info('[smoke] Reopening the existing service');

@@ -40,8 +40,6 @@ export function BrowserPeek({ chat, onOpen }: { chat: string; onOpen: () => void
       {peek && (
         <OverlaySurface kind="toolbar" role="group" aria-label="What the agent is browsing" className="relative overflow-hidden duration-200 animate-in fade-in">
           <ActionPrimitive type="button" onClick={onOpen} aria-label={`Open Browser: ${name}`} className="block w-full cursor-pointer text-left">
-            {/* A frame of a stream: nothing for next/image to resize or keep. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img ref={picture} src={`data:image/jpeg;base64,${peek.data}`} alt="" decoding="sync" draggable={false} className="block aspect-[16/10] w-full border-b border-border bg-white object-cover object-top" />
             <span className="flex h-9 items-center gap-2.5 pl-4 pr-[4.5rem] text-[12px] text-muted-foreground">
               <Globe size={14} className="flex-shrink-0" />

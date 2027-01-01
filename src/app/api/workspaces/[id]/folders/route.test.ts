@@ -8,7 +8,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import type { AgentFoldersOn } from '@/lib/setups/folders';
@@ -60,13 +59,13 @@ const on = (a: Answer, deviceId: string) => a.body.devices!.find((c) => c.device
 
 async function view(): Promise<Answer> {
   const { GET } = await import('./route');
-  return answer(await GET(new NextRequest(`http://home/api/workspaces/${agentId}/folders`), { params: Promise.resolve({ id: agentId }) }));
+  return answer(await GET(new Request(`http://home/api/workspaces/${agentId}/folders`), { params: Promise.resolve({ id: agentId }) }));
 }
 
 async function setProject(deviceId: string, folder: string): Promise<Answer> {
   const { PUT } = await import('./[deviceId]/route');
   return answer(
-    await PUT(new NextRequest(`http://home/x`, { method: 'PUT', body: JSON.stringify({ folder }) }), {
+    await PUT(new Request(`http://home/x`, { method: 'PUT', body: JSON.stringify({ folder }) }), {
       params: Promise.resolve({ id: agentId, deviceId }),
     }),
   );
@@ -75,7 +74,7 @@ async function setProject(deviceId: string, folder: string): Promise<Answer> {
 async function setLinked(deviceId: string, referenceFolderId: string, folder: string | null): Promise<Answer> {
   const { PUT } = await import('./[deviceId]/linked/[referenceFolderId]/route');
   return answer(
-    await PUT(new NextRequest(`http://home/x`, { method: 'PUT', body: JSON.stringify({ folder }) }), {
+    await PUT(new Request(`http://home/x`, { method: 'PUT', body: JSON.stringify({ folder }) }), {
       params: Promise.resolve({ id: agentId, deviceId, referenceFolderId }),
     }),
   );
@@ -83,12 +82,12 @@ async function setLinked(deviceId: string, referenceFolderId: string, folder: st
 
 async function addLinked(body: Record<string, unknown>): Promise<Answer> {
   const { POST } = await import('./route');
-  return answer(await POST(new NextRequest(`http://home/x`, { method: 'POST', body: JSON.stringify(body) }), { params: Promise.resolve({ id: agentId }) }));
+  return answer(await POST(new Request(`http://home/x`, { method: 'POST', body: JSON.stringify(body) }), { params: Promise.resolve({ id: agentId }) }));
 }
 
 async function removeFrom(deviceId: string): Promise<Answer> {
   const { DELETE } = await import('./[deviceId]/route');
-  return answer(await DELETE(new NextRequest(`http://home/x`, { method: 'DELETE' }), { params: Promise.resolve({ id: agentId, deviceId }) }));
+  return answer(await DELETE(new Request(`http://home/x`, { method: 'DELETE' }), { params: Promise.resolve({ id: agentId, deviceId }) }));
 }
 
 describe('the view', () => {
@@ -192,7 +191,7 @@ describe("a device's folders, for choosing one", () => {
   async function list(deviceId: string, at?: string) {
     const { GET } = await import('@/app/api/devices/[id]/folders/route');
     const url = `http://home/api/devices/${deviceId}/folders${at ? `?path=${encodeURIComponent(at)}` : ''}`;
-    return answer(await GET(new NextRequest(url), { params: Promise.resolve({ id: deviceId }) }));
+    return answer(await GET(new Request(url), { params: Promise.resolve({ id: deviceId }) }));
   }
 
   it("lists the home's own, and says a device that is not running Ri can't be browsed", async () => {

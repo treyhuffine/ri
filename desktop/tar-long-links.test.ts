@@ -60,11 +60,11 @@ describe('tar long symlink targets', () => {
     const archive = Buffer.concat([
       header('gnu/target0', 'K', Buffer.byteLength(TARGET)),
       body(TARGET),
-      header('resources/server/.next-desktop/node_modules/@agentex/agent-fec709fe6accb757', '2', 0, ''),
+      header('resources/server/node_modules/.pnpm/node_modules/@agentex/agent', '2', 0, ''),
       end,
     ]);
     expect(await read(archive)).toEqual([
-      { path: 'resources/server/.next-desktop/node_modules/@agentex/agent-fec709fe6accb757', type: 'SymbolicLink', linkpath: TARGET },
+      { path: 'resources/server/node_modules/.pnpm/node_modules/@agentex/agent', type: 'SymbolicLink', linkpath: TARGET },
     ]);
   });
 

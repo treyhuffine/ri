@@ -29,7 +29,7 @@ function originOf(raw: string | null): URL | null {
  * another site.
  */
 export function issuerFor(
-  headers: Headers,
+  headers: Pick<Headers, 'get'>,
   requestUrl: string,
   bases: { remote: string | null; local: string; loopback?: string } = { remote: getRemoteBaseUrl(), local: getLocalBaseUrl(), loopback: getLoopbackBaseUrl() },
 ): string {

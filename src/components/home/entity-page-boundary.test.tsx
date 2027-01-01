@@ -10,7 +10,7 @@ import { HomeBoundary } from './home-context';
 import { EntityPageBoundary } from './entity-page-boundary';
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
-vi.mock('next/navigation', () => ({ useRouter: () => navigation }));
+vi.mock('@/lib/navigation', () => ({ useRouter: () => navigation }));
 vi.mock('@/components/spaces/space-root', () => ({ useSpace: () => null }));
 let root: Root, cache: QueryClient, container: HTMLElement;
 beforeEach(() => {

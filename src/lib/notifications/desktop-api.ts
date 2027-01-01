@@ -13,7 +13,6 @@ import { defaultChannelEvents } from '@/lib/notifications/events';
 import { notify } from '@/lib/notifications/notify';
 import { getNotifierUserId } from '@/lib/notifications/user';
 import { boundedInput, operationResponse, reply } from '@/lib/server/operation';
-import type { NextRequest } from 'next/server';
 import { uuidv7 } from 'uuidv7';
 import { z } from 'zod';
 
@@ -58,7 +57,7 @@ export async function desktopNotificationActionResult(input: z.input<typeof desk
 }
 
 export function desktopNotificationStatus(id: string) { return operationResponse(desktopNotificationStatusResult(id)); }
-export async function desktopNotificationAction(request: NextRequest, id: string, stillAuthorized: () => boolean = () => true) {
+export async function desktopNotificationAction(request: Request, id: string, stillAuthorized: () => boolean = () => true) {
   try {
     return operationResponse(await desktopNotificationActionResult(await readLimitedJson(request, 4096) as z.input<typeof desktopNotificationActionSchema>, id, stillAuthorized));
   } catch (error) {

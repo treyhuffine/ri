@@ -690,10 +690,9 @@ describe('the controls follow the work (P4.5)', () => {
   };
   type Method = 'GET' | 'POST' | 'PUT';
   async function call(route: keyof typeof routes, chatId: string, init: { method?: Method; body?: unknown; query?: string } = {}) {
-    const { NextRequest } = await import('next/server');
     const method = init.method ?? 'POST';
     const mod = (await routes[route]()) as unknown as Record<Method, (req: unknown, ctx: unknown) => Promise<Response>>;
-    const request = new NextRequest(`http://home/api/sessions/${chatId}/x${init.query ?? ''}`, {
+    const request = new Request(`http://home/api/sessions/${chatId}/x${init.query ?? ''}`, {
       method,
       headers: { 'content-type': 'application/json' },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),

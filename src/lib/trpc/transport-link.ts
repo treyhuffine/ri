@@ -4,6 +4,7 @@ import { ApiClient, ApiError } from '@/lib/api/client';
 import { reportApiCompatibility } from '@/lib/client/api-compatibility';
 import { reportReachable, reportNetworkFailure } from '@/lib/api/connectivity';
 import type { AppRouter } from './router';
+import { isLeaving } from './leaving';
 import { getTransportMode, recordTransportRequest, reportTransportStatus, subscribeTransportMode, type TransportMode } from './transport-state';
 
 export class UnconfirmedWebSocketWrite extends ApiError {
@@ -225,7 +226,7 @@ export function createTransportLink(options: Options): { link: TRPCLink<AppRoute
         sendHttp();
         return cleanup;
       }
-      if (op.context.headers !== undefined || op.context.httpOnly) { sendHttp(); return cleanup; }
+      if (op.context.headers !== undefined || op.context.httpOnly || (isLeaving() && op.type === 'mutation' && !strict)) { sendHttp(); return cleanup; }
       void ensure().then(ready => {
         if (ended) return;
         if (!ready || ready.retired || mode() !== 'websocket') { sendHttp(); return; }

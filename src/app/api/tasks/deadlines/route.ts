@@ -1,4 +1,3 @@
-import type { NextRequest } from 'next/server';
 import { getDeadlineTasks } from '@/lib/db/queries';
 
 /**
@@ -10,9 +9,9 @@ import { getDeadlineTasks } from '@/lib/db/queries';
  * `?withinDays=N` (0..60) widens/narrows the upcoming window; overdue is always
  * included.
  */
-export async function GET(request: NextRequest) {
+export async function GET(request: Request) {
   try {
-    const raw = request.nextUrl.searchParams.get('withinDays');
+    const raw = new URL(request.url).searchParams.get('withinDays');
     let withinDays: number | undefined;
     if (raw != null) {
       const n = Number(raw);

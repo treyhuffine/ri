@@ -3,13 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { getProvider } from '@agentex/agent';
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { setUpAgentOn } from '@/test/fixtures/setups';
 import type { FileCandidate, HistoryWindow } from '@/lib/import/history-source';
 import { runtimePeerRelease } from '@/lib/releases/runtime-identity';
 import { WORKER_PROTOCOL } from '@/lib/workers/protocol';
+import { statusOf } from '@/test/fixtures/gate';
 
 let home: TestHome;
 let deviceId: string;
@@ -51,7 +51,7 @@ afterEach(async () => {
   await home.cleanup();
 });
 
-const request = (url: string, bearer = token, method = 'POST') => new NextRequest(`http://127.0.0.1${url}`, {
+const request = (url: string, bearer = token, method = 'POST') => new Request(`http://127.0.0.1${url}`, {
   method, headers: { authorization: `Bearer ${bearer}` },
 });
 
@@ -137,22 +137,22 @@ describe('P2.7 session authority', () => {
   it('rejects the token after its execution and chat are archived', async () => {
     const q = await import('@/lib/db/queries');
     const { proxy } = await import('@/proxy');
-    expect(proxy(request(`/api/integrations/mcp?ws=${agentId}`)).status).toBe(200);
+    expect(statusOf(proxy(request(`/api/integrations/mcp?ws=${agentId}`)))).toBe(200);
     q.archiveExecution(executionId);
     expect(q.getChatSession(chatId)?.status).toBe('archived');
-    expect(proxy(request(`/api/integrations/mcp?ws=${agentId}`)).status).toBe(401);
+    expect(statusOf(proxy(request(`/api/integrations/mcp?ws=${agentId}`)))).toBe(401);
   });
 
   it('does not revive a revoked enrollment token when that device enrolls again', async () => {
     const q = await import('@/lib/db/queries');
     const { proxy } = await import('@/proxy');
     (await import('@/lib/workers/retire')).retireWorker(keyId, deviceId, 'review revocation');
-    expect(proxy(request(`/api/integrations/mcp?ws=${agentId}`)).status).toBe(401);
+    expect(statusOf(proxy(request(`/api/integrations/mcp?ws=${agentId}`)))).toBe(401);
     const grant = q.createDeviceGrant({ kind: 'enroll', deviceId, deviceName: null, createdByApiKeyId: null });
     const fresh = (await import('@/lib/workers/enroll')).enrollWorker({ secret: grant.secret, name: 'Review laptop' });
     expect(fresh.key.id).not.toBe(keyId);
     expect(q.getWorkerDevice(keyId)).toBeNull();
-    expect(proxy(request(`/api/integrations/mcp?ws=${agentId}`)).status).toBe(401);
+    expect(statusOf(proxy(request(`/api/integrations/mcp?ws=${agentId}`)))).toBe(401);
   });
 
   it('keeps query parsing aligned, rejects route escapes, and rejects forged dotted tokens', async () => {
@@ -165,20 +165,20 @@ describe('P2.7 session authority', () => {
         `/api/integrations/mcp/?ws=${agentId}`, `/api/integrations/%6dcp?ws=${agentId}`,
         `/api/integrations/mcp/../run?ws=${agentId}`,
         `/api/home/browser/mcp?profile=default&profile=ws-${agentId}`,
-      ]) expect(proxy(request(url, token, method)).status, `${method} ${url}`).toBe(403);
+      ]) expect(statusOf(proxy(request(url, token, method))), `${method} ${url}`).toBe(403);
     }
     for (const url of [
       `/api/integrations/mcp?ws=${agentId}&ws=other`,
       `/api/integrations/mcp?%77s=${agentId}`,
       `/api/home/browser/mcp?profile=ws-${agentId}&profile=default`,
     ]) {
-      expect(proxy(request(url)).status).toBe(200);
+      expect(statusOf(proxy(request(url)))).toBe(200);
       // Both downstream routes use URL.searchParams.get, exactly as the proxy does.
       const parsed = new URL(`http://127.0.0.1${url}`).searchParams;
       expect(parsed.get('ws') ?? parsed.get('profile')).toMatch(new RegExp(agentId));
     }
     for (const bad of [token + '.extra', token.slice(0, -1), token + '=', token.replace(`.${deviceId}.`, '.forged.'), 'ri_session_...']) {
-      expect(proxy(request(`/api/integrations/mcp?ws=${agentId}`, bad)).status).toBe(401);
+      expect(statusOf(proxy(request(`/api/integrations/mcp?ws=${agentId}`, bad)))).toBe(401);
     }
   });
 });
@@ -259,7 +259,7 @@ describe('P2.8 retirement and process ownership', () => {
     const { POST } = await import('@/app/api/workers/me/heartbeat/route');
     let release!: (body: unknown) => void;
     const json = new Promise((resolve) => { release = resolve; });
-    const pending = POST({ headers, json: () => json } as unknown as NextRequest);
+    const pending = POST({ headers, json: () => json } as unknown as Request);
     (await import('@/lib/workers/retire')).retireWorker(keyId, deviceId, 'review revocation');
     expect(q.getWorkerDevice(keyId)).toBeNull();
     release({ protocol: WORKER_PROTOCOL, version: 'review', harnesses: [], state: 'awake', live: {

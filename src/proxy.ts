@@ -1,13 +1,12 @@
 import { currentHomeApiPath, isLegacyHomeApiPath } from '@/lib/coordinator/legacy-names';
 import { SESSION_CREDENTIAL_HEADER, activeSessionCredential, verifySessionCredential } from '@/lib/actions/session-credential';
 import { API_PROTOCOL_HEADER, apiCompatibilityIssue, hasIndependentProtocol } from '@/lib/releases/api-contract';
-import { SPACE_HEADER, SPACE_PATH_PREFIX, spaceIdFromPath } from '@/lib/spaces/document';
 import { CURRENT_COMPATIBILITY } from '@/lib/releases/compatibility';
-import { NextResponse, type NextRequest } from 'next/server';
 import { HOME_MCP_PATH, isPersonalAiClientKey } from '@/lib/external-ai/policy';
 import { isFromRemovedDevice, lookupApiToken } from '@/lib/auth/api-token';
 import { activeTeamChatTurn, runningTeamChatTurn, getHome, getWorkerDevice, isWorkerApiKey, touchApiKey } from '@/lib/db/queries';
 import { bindingFromHeaders, documentBindingMatches, DOCUMENT_AUTHOR_CHANGED, DOCUMENT_AUTHOR_CHANGED_MESSAGE } from '@/lib/home/document-binding';
+import { readCookie } from '@/lib/auth/cookies';
 import { SESSION_COOKIE_NAME } from '@/lib/auth/session';
 import { isHomeActive } from '@/lib/home/identity';
 import {
@@ -31,13 +30,10 @@ import { permitsCookieMutation } from '@/lib/auth/request-origin';
 import { HUB_MCP_PATH, hubChallenge, issuerFor, mcpChallenge, OAUTH_PUBLIC_PATHS } from '@/lib/oauth/issuer';
 import { isHubToken, verifyHubAccessToken } from '@/lib/integrations/hub/tokens';
 
-export const config = {
-  // `/space/*` is a page: the proxy only marks which team it shows (below).
-  matcher: ['/api/:path*', '/space/:path*'],
-};
+const refused = (body: unknown, status: number, headers?: HeadersInit) => Response.json(body, { status, headers });
 
-function unauthorized(removed = false) {
-  return NextResponse.json({ error: 'unauthorized', ...(removed ? { removed: true } : {}) }, { status: 401 });
+function unauthorized(removed = false, headers?: HeadersInit) {
+  return refused({ error: 'unauthorized', ...(removed ? { removed: true } : {}) }, 401, headers);
 }
 
 /**
@@ -45,8 +41,8 @@ function unauthorized(removed = false) {
  * address when it came in on the old one (legacy-names.ts). Every rule below
  * reads this, so an old address gets exactly the same answer as the new one.
  */
-function homePath(request: NextRequest): string {
-  return currentHomeApiPath(request.nextUrl.pathname);
+function homePath(request: Request): string {
+  return currentHomeApiPath(new URL(request.url).pathname);
 }
 
 /**
@@ -54,18 +50,19 @@ function homePath(request: NextRequest): string {
  * how ChatGPT, Claude and other clients start Ri's OAuth (docs/mcp-oauth.md).
  * Elsewhere a refusal stays plain.
  */
-function refuse(request: NextRequest, presented: boolean, removed = false) {
-  const response = unauthorized(removed);
+function refuse(request: Request, presented: boolean, removed = false) {
+  const error = presented ? 'invalid_token' : undefined;
   if (homePath(request) === HOME_MCP_PATH) {
     // A client that connected at the old address signs in for that address.
-    const resourcePath = isLegacyHomeApiPath(request.nextUrl.pathname) ? request.nextUrl.pathname : HOME_MCP_PATH;
-    response.headers.set('WWW-Authenticate', mcpChallenge(issuerFor(request.headers, request.url), presented ? 'invalid_token' : undefined, resourcePath));
+    const asked = new URL(request.url).pathname;
+    const resourcePath = isLegacyHomeApiPath(asked) ? asked : HOME_MCP_PATH;
+    return unauthorized(removed, { 'WWW-Authenticate': mcpChallenge(issuerFor(request.headers, request.url), error, resourcePath) });
   }
   // The hub: a personal app finds where to connect from here (docs/personal-apps.md).
   if (homePath(request) === HUB_MCP_PATH) {
-    response.headers.set('WWW-Authenticate', hubChallenge(issuerFor(request.headers, request.url), presented ? 'invalid_token' : undefined));
+    return unauthorized(removed, { 'WWW-Authenticate': hubChallenge(issuerFor(request.headers, request.url), error) });
   }
-  return response;
+  return unauthorized(removed);
 }
 
 /** Where a worker key may go, and only a worker key (docs/homes-build.md, P2.2). */
@@ -76,7 +73,7 @@ function isWorkerRoute(pathname: string): boolean {
 }
 
 function forbidden(error: string, message: string) {
-  return NextResponse.json({ error, message }, { status: 403 });
+  return refused({ error, message }, 403);
 }
 
 // Paths that bypass auth. `/api/health` is our cross-origin reachability
@@ -104,24 +101,21 @@ const PUBLIC_PATHS = new Set<string>(['/api/health', '/api/session']);
  * Bearer wins when both are present — it's the explicit choice the caller
  * made.
  */
-function extractToken(request: NextRequest): string | null {
+function extractToken(request: Request): string | null {
   const header = request.headers.get('authorization');
   if (header && header.startsWith('Bearer ')) {
     const token = header.slice(7).trim();
     if (token) return token;
   }
 
-  const cookie = request.cookies.get(SESSION_COOKIE_NAME);
-  if (cookie?.value) return cookie.value;
-
-  return null;
+  return readCookie(request.headers, SESSION_COOKIE_NAME) || null;
 }
 
 /** Continue with the caller's key headers removed, so no handler trusts a forged one. */
-function nextWithoutKeyHeaders(request: NextRequest) {
+function nextWithoutKeyHeaders(request: Request) {
   const headers = new Headers(request.headers);
   for (const h of FORWARDED_KEY_HEADERS) headers.delete(h);
-  return NextResponse.next({ request: { headers } });
+  return headers;
 }
 
 /**
@@ -132,19 +126,19 @@ function nextWithoutKeyHeaders(request: NextRequest) {
  * work, or the host's own, reaching only installation administration.
  * Every personal route answers as if it weren't there.
  */
-function teamProxy(request: NextRequest) {
+function teamProxy(request: Request) {
   const pathname = homePath(request);
   if (isTeamPublicPath(pathname)) return nextWithoutKeyHeaders(request);
 
   const cookieName = teamSessionCookieName();
-  if (request.cookies.get(cookieName)?.value && !permitsCookieMutation(request)) {
-    return NextResponse.json({ error: 'request origin is not allowed' }, { status: 403 });
+  if (readCookie(request.headers, cookieName) && !permitsCookieMutation(request)) {
+    return refused({ error: 'request origin is not allowed' }, 403);
   }
   const header = request.headers.get('authorization');
   const bearer = header?.startsWith('Bearer ') ? header.slice(7).trim() : '';
   // One turn of the team's own AI, acting for the member who asked (§9.9).
   if (bearer && verifySessionCredential(bearer)) return teamAiTurnProxy(request, bearer);
-  const token = bearer || request.cookies.get(cookieName)?.value || null;
+  const token = bearer || readCookie(request.headers, cookieName) || null;
   if (!token || isSessionToken(token)) return unauthorized();
   const found = lookupApiToken(token);
   if (!found) return unauthorized();
@@ -157,13 +151,13 @@ function teamProxy(request: NextRequest) {
   // An AI client speaks MCP, not the app's own API protocol.
   if (caller.scope !== 'ai_client' && !hasIndependentProtocol(pathname) && pathname !== '/api/version') {
     const mismatch = apiCompatibilityIssue(request.headers.get(API_PROTOCOL_HEADER), CURRENT_COMPATIBILITY.apiProtocols);
-    if (mismatch) return NextResponse.json(mismatch, { status: 426, headers: { 'Cache-Control': 'no-store' } });
+    if (mismatch) return refused(mismatch, 426, { 'Cache-Control': 'no-store' });
   }
   if (caller.scope === 'host' && !hostMayReach(pathname)) {
     return forbidden('host_key', "The host's key looks after this installation. Sign in as a member to use the team.");
   }
   if (caller.scope === 'member' && !memberMayReach(pathname)) {
-    return NextResponse.json({ error: 'not_in_team', message: "That isn't part of a team space." }, { status: 404 });
+    return refused({ error: 'not_in_team', message: "That isn't part of a team space." }, 404);
   }
   if (caller.scope === 'ai_client' && !aiClientMayReach(pathname, request.method)) {
     return forbidden('ai_client_key', "An AI client's key reaches only the team's MCP and the files its records link to.");
@@ -193,7 +187,7 @@ function teamProxy(request: NextRequest) {
   const signedCaller = activeSessionCredential(disclosedCaller);
   if (disclosedCaller && !signedCaller) return unauthorized();
   if (signedCaller) headers.set(SESSION_CHAT_HEADER, signedCaller);
-  return NextResponse.next({ request: { headers } });
+  return headers;
 }
 
 /**
@@ -201,7 +195,7 @@ function teamProxy(request: NextRequest) {
  * runs, its member is in the team and Team AI is on. It reaches the team's
  * MCP and nothing else.
  */
-function teamAiTurnProxy(request: NextRequest, token: string) {
+function teamAiTurnProxy(request: Request, token: string) {
   const sessionId = verifySessionCredential(token);
   const turn = sessionId ? runningTeamChatTurn(sessionId) : null;
   const bound = turn ? { turnId: turn.id, chatId: turn.chatSessionId, memberId: turn.memberId } : null;
@@ -219,30 +213,24 @@ function teamAiTurnProxy(request: NextRequest, token: string) {
   headers.set(MEMBER_ROLE_HEADER, active.member.role);
   headers.set(TEAM_AI_TURN_HEADER, bound.turnId);
   headers.set(SESSION_CHAT_HEADER, bound.chatId);
-  return NextResponse.next({ request: { headers } });
+  return headers;
 }
 
-export function proxy(request: NextRequest) {
+/**
+ * Every API request's first stop: who is asking, and whether they may. A
+ * refusal is the answer. Otherwise these are the headers its handler gets,
+ * with the ones only Ri may set put there by Ri.
+ */
+export function proxy(request: Request): Response | Headers {
   // A Buzz bridge authenticates its own connection-scoped bearer in its protocol route.
   if (/^\/api\/integrations\/conversations\/acp\/[a-f0-9-]{36}$/.test(homePath(request))) return nextWithoutKeyHeaders(request);
-  // A team's space in My Ri (docs/homes-spec.md §3.2, P7.1) is a page of its
-  // own. Pages aren't authenticated here: its API calls are, through
-  // `/api/space/<team>`. The layout learns which team from this header,
-  // which only the proxy sets.
-  if (homePath(request).startsWith(SPACE_PATH_PREFIX)) {
-    const headers = new Headers(request.headers);
-    const id = spaceIdFromPath(homePath(request));
-    if (id) headers.set(SPACE_HEADER, id);
-    else headers.delete(SPACE_HEADER);
-    return NextResponse.next({ request: { headers } });
-  }
   if (process.env.NODE_ENV === 'production' &&
       /^\/api\/(dev|playground|benchmark)(\/|$)/.test(homePath(request))) {
-    return NextResponse.json({ error: 'not found' }, { status: 404 });
+    return refused({ error: 'not found' }, 404);
   }
   if (PUBLIC_PATHS.has(homePath(request))) {
     if (homePath(request) === '/api/session' && !permitsCookieMutation(request)) {
-      return NextResponse.json({ error: 'request origin is not allowed' }, { status: 403 });
+      return refused({ error: 'request origin is not allowed' }, 403);
     }
     return nextWithoutKeyHeaders(request);
   }
@@ -252,13 +240,10 @@ export function proxy(request: NextRequest) {
   // Checked before the routes that carry their own credentials (webhooks,
   // OAuth callbacks), since those can start work too.
   if (!isHomeActive()) {
-    return NextResponse.json(
-      {
+    return refused({
         error: 'home_not_active',
         message: 'This copy of your Ri is not active on this device. Run `ri home claim` here if it should be.',
-      },
-      { status: 503 },
-    );
+      }, 503);
   }
 
   // A team space has members and its host, nothing personal, so it has its
@@ -267,10 +252,7 @@ export function proxy(request: NextRequest) {
   try {
     team = isTeamAuthority();
   } catch (err) {
-    return NextResponse.json(
-      { error: 'authority_conflict', message: err instanceof Error ? err.message : 'This folder is marked as a team, but its data is a personal Ri.' },
-      { status: 503 },
-    );
+    return refused({ error: 'authority_conflict', message: err instanceof Error ? err.message : 'This folder is marked as a team, but its data is a personal Ri.' }, 503);
   }
   if (team) return teamProxy(request);
 
@@ -323,8 +305,8 @@ export function proxy(request: NextRequest) {
     return nextWithoutKeyHeaders(request);
   }
 
-  if (request.cookies.get(SESSION_COOKIE_NAME)?.value && !permitsCookieMutation(request)) {
-    return NextResponse.json({ error: 'request origin is not allowed' }, { status: 403 });
+  if (readCookie(request.headers, SESSION_COOKIE_NAME) && !permitsCookieMutation(request)) {
+    return refused({ error: 'request origin is not allowed' }, 403);
   }
 
   const token = extractToken(request);
@@ -336,7 +318,7 @@ export function proxy(request: NextRequest) {
   if (isSessionToken(token)) {
     const session = verifySessionToken(token);
     if (!session) return unauthorized();
-    if (!sessionMayReach(session.chat, homePath(request), request.nextUrl.searchParams)) {
+    if (!sessionMayReach(session.chat, homePath(request), new URL(request.url).searchParams)) {
       return forbidden('session_token', "A session's token reaches only that session's own servers.");
     }
     const headers = new Headers(request.headers);
@@ -346,7 +328,7 @@ export function proxy(request: NextRequest) {
     headers.set(API_KEY_SCOPE_HEADER, 'session');
     headers.set(WORKER_DEVICE_HEADER, session.deviceId);
     headers.set(SESSION_CHAT_HEADER, session.chat.id);
-    return NextResponse.next({ request: { headers } });
+    return headers;
   }
 
 
@@ -361,7 +343,7 @@ export function proxy(request: NextRequest) {
     headers.set(API_KEY_ID_HEADER, `${HUB_KEY_PREFIX}${app.id}`);
     headers.set(CALLER_LOCATION_HEADER, 'elsewhere');
     headers.set(API_KEY_SCOPE_HEADER, 'hub_app');
-    return NextResponse.next({ request: { headers } });
+    return headers;
   }
 
   const found = lookupApiToken(token);
@@ -377,7 +359,7 @@ export function proxy(request: NextRequest) {
     headers.set(API_KEY_ID_HEADER, key.id);
     headers.set(CALLER_LOCATION_HEADER, 'elsewhere');
     headers.set(API_KEY_SCOPE_HEADER, 'ai_client');
-    return NextResponse.next({ request: { headers } });
+    return headers;
   }
 
   // Keys made for local apps outlived the apps. Ri no longer runs local apps,
@@ -388,7 +370,7 @@ export function proxy(request: NextRequest) {
   // Worker and MCP transports retain their own authenticated negotiation.
   if (!isWorkerApiKey(key.id) && !hasIndependentProtocol(homePath(request)) && homePath(request) !== '/api/version') {
     const mismatch = apiCompatibilityIssue(request.headers.get(API_PROTOCOL_HEADER), CURRENT_COMPATIBILITY.apiProtocols);
-    if (mismatch) return NextResponse.json(mismatch, { status: 426, headers: { 'Cache-Control': 'no-store' } });
+    if (mismatch) return refused(mismatch, 426, { 'Cache-Control': 'no-store' });
   }
 
   try {
@@ -422,5 +404,5 @@ export function proxy(request: NextRequest) {
   headers.set(CALLER_LOCATION_HEADER, isHostKeyHash(tokenHash) ? 'home' : 'elsewhere');
   headers.set(API_KEY_SCOPE_HEADER, workerKey ? 'worker' : 'viewer');
   if (worker) headers.set(WORKER_DEVICE_HEADER, worker.id);
-  return NextResponse.next({ request: { headers } });
+  return headers;
 }

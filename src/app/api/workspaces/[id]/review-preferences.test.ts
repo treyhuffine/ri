@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -34,7 +33,7 @@ beforeEach(() => {
 afterEach(() => { resetDb(); vi.unstubAllEnvs(); fs.rmSync(root, { recursive: true, force: true }); });
 
 function patch(id: string, body: unknown, credential?: string | null) {
-  return PATCH(new NextRequest(`http://localhost/api/workspaces/${id}`, {
+  return PATCH(new Request(`http://localhost/api/workspaces/${id}`, {
     method: 'PATCH', body: JSON.stringify(body), headers: credential ? { 'x-ri-session': credential } : {},
   }), { params: Promise.resolve({ id }) });
 }

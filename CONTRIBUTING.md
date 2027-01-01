@@ -54,7 +54,7 @@ The database, attachments, and a Markdown copy of tasks, notes, areas, and the s
 
 ## How it fits together
 
-Ri is a Next.js app with a SQLite database, a command line, and a desktop shell around it. A few ideas explain most of the code:
+Ri is a web app with its own server, a SQLite database, a command line, and a desktop shell around it. A few ideas explain most of the code:
 
 - **People and agents change data the same way.** Both go through the functions in `src/lib/db/queries.ts`, which also keep search, the Markdown copy, and attachments up to date. Never write to the database around them.
 - **What an agent can do is defined once.** Each action in `src/lib/actions/registry.ts` becomes both a command (`ri agent <action>`) and a tool on the MCP server at `/api/home/[transport]`.
@@ -67,9 +67,11 @@ Ri is a Next.js app with a SQLite database, a command line, and a desktop shell 
 
 ```
 src/
-  app/                 pages and API routes
+  app/                 API routes
+  interface/           the pages, and how the app starts in a browser
+  service/             the server
   cli/                 the ri command
-  components/          the interface
+  components/          what the pages are made of
   hooks/               data hooks the interface shares
   db/types.ts          types, derived from the schema
   lib/
@@ -88,7 +90,7 @@ scripts/               dev data, smoke tests and maintenance
 
 ### What it's built with
 
-- Next.js 16, React 19, and TypeScript
+- React 19 and TypeScript, with Vite for the screens and Hono for the API
 - SQLite (`better-sqlite3`) with Drizzle ORM, and `sqlite-vec` for search by meaning
 - Tailwind CSS v4, shadcn/ui, Vercel AI Elements, and Tiptap
 - TanStack Query and tRPC

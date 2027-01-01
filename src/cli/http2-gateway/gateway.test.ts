@@ -10,7 +10,7 @@ import getPort from 'get-port';
 import { startHttp2Gateway, type Http2GatewayHandle } from './index';
 import type { TlsMaterial } from '@/lib/config/tls';
 
-/** A fixture HTTP/1.1 upstream standing in for the Next server. */
+/** A fixture HTTP/1.1 upstream standing in for the server. */
 function createUpstream(): Promise<{
   server: http.Server;
   port: number;

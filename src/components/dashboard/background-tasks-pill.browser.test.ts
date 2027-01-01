@@ -52,7 +52,7 @@ beforeAll(async () => {
       'harness-sign-in-pill': `export const HarnessSignInPill=()=>null;`,
       'budget-warning-pill': `export const BudgetWarningPill=()=>null;`,
       'create-menu': `import React from 'react';import{Plus}from'lucide-react';export const CreateMenu=()=> <button aria-label="Create" className="hud-create flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-border px-2 text-[11px]"><Plus size={14}/><span className="hud-create-label">Create</span></button>;`,
-      'next/link': `import React from 'react';export default function Link(props){return <a {...props}/>;}`,
+      '@/lib/navigation/link': `import React from 'react';export default function Link(props){return <a {...props}/>;}`,
     };
     for (const [name, contents] of Object.entries(modules)) {
       builder.onResolve({ filter: new RegExp(name + '$') }, () => ({ path: name, namespace: 'background-data' }));

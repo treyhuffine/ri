@@ -81,7 +81,6 @@ function FileLinkView({ node, selected, extension }: NodeViewProps) {
       >
         <Tip label={`${fileName} (opens full size)`}>
           <a href={url} target="_blank" rel="noopener noreferrer" aria-label={`${fileName} (opens full size)`}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={url}
               alt={fileName}

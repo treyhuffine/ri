@@ -14,7 +14,6 @@ describe('demo isolation', () => {
     expect(env.RI_WORK_DIR).toBe('');
     expect(env.NODE_TLS_REJECT_UNAUTHORIZED).toBe('1');
     expect(env.ELECTRON_RUN_AS_NODE).toBeUndefined();
-    expect(env.NEXT_DIST_DIR).toBe('.next-desktop-dev');
     expect(original.RI_ROOT).toBe('/real/home');
   });
   it('opens the dev home in development and a throwaway one for the production demo', () => {
@@ -23,10 +22,9 @@ describe('demo isolation', () => {
     // An explicit state directory (tests, smokes) still wins in development.
     expect(demoEnvironment('/checkout', { NODE_ENV: 'test', RI_DESKTOP_STATE_DIR: '/state' }, 'development').RI_ROOT).toBe('/state/home');
   });
-  it('honors only an explicit desktop home and keeps a separate production build', () => {
+  it('honors only an explicit desktop home', () => {
     const env = demoEnvironment('/checkout', { NODE_ENV: 'test', RI_DESKTOP_ROOT: '/demo/home' }, 'production');
     expect(env.RI_ROOT).toBe('/demo/home');
-    expect(env.NEXT_DIST_DIR).toBe('.next-desktop');
   });
   it.skipIf(process.platform === 'win32')('quotes spaces, apostrophes and shell substitution in harness CLI paths', () => {
     const command = bundledCliCommand('/usr/bin/printf', "/a repo/it's $(exit 19)", '/a home/$(exit 22)');

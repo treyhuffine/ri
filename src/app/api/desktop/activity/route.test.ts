@@ -1,4 +1,3 @@
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RailSessionRow } from '@/lib/db/queries';
 import { readDesktopActivity } from '@/lib/sessions/desktop-activity-contract';
@@ -15,7 +14,7 @@ function session(id: string, over: Partial<RailSessionRow> = {}): RailSessionRow
     lastOutcomeEventAt: null, unreadMarkerAt: null, lastViewedAt: null, lastActivityAt: null,
     startedAt: '2026-09-01 00:00:00', ...over } as RailSessionRow;
 }
-const request = (owner = 'owner', capability = 'private-desktop-capability') => new NextRequest('https://localhost/api/desktop/activity', {
+const request = (owner = 'owner', capability = 'private-desktop-capability') => new Request('https://localhost/api/desktop/activity', {
   headers: { authorization: `Bearer ${owner}`, 'x-ri-desktop-client': capability },
 });
 beforeEach(() => {

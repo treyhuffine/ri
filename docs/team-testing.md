@@ -86,19 +86,19 @@ Revoke one MCP client and verify its next operation fails, while another client 
 
 ## Automated checks
 
-The final implementation's [review map](unified-home-review.md) links shared code, forward migrations, durable captures and verification limits. `src/lib/spaces/unified-acceptance.test.ts` is the reusable populated two-Home baseline. `desktop/team-smoke.ts --production` exercises actual Electron against the built Next app, including a Team-only window, settings, task/note action bars and relaunch. `--personal --production` verifies that creating a Team leaves the existing personal Home, draft, navigation and service intact. These commands create and stop only their disposable Homes. They do not qualify live provider accounts or restart production.
+The final implementation's [review map](unified-home-review.md) links shared code, forward migrations, durable captures and verification limits. `src/lib/spaces/unified-acceptance.test.ts` is the reusable populated two-Home baseline. `desktop/team-smoke.ts --production` exercises actual Electron against the built app, including a Team-only window, settings, task/note action bars and relaunch. `--personal --production` verifies that creating a Team leaves the existing personal Home, draft, navigation and service intact. These commands create and stop only their disposable Homes. They do not qualify live provider accounts or restart production.
 
 ```sh
 pnpm iso /private/tmp/ri-unified-review --init --port 42831 -- pnpm ts
 pnpm iso /private/tmp/ri-unified-review --port 42831 -- pnpm exec vitest run src/lib/spaces src/lib/team src/lib/home src/lib/sessions src/lib/work-results
 pnpm iso /private/tmp/ri-unified-review --port 42831 -- env RI_SPACES_BROWSER_TEST=1 RI_REVIEW_CHROMIUM='/Applications/Brave Browser.app/Contents/MacOS/Brave Browser' pnpm exec vitest run src/components/team
 pnpm iso /private/tmp/ri-unified-review-electron -- env RI_TEAM_NAV_ELECTRON=1 pnpm exec vitest run --config desktop/vitest.config.ts
-pnpm iso /private/tmp/ri-unified-review-desktop-build -- env RI_DESKTOP_ROOT=/private/tmp/ri-unified-review-desktop-build pnpm exec node desktop/launch.mjs --build-only
+pnpm desktop:build
 pnpm iso /private/tmp/ri-unified-review-desktop -- pnpm desktop:team-smoke --production
 pnpm iso /private/tmp/ri-unified-review-personal-desktop -- pnpm desktop:team-smoke --personal --production
 ```
 
-Desktop production mode requires its own `.next-desktop` build, as above. Build the ordinary production app with `pnpm iso /private/tmp/ri-unified-build -- pnpm build`. The immutable verifier supplies the required detached-main path and all opt-ins. See [review10](unified-home-review10.md) for current regressions and evidence limits, and [review3](unified-home-review3.md) for gated-suite accounting.
+Build the production app with `pnpm iso /private/tmp/ri-unified-build -- pnpm build`. The immutable verifier supplies the required detached-main path and all opt-ins. See [review10](unified-home-review10.md) for current regressions and evidence limits, and [review3](unified-home-review3.md) for gated-suite accounting.
 
 The current execution journey uses a fake harness through the ordinary runner. It proves policy and lifecycle, without authorizing real accounts or claiming native provider qualification. Browser fixtures do not qualify an Electron bridge or a live provider subscription. Exact commands, commits, results and remaining acceptance work belong in the verification ledger.
 

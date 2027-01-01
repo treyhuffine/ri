@@ -47,7 +47,6 @@ export function QrCode({ value, size = 180, className }: QrCodeProps) {
       style={{ width: size + 16, height: size + 16 }}
     >
       {dataUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
         <img
           src={dataUrl}
           width={size}

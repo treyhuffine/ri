@@ -16,9 +16,8 @@ import { servicePaths } from '../src/lib/service/paths';
 import { redactServiceLine } from '../src/lib/service/logging';
 import { digestFile } from '../src/lib/service/runtime-manifest';
 import { PAIRING_TOKEN_FRAGMENT_KEY } from '../src/constants/app';
-import { copyNextVectorExtension } from './package-files.mjs';
 import type { HarnessAuthResponse } from '../src/lib/server/operations/harness/auth';
-import { noteTitleField } from './renderer-locators';
+import { openedNoteTitle } from './renderer-locators';
 
 assert.equal(process.platform, 'win32');
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
@@ -56,12 +55,7 @@ const install = async (candidate = installer) => {
     fs.renameSync(`${archive}.new`, archive);
     fs.cpSync(path.join(repository, 'dist/desktop'), path.join(installation, 'resources/server/dist/desktop'), { recursive: true });
     const server = path.join(installation, 'resources/server');
-    const sdk = path.join(server, '.next-desktop/node_modules/@agentex');
-    for (const directory of [path.join(server, 'node_modules/@agentex/agent'), ...fs.readdirSync(sdk).filter(name => name.startsWith('agent-')).map(name => path.join(sdk, name))]) {
-      fs.copyFileSync(require.resolve('@agentex/agent/utils/binary'), path.join(directory, 'dist/utils/binary.js'));
-    }
-    // Exercise the current packaging layout while reusing the web build.
-    copyNextVectorExtension(server);
+    fs.copyFileSync(require.resolve('@agentex/agent/utils/binary'), path.join(server, 'node_modules/@agentex/agent/dist/utils/binary.js'));
     await run(path.join(installation, 'resources/node/node.exe'), [path.join(repository, 'desktop/native-probe.mjs')], {
       cwd: path.join(installation, 'resources/server'), windowsHide: true, timeout: 125_000,
     });
@@ -209,8 +203,7 @@ $rules = $acl.GetAccessRules($true,$true,[System.Security.Principal.SecurityIden
   assert.equal((await api<{ status: string }>(page, `/api/tasks/${task.id}`)).status, 'done');
   pass('Task create and complete, note create and read through the installed server');
   await nativeNavigate(page, `${fixture.origin}/note/${note.id}`);
-  const noteTitle = noteTitleField(page);
-  await noteTitle.waitFor();
+  const noteTitle = await openedNoteTitle(page);
   await noteTitle.fill('Windows note edited in the app');
   const editedBody = 'Written in the Windows note editor, kept across reopen and upgrade.';
   await page.locator('.rich-editor-body[contenteditable="true"]').fill(editedBody);

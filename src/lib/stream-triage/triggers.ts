@@ -48,7 +48,7 @@ function localTimezone(): string {
 
 /**
  * Create-if-absent seeding, called once per server boot from
- * instrumentation.ts. Never flips `enabled` on existing rows — a user's
+ * src/service/startup.ts. Never flips `enabled` on existing rows — a user's
  * disable survives reboots.
  */
 export function ensureStreamTriageTriggers(): void {

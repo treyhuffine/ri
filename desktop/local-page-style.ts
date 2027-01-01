@@ -59,7 +59,7 @@ details{border-top:1px solid var(--border,ButtonBorder);padding:16px 0}summary{c
   };
 }
 
-/** Available before a Home or the Next.js server exists. */
+/** Available before a Home or its server exists. */
 export function startingPage(nonce: string, options: LocalPageStyleOptions = {}) {
   const style = localPageStyle(nonce, options);
   return `<!doctype html><html ${style.attributes} data-ri-local-view="loading"><head><meta charset="utf-8"><title>Ri</title>${style.head}</head><body>${style.chrome}<main>${style.brand}<h1>Opening your Ri</h1><p role="status" aria-live="polite">Connecting…</p></main><script nonce="${nonce}">${style.script}</script></body></html>`;

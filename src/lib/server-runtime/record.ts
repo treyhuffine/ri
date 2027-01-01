@@ -26,10 +26,9 @@ import { getWorkDir, ensureWorkDir } from '@/lib/config/paths';
 
 /**
  * Launcher-set public base URL for the CURRENT process. The launcher exports
- * this into its own environment and into the Next child so both report the
- * canonical public origin instead of Next's private listening address (Next
- * overwrites `process.env.PORT` with its private port, so `PORT` alone is
- * insufficient). Highest-precedence input to `getLocalBaseUrl()`.
+ * this into its own environment and into the server's, so both report the
+ * canonical public origin instead of the server's private listening address,
+ * which is what its `PORT` names. Highest-precedence input to `getLocalBaseUrl()`.
  */
 export const PUBLIC_BASE_URL_ENV = 'RI_PUBLIC_BASE_URL';
 
@@ -54,7 +53,8 @@ export interface ServerRuntimeRecord {
   publicPort: number;
   /** Owned private loopback upstream addresses. Never client-derived. */
   privateUpstreams: {
-    /** The Next server, e.g. `http://127.0.0.1:53411`. */
+    /** The server, e.g. `http://127.0.0.1:53411`. Releases read each other's
+     * records, so it keeps the name it had when that was Next. */
     next: string;
     /** Reserved for the independent realtime (WebSocket) gateway, when present. */
     realtime?: string;

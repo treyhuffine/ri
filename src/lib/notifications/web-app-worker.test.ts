@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 import sharp from 'sharp';
-import manifest from '@/app/manifest';
+import { webAppManifest } from '@/service/web-app-manifest';
 
 const script = readFileSync(resolve('public/notifications-sw.js'), 'utf8');
 const offline = readFileSync(resolve('public/offline.html'), 'utf8');
@@ -32,13 +32,12 @@ function worker() {
 
 describe('installable web app manifest', () => {
   it('uses stable credential-free identity and same-origin launch URLs', () => {
-    const value = manifest();
-    expect(value).toMatchObject({ id: '/', start_url: '/', scope: '/', display: 'standalone' });
-    expect(JSON.stringify(value)).not.toMatch(/token|https?:\/\//i);
+    expect(webAppManifest).toMatchObject({ id: '/', start_url: '/', scope: '/', display: 'standalone' });
+    expect(JSON.stringify(webAppManifest)).not.toMatch(/token|https?:\/\//i);
   });
 
   it('ships real square install icons, including an opaque safe-zone maskable image', async () => {
-    const icons = manifest().icons!;
+    const icons = webAppManifest.icons;
     for (const icon of icons) {
       const metadata = await sharp(resolve(`public${icon.src}`)).metadata();
       expect(`${metadata.width}x${metadata.height}`).toBe(icon.sizes);
@@ -59,7 +58,7 @@ describe('installable web app manifest', () => {
       }
     }
     expect(markPixels).toBeGreaterThan(10_000);
-    const apple = await sharp(resolve('src/app/apple-icon.png')).metadata();
+    const apple = await sharp(resolve('public/apple-icon.png')).metadata();
     expect(apple.width).toBe(180);
     expect(apple.height).toBe(180);
   });

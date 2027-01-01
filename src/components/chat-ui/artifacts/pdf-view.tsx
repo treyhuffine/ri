@@ -99,7 +99,6 @@ function PageImages({ src, name }: { src: string; name: string }) {
     <div className="h-full overflow-y-auto bg-muted/40 px-3 py-4">
       <div className="mx-auto flex max-w-3xl flex-col gap-3">
         <p className="text-center text-[11px] text-muted-foreground">Pages are shown as images here. Download the PDF to search or copy its text.</p>
-        {/* eslint-disable-next-line @next/next/no-img-element -- a blob of the first page, already fetched with this browser's token */}
         <img src={url} alt={`Page 1 of ${name}`} onLoad={event => setRatio(event.currentTarget.naturalWidth / event.currentTarget.naturalHeight || ratio)} className="block w-full bg-white shadow-sm" />
         {Array.from({ length: first.data.pages - 1 }, (_, index) => <LaterPage key={index + 2} src={src} page={index + 2} name={name} ratio={ratio} />)}
       </div>

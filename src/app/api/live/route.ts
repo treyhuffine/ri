@@ -1,4 +1,3 @@
-import type { NextRequest } from 'next/server';
 import { openPageFeed, type PageSubscription as Subscription } from '@/lib/realtime/page-feed';
 import { isTerminalBase } from '@/lib/realtime/terminal-feed';
 
@@ -63,8 +62,8 @@ function parseSubscription(raw: string | null): Subscription | null {
  * page left off, so a reconnect for a new subscription, or after the page
  * was hidden, loses nothing.
  */
-export async function GET(request: NextRequest) {
-  const subscription = parseSubscription(request.nextUrl.searchParams.get('sub'));
+export async function GET(request: Request) {
+  const subscription = parseSubscription(new URL(request.url).searchParams.get('sub'));
   if (!subscription) return Response.json({ error: 'Bad subscription' }, { status: 400 });
 
   const aborter = new AbortController();

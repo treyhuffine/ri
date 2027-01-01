@@ -13,9 +13,7 @@
  * the skill list from `shippedSkillNames()`, so a layout change can't leave
  * this checking an old one.
  *
- * Deliberately skips booting the Next.js dev server — that would collide with
- * your main dev server's `.next/dev/lock` and doesn't add coverage at this
- * level. See scripts/smoke-coordinator-agent.ts for the full-server path.
+ * Deliberately starts no server, which adds no coverage at this level. See scripts/smoke-coordinator-agent.ts for the full-server path.
  *
  * Exit codes: 0 = pass, 1 = any assertion failed.
  *

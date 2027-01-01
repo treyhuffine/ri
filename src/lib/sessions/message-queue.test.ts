@@ -111,11 +111,10 @@ describe('message queue', () => {
     state.noteTurnEnded(id, true);
     await state.drainQueue(id);
     expect(sentContents()).toEqual(['then write the tests']);
-    // Importing the queue from apply.ts would loop back to it, and that loop makes
-    // Turbopack's Windows production build panic. The home's startup loads the queue.
+    // Importing the queue from apply.ts would loop back to it. The home's startup loads the queue.
     const source = (file: string) => fs.readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf8');
     expect(source('../executor/apply.ts')).not.toMatch(/sessions\/message-queue['"]/);
-    expect(source('../../../instrumentation.ts')).toContain("await import('@/lib/sessions/message-queue');");
+    expect(source('../../service/startup.ts')).toContain("await import('@/lib/sessions/message-queue');");
   });
 
   it('sends one message per turn, in order', async () => {

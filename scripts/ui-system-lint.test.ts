@@ -64,7 +64,7 @@ describe('strict UI system lint', () => {
   it.each(['CREATE', 'DUE TODAY', 'GO TO', '100% READY'])('keeps the ALL-CAPS rule: %s', async label => {
     expect((await messages(component(`<span>${label}</span>`))).map(value => value.message)).toEqual([expect.stringContaining('sentence case')]);
   });
-  it.each([probe, 'src/app/dev/execution-chat/page.tsx', 'src/app/integrations-test/page.tsx', 'src/components/ui/strict-probe.tsx'])('keeps title restrictions in %s', async file => {
+  it.each([probe, 'src/interface/pages/execution-chat.tsx', 'src/interface/pages/integrations-test.tsx', 'src/components/ui/strict-probe.tsx'])('keeps title restrictions in %s', async file => {
     expect((await messages(component('<div title="More information" />'), file)).map(value => value.message)).toEqual([expect.stringContaining('Use <Tip')]);
     expect((await messages(component('<Button title="More information" />'), file)).map(value => value.message)).toEqual([expect.stringContaining('passes title to the DOM')]);
     expect(await messages(component('<iframe title="Preview" />'), file)).toEqual([]);

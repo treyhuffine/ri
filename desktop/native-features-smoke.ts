@@ -15,7 +15,7 @@ import { installedRuntime } from '../src/lib/service/runtime';
 import { serviceStatus } from '../src/lib/service/client';
 import { acceptance, api, bounded, eventually } from './acceptance-fixture';
 import { assertSameNativeWindow, nativeWindowSnapshot, settledWindowSnapshot } from './acceptance-surfaces';
-import { noteTitleField } from './renderer-locators';
+import { openedNoteTitle } from './renderer-locators';
 import { PACKAGED_STARTUP_MS } from './acceptance-readiness';
 
 interface NativeState {
@@ -128,7 +128,7 @@ void acceptance('native-features-smoke', async fixture => {
     await page.evaluate(() => { window.riDesktop!.onOpenSettings!(() => void 0); });
     await eventually(async () => app.evaluate(() => (globalThis as NativeGlobal).riNativeAcceptance.previousSettingsDocument.received), 'dashboard settings registration observed');
     await fixture.navigate(`/note/${note.id}`);
-    const title = noteTitleField(page); await title.waitFor();
+    const title = await openedNoteTitle(page);
     const url = page.url(); const timeOrigin = await page.evaluate(() => performance.timeOrigin);
     const dirtyTitle = 'My note stays open during native capture';
     const dirtyBody = 'The native capture entry point must preserve this editor and its latest words.';
@@ -314,7 +314,7 @@ void acceptance('native-features-smoke', async fixture => {
     fixture.check('Real owner activity endpoint is readable, hidden main-process polling updates native menu and Dock, disconnect clears stale counts/targets, and reconnect recovers');
 
     await menu('ri-show-window'); await foreground(); await fixture.navigate(`/note/${note.id}`);
-    const finalTitle = 'Activity navigation saved the newest edit'; await noteTitleField(page).fill(finalTitle);
+    const finalTitle = 'Activity navigation saved the newest edit'; await (await openedNoteTitle(page)).fill(finalTitle);
     await menu(`ri-activity-${session.id}`);
     await page.waitForURL(url => url.pathname === '/' && url.searchParams.get('session') === session.id);
     await eventually(async () => readNote().title === finalTitle, 'activity target navigation saves dirty document');

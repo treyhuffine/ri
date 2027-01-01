@@ -2,7 +2,7 @@
  *
  *   pnpm desktop:team-smoke [--personal] [--production] [--join <team origin>]
  *   (with --join, set RI_TEAM_SMOKE_INVITE to an invitation link made in that team.
- *   --production serves from the production build, `node desktop/launch.mjs --build-only`)
+ *   --production serves what `pnpm desktop:build` built, not the source)
  *
  * A fresh desktop with no personal Ri:
  *   1. Create a team from the welcome's quiet action: the team gets its own
@@ -238,7 +238,7 @@ const value = (id: string, text: string) =>
   `(() => { const el = document.getElementById(${JSON.stringify(id)}); el.value = ${JSON.stringify(text)}; el.dispatchEvent(new Event('input')); return true; })()`;
 const click = (id: string) => `(() => { document.getElementById(${JSON.stringify(id)}).click(); return true; })()`;
 const text = (needle: string) => `document.body && document.body.innerText.includes(${JSON.stringify(needle)})`;
-const tasksReady = `document.querySelector('[aria-label="Task view"]') && document.body.textContent.includes('Assigned to me')`;
+const tasksReady = `document.documentElement.dataset.riAuthority === 'team' && [...document.querySelectorAll('button')].some(button => button.textContent.includes('Open board'))`;
 const localTeam = (url: URL) => url.protocol === 'https:' && url.hostname === 'localhost';
 
 /** Real renderer, shared entity sheet and native standard Team title bar. */
@@ -432,7 +432,7 @@ async function runPersonal() {
 }
 
 async function run() {
-  if (production && !fs.existsSync(path.resolve(__dirname, '../.next-desktop/BUILD_ID'))) throw new Error('Build the desktop app first: pnpm exec node desktop/launch.mjs --build-only');
+  if (production && !fs.existsSync(path.resolve(__dirname, '../dist/interface/current'))) throw new Error('Build the desktop app first: pnpm desktop:build');
   let failure: unknown;
   try {
     if (personal) {

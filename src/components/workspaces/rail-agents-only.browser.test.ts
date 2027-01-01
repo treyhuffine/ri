@@ -202,7 +202,7 @@ beforeAll(async () => {
       setup(api) {
         api.onResolve({ filter: /^@\/contexts\/dashboard-context$/ }, () => ({ path: 'dashboard', namespace: 'fixture' }));
         api.onResolve({ filter: /^@\/lib\/client\/rail-unread$/ }, () => ({ path: 'rail-unread', namespace: 'fixture' }));
-        api.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'fixture' }));
+        api.onResolve({ filter: /^@\/lib\/navigation$/ }, () => ({ path: 'navigation', namespace: 'fixture' }));
         api.onLoad({ filter: /.*/, namespace: 'fixture' }, (args) => ({
           loader: 'tsx',
           resolveDir: process.cwd(),

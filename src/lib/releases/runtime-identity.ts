@@ -1,7 +1,7 @@
 /** Installation identity, without opening Home data or trusting npm's environment. */
 import fs from 'node:fs';
 import path from 'node:path';
-import * as nodeModule from 'node:module';
+import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import packageJson from '../../../package.json';
 import { CURRENT_COMPATIBILITY, RuntimeCompatibilitySchema, type PeerRelease, type RuntimeCompatibility, localFormatReasons } from './compatibility';
@@ -18,12 +18,9 @@ export function runtimeRepository(): string {
 }
 
 /** Resolves packages from the installation, not the bundle: what a worker
- * thread loads itself (pdf.js, libheif). Webpack replaces direct
- * createRequire calls with its own resolver and returns undefined for a
- * dynamic base, so this factory stays native to Node. */
+ * thread loads itself (pdf.js, libheif). */
 export function runtimeRequire(): NodeJS.Require {
-  const createNodeRequire: typeof nodeModule.createRequire = Reflect.get(nodeModule, 'createRequire');
-  return createNodeRequire(path.join(/* turbopackIgnore: true */ runtimeRepository(), 'package.json'));
+  return createRequire(path.join(/* turbopackIgnore: true */ runtimeRepository(), 'package.json'));
 }
 export function readRuntimeCompatibility(repo: string): RuntimeCompatibility | null {
   const file = path.join(repo, 'ri-compatibility.json');
@@ -31,11 +28,11 @@ export function readRuntimeCompatibility(repo: string): RuntimeCompatibility | n
   return RuntimeCompatibilitySchema.parse(JSON.parse(fs.readFileSync(file, 'utf8')));
 }
 declare global { var __riServedRelease: PeerRelease | undefined; }
-/** The Home's server pins what it serves before Next loads. Next reads
- * BUILD_ID once at boot, but agents rebuild a source Home's checkout in place
- * while the old server keeps running. Read per request, one `pnpm build` would
- * announce two releases nothing serves (the missing-BUILD_ID fallback, then
- * the new id), and every open viewer would reload for each (ServiceConnection). */
+/** The Home's server pins what it is as it starts. Agents rebuild a source
+ * Home's checkout in place while the server keeps running, and every open
+ * viewer reloads when the release it's told changes (ServiceConnection). Read
+ * per request, one `pnpm build` would reload them for a server that hasn't
+ * changed. */
 export function pinServedRelease(repo = runtimeRepository()): PeerRelease {
   return globalThis.__riServedRelease ??= runtimePeerRelease(repo);
 }
@@ -60,8 +57,9 @@ export function runtimeReleaseIdentity(repo?: string): PeerRelease['release'] {
     identities.set(file, { stamp, release });
     return release;
   }
-  const nextBuild = path.join(repo, process.env.NEXT_DIST_DIR ?? '.next', 'BUILD_ID');
-  return { version: packageJson.version, build: fs.existsSync(nextBuild) ? `source:${fs.readFileSync(nextBuild, 'utf8').trim()}` : `source:${packageJson.version}`, source: 'source' };
+  // A checkout is known by the interface last built in it (scripts/build-interface.mjs).
+  const built = path.join(repo, 'dist/interface/current');
+  return { version: packageJson.version, build: `source:${fs.existsSync(built) ? fs.readFileSync(built, 'utf8').trim() : packageJson.version}`, source: 'source' };
 }
 export function runtimePeerRelease(repo?: string): PeerRelease {
   if (repo === undefined && globalThis.__riServedRelease) return globalThis.__riServedRelease;

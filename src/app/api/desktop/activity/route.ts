@@ -1,4 +1,3 @@
-import { NextRequest, NextResponse } from 'next/server';
 import { isDesktopRequest } from '@/lib/integrations/desktop-oauth';
 import { isInstallationOwner } from '@/lib/service/owner-auth';
 import { listRunningSessions, listSessionsWithPending } from '@/lib/executor/status-snapshot';
@@ -11,7 +10,7 @@ import {
   type DesktopActivityData, type DesktopActivityKind, type DesktopActivityTarget,
 } from '@/lib/sessions/desktop-activity-contract';
 
-const json = (value: unknown, status = 200) => NextResponse.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
+const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
 
 /** One row per chat, summed over its tabs exactly like the rail and Agents
  * view (sessions/chat-rollup.ts), opening the tab that needs you. A blocked
@@ -19,7 +18,7 @@ const json = (value: unknown, status = 200) => NextResponse.json(value, { status
  * background tasks alone are not running turns, except a subagent the agent
  * will report back on (sessions/continuing.ts), as in the rail. A review of a
  * chat's work counts on that chat (sessions/under-review.ts). */
-export function GET(request: NextRequest) {
+export function GET(request: Request) {
   if (!isDesktopRequest(request) || !isInstallationOwner(request)) return json({ error: 'Use the local owner desktop to view activity.' }, 403);
   try {
     const pending = new Set(listSessionsWithPending());

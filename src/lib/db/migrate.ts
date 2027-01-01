@@ -7,7 +7,7 @@ import { processState } from '@/lib/process-state';
 /**
  * Who owns a home's schema: the server applies migrations and sets up the
  * derived schema (search tables, triggers, backfills) when it starts
- * (instrumentation.ts), as do `ri start`, the background service controller
+ * (src/service/startup.ts), as do `ri start`, the background service controller
  * (both open the database before launching the backend), and `pnpm db:migrate`.
  * The CLI that starts or attaches to a controller does not own the schema.
  * Any other process joins the home

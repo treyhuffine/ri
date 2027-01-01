@@ -4,7 +4,6 @@ import { readLimitedFormData, RequestBodyTooLargeError } from '@/lib/api/limited
 import { operationContext, operationResponse } from '@/lib/server/operation';
 import * as providerStatus from '@/lib/server/operations/transcribe';
 import { resolveVoiceModel, transcribe } from '@/lib/stt/transcribe';
-import { NextRequest } from 'next/server';
 
 /**
  * POST /api/transcribe
@@ -12,7 +11,7 @@ import { NextRequest } from 'next/server';
  * Expects multipart/form-data with `file` (audio blob), optional `voiceModel`, and
  * `spoken` set to 1 when someone just said it, so it goes ahead of waiting files.
  */
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
   try {
     const formData = await readLimitedFormData(request);
     const file = formData.get('file') as Blob | null;

@@ -125,7 +125,7 @@ async function checkPackagedStartup() {
     const repo = path.join(resources, 'server');
     const { ensureServiceStatus } = await import('../src/lib/service/client');
     await ensureServiceStatus({ repo, node: path.join(resources, 'node/bin/node'),
-      env: { ...fixture.env, NODE_ENV: 'production', RI_RUNTIME_REPO: repo, NEXT_DIST_DIR: '.next-desktop' } });
+      env: { ...fixture.env, NODE_ENV: 'production', RI_RUNTIME_REPO: repo } });
     const page = await fixture.launch();
     const home = await api<{ id: string }>(page, '/api/home');
     assert(home.id);

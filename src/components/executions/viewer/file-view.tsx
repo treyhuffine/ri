@@ -251,7 +251,6 @@ export const FileView = forwardRef<FileViewHandle, FileViewProps>(function FileV
       : `data:${data.mime};charset=utf-8,${encodeURIComponent(data.content)}`;
     return (
       <div className="flex h-full items-center justify-center overflow-auto p-4">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={src} alt={path} className="max-h-full max-w-full object-contain" />
       </div>
     );

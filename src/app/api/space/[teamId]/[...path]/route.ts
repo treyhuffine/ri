@@ -11,7 +11,6 @@
  */
 
 import { SESSION_CREDENTIAL_HEADER } from '@/lib/actions/session-credential';
-import type { NextRequest } from 'next/server';
 import { getRequestKey } from '@/lib/auth/request-key';
 import { isTeamAuthority } from '@/lib/home/authority';
 import { isCurrentTeam, recordTeamFailure, teamFor } from '@/lib/spaces/connect';
@@ -38,7 +37,7 @@ function reachable(method: string, path: string[]): boolean {
   return false;
 }
 
-async function forward(request: NextRequest, { params }: Context): Promise<Response> {
+async function forward(request: Request, { params }: Context): Promise<Response> {
   if (isTeamAuthority()) return Response.json({ error: 'not_found' }, { status: 404 });
   if (getRequestKey(request.headers)?.scope !== 'viewer') {
     return Response.json({ error: 'forbidden', message: 'Only you can open your teams.' }, { status: 403 });
@@ -63,7 +62,7 @@ async function forward(request: NextRequest, { params }: Context): Promise<Respo
   headers[DOCUMENT_HOME_HEADER] = team.connection.id;
   headers[DOCUMENT_VIEWER_HEADER] = team.connection.memberId;
 
-  const url = `${team.connection.url}/api/${path.map(encodeURIComponent).join('/')}${request.nextUrl.search}`;
+  const url = `${team.connection.url}/api/${path.map(encodeURIComponent).join('/')}${new URL(request.url).search}`;
   try {
     const res = await teamRequest(url, {
       method: request.method,

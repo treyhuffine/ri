@@ -206,13 +206,9 @@ async function compressOrThrow(request: Request, res: Response): Promise<Respons
 /**
  * Wrap a route handler so whatever JSON it returns is compressed.
  *
- * Generic over both parameters: over the request so handlers typed against
- * `NextRequest` stay that way (widening it to `Request` would fail under
- * `strictFunctionTypes`), and over the context so it composes with dynamic
- * routes, whose second argument carries `params`.
+ * Generic over the context so it composes with dynamic routes, whose second
+ * argument carries `params`.
  */
-// The first overload preserves direct, one-argument route calls. Next inspects
-// the final overload, where the context is required and has no undefined union.
 interface CompressedHandler<Req extends Request, Ctx> {
   (request: Req): Promise<Response>;
   (request: Req, ctx: Exclude<Ctx, undefined>): Promise<Response>;

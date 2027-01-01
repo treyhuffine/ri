@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 
 /**
  * PATCH /api/workspaces/:id for the agent scope fields
@@ -48,7 +47,7 @@ const { WorkspaceFieldError } = await import('@/lib/db/queries');
 
 function patch(body: unknown) {
   return PATCH(
-    new NextRequest('http://localhost/api/workspaces/ws-1', { method: 'PATCH', body: JSON.stringify(body) }),
+    new Request('http://localhost/api/workspaces/ws-1', { method: 'PATCH', body: JSON.stringify(body) }),
     { params: Promise.resolve({ id: 'ws-1' }) },
   );
 }

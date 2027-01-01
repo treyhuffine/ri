@@ -158,7 +158,6 @@ async function main() {
       env: {
         ...process.env,
         [APP_ROOT_ENV]: TEST_ROOT,
-        NEXT_DIST_DIR: '.next-smoke',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     },
@@ -360,18 +359,6 @@ async function main() {
     child.kill('SIGTERM');
     await sleep(500);
     if (!child.killed) child.kill('SIGKILL');
-    removeSmokeRouteTypes(repoRoot);
-  }
-}
-
-/**
- * Next writes route types into `.next-smoke/dev/types`, and tsconfig includes
- * them. Left behind, they go stale at the next route rename and break
- * `pnpm ts` and `pnpm build` in this checkout.
- */
-function removeSmokeRouteTypes(repoRoot: string) {
-  for (const dir of [['types'], ['dev', 'types']]) {
-    fs.rmSync(path.join(repoRoot, '.next-smoke', ...dir), { recursive: true, force: true });
   }
 }
 

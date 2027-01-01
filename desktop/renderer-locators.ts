@@ -6,6 +6,15 @@ export function noteTitleField(page: Page) {
     .filter({ visible: true });
 }
 
+/** The title of a note just opened, once it can be typed in. Opening a note puts the cursor in
+ * its text a moment after the title shows, and a title filled before that is typed into the text. */
+export async function openedNoteTitle(page: Page) {
+  const title = noteTitleField(page);
+  await title.waitFor();
+  await page.waitForFunction(() => document.activeElement?.classList.contains('rich-editor-body'));
+  return title;
+}
+
 /** A page's document chat can be docked or folded behind its chat button. */
 export async function openNoteChat(page: Page) {
   const composer = page.locator('[aria-label="Chat about this note"] [contenteditable="true"][aria-label]').filter({ visible: true });

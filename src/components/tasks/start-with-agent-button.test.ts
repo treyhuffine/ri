@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { closeLauncher, getLauncherState } from '@/components/workspaces/launcher/launcher-store';
 
 const mocks = vi.hoisted(() => ({ targets: vi.fn(), push: vi.fn(), error: vi.fn(), openExecution: vi.fn(), teams: vi.fn() }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push }) }));
+vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock('@/lib/trpc/client', () => ({ trpcClient: { tasks: { continueTargetsGet: { query: mocks.targets } } } }));
 vi.mock('@/components/spaces/space-selector', () => ({ useConnectedTeams: (enabled: boolean) => { mocks.teams(enabled); return { data: [{ id: 'team', name: 'Team Huffine' }] }; } }));
 vi.mock('@/contexts/work-context', () => ({ useOptionalWorkNavigation: () => ({ openExecution: mocks.openExecution }) }));

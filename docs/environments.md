@@ -27,7 +27,7 @@ Run it from the CLI, not the desktop app. The Mini's job is to be the always-on 
 
 ### The database changes only when production starts
 
-Every process that opens a home's database used to apply any migrations it found in its code: the server on boot, but also every `ri agent` command an agent ran. So a migration an agent was still writing reached the production database the next time any agent used the CLI (2026-10-05). Now only a starting server applies migrations (`allowMigrations()` in `instrumentation.ts`, `ri start` and the background service controller, and `pnpm db:migrate`). For `ri service start`, the controller grants migration permission while holding the Home's owner lock, before checking its local token. The CLI only starts or attaches to that process. The grant is process-local and cannot pass from the CLI to its child. Any other process that finds migrations still to apply refuses and changes nothing:
+Every process that opens a home's database used to apply any migrations it found in its code: the server on boot, but also every `ri agent` command an agent ran. So a migration an agent was still writing reached the production database the next time any agent used the CLI (2026-10-05). Now only a starting server applies migrations (`allowMigrations()` in `src/service/startup.ts`, `ri start` and the background service controller, and `pnpm db:migrate`). For `ri service start`, the controller grants migration permission while holding the Home's owner lock, before checking its local token. The CLI only starts or attaches to that process. The grant is process-local and cannot pass from the CLI to its child. Any other process that finds migrations still to apply refuses and changes nothing:
 
 > This code has one database change that isn't applied to ~/ri/data.db yet (0008_x). Ri applies database changes when it starts, so restart Ri to apply it. Nothing was changed.
 
@@ -36,13 +36,6 @@ A brand-new database is still set up wherever it's opened (tests, a fresh home, 
 The same goes for the rest of the setup (search tables, triggers, backfills): only a starting server does it. Any other process joins the home as its server left it, loading `sqlite-vec` and checking the history read-only, so it never takes the write lock just to open. Before, an agent's `ri` command that opened the database while the server was writing waited about 5 seconds and then failed with "database is locked". Now it opens in a millisecond (measured on a copy of the production database). The CLI also reads migrations from its own install now, not from the shell's working folder, so `ri` works from any folder and never picks up a worktree's draft.
 
 Rebuilding the checkout (`pnpm build`) no longer touches production at all. A running Home serves its own release's files, and only `ri update` moves it.
-
-Build route types stay with their output folder. The root `tsconfig.json` includes
-only `.next` route types. Desktop and smoke builds use their existing dedicated
-configs, and any other `NEXT_DIST_DIR` gets a generated, gitignored
-`tsconfig.next-<key>.json`. This keeps old routes in trial build caches from
-breaking production after a pull. Production builds do not need trial caches
-deleted after a route moves.
 
 ### Backups
 

@@ -4,7 +4,6 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { NextRequest } from 'next/server';
 import { afterEach, expect, it } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { makePdf } from '@/test/fixtures/pdf';
@@ -30,7 +29,7 @@ async function setup() {
     const url = new URL(`http://ri.local/api/workspaces/${id}/pdf`);
     url.searchParams.set('path', requested);
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
-    const response = await GET(new NextRequest(url), { params: Promise.resolve({ id }) });
+    const response = await GET(new Request(url), { params: Promise.resolve({ id }) });
     return { status: response.status, headers: response.headers, body: Buffer.from(await response.arrayBuffer()) };
   };
   return { folder, ws, get };

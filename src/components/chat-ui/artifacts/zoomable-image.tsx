@@ -232,7 +232,6 @@ export function ZoomableImage({ src, alt, onLoad, onError }: { src: string; alt:
         onLostPointerCapture={event => end(event, true)}
         className={cn('absolute inset-0 touch-none select-none', !limits ? undefined : zoomed ? (dragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-zoom-in')}
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={src}
           alt={alt}

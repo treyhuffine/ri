@@ -1,5 +1,4 @@
 import { API_KEY_ID_HEADER, API_KEY_SCOPE_HEADER, CALLER_LOCATION_HEADER } from '@/lib/auth/request-key';
-import { NextRequest } from 'next/server';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,7 +10,7 @@ let root: string;
 let q: typeof import('@/lib/db/queries');
 let route: typeof import('@/app/api/devices/me/desktop-notifications/route');
 let paired: ReturnType<typeof import('@/lib/db/queries').pairDevice>;
-const req = (body?: object, input: { token?: string; keyId?: string; scope?: string; location?: string } = {}) => new NextRequest('https://home.example/api/devices/me/desktop-notifications', {
+const req = (body?: object, input: { token?: string; keyId?: string; scope?: string; location?: string } = {}) => new Request('https://home.example/api/devices/me/desktop-notifications', {
   method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${input.token ?? paired.token.plaintext}`, [API_KEY_ID_HEADER]: input.keyId ?? paired.key.id,
     [API_KEY_SCOPE_HEADER]: input.scope ?? 'viewer', [CALLER_LOCATION_HEADER]: input.location ?? 'elsewhere', 'content-type': 'application/json' },
   ...(body ? { body: JSON.stringify(body) } : {}),
@@ -53,7 +52,7 @@ it.each(['worker', 'session'])('rejects %s credentials and host authority before
   expect(q.getNotificationChannel(`desktop:device:${paired.device.id}`)).toBeUndefined();
 });
 it('rejects missing context, mismatched bearer keys, and a worker key even with forged viewer scope', async () => {
-  expect((await route.GET(new NextRequest('https://home.example/api/devices/me/desktop-notifications'))).status).toBe(403);
+  expect((await route.GET(new Request('https://home.example/api/devices/me/desktop-notifications'))).status).toBe(403);
   expect((await route.GET(req(undefined, { token: 'wrong' }))).status).toBe(403);
   const worker = q.createApiKey({ deviceId: paired.device.id, role: 'worker', name: 'worker' });
   expect((await route.GET(req(undefined, { keyId: worker.key.id, token: worker.token.plaintext }))).status).toBe(403);

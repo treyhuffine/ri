@@ -8,7 +8,6 @@ import { writeMaintenance } from '@/lib/service/maintenance';
 import { TaskLifecycleError } from '@/lib/tasks/lifecycle';
 import { proxy } from '@/proxy';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAppTRPCClient } from './client';
 import { appRouter } from './router';
@@ -22,7 +21,7 @@ vi.mock('@/lib/integrations/mcp-auth-detect', () => ({ detectMcpAuth: async (url
 
 let home: TestHome;
 let client: ReturnType<typeof createAppTRPCClient>;
-let requests: NextRequest[];
+let requests: Request[];
 let unauthorized: ReturnType<typeof vi.fn<() => void>>;
 
 beforeEach(async () => {
@@ -37,14 +36,10 @@ beforeEach(async () => {
   // Exercise the real tRPC wire format, route adapter and authentication
   // proxy, without opening sockets or reaching a running Home.
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-    const request = new NextRequest(url, { ...init, signal: init?.signal ?? undefined });
+    const request = new Request(url, { ...init, signal: init?.signal ?? undefined });
     requests.push(request);
-    const auth = proxy(request);
-    if (auth.headers.get('x-middleware-next') !== '1') return auth;
-    const headers = new Headers(request.headers);
-    for (const [name, value] of auth.headers) {
-      if (name.startsWith('x-middleware-request-')) headers.set(name.slice('x-middleware-request-'.length), value);
-    }
+    const headers = proxy(request);
+    if (headers instanceof Response) return headers;
     const forwarded = new Request(request, { headers });
     return request.method === 'GET' ? GET(forwarded) : POST(forwarded);
   });
@@ -300,7 +295,7 @@ describe('typed UI API over the authenticated HTTP adapter', () => {
       await expect(call.tasks.list()).rejects.toMatchObject({ code: 'FORBIDDEN' });
     }
     await expect(appRouter.createCaller({ request: new Request('http://localhost/api/trpc'), key: null }).tasks.list()).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-    const rejected = proxy(new NextRequest('http://local.test/api/trpc/tasks.list', { headers: { 'x-ri-api-key-id': 'forged' } }));
-    expect(rejected.status).toBe(401);
+    const rejected = proxy(new Request('http://local.test/api/trpc/tasks.list', { headers: { 'x-ri-api-key-id': 'forged' } }));
+    expect(rejected).toMatchObject({ status: 401 });
   });
 });

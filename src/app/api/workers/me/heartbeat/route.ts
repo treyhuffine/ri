@@ -19,7 +19,6 @@
 
 import { readOrigin } from '@/lib/service/origin';
 import { recordWorkerCompatibility, WorkerJournalReportSchema } from '@/lib/workers/update-compatibility';
-import type { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { chatPlacement, sendForRun, getOpenPlacement, recordWorkerHeartbeat, transferReservation } from '@/lib/db/queries';
 import { clearDeviceMirror, replaceDeviceMirror, type WorkerLiveSnapshot } from '@/lib/executor/remote-live';
@@ -94,7 +93,7 @@ async function pendingHomeUpdate(): Promise<WorkerHeartbeatReply['homeUpdate']> 
   return { version: update.release.version, compatibility: update.release.compatibility };
 }
 
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
   const read = await readWorkerBody(request);
   if (read instanceof Response) return read;
   // After the last await, and nothing awaits from here to the writes.

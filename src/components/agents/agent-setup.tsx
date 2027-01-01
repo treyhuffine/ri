@@ -293,7 +293,6 @@ export function AgentSetup({ workspace }: { workspace: WorkspaceRecord }) {
               <input ref={fileInputRef} type="file" accept="image/*" onChange={handleImageSelect} className="hidden" />
               {form.attachment ? (
                 <div className="relative group inline-block">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={`/api/attachments/${form.attachment.fileName}`}
                     alt="Agent icon"

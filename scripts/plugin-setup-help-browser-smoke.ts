@@ -47,7 +47,7 @@ async function main() {
   `;
   const bundle = await build({ stdin: { contents: source, loader: 'tsx', resolveDir: process.cwd() }, bundle: true, write: false, platform: 'browser', jsx: 'automatic', tsconfig: 'tsconfig.json',
     define: { 'process.env': '{"NODE_ENV":"production"}' }, plugins: [{ name: 'fixture-navigation', setup(builder) {
-      builder.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'fixture' }));
+      builder.onResolve({ filter: /^@\/lib\/navigation$/ }, () => ({ path: 'navigation', namespace: 'fixture' }));
       builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: 'export const useRouter=()=>({push(){},replace(){}}); export const useSearchParams=()=>new URLSearchParams(window.location.search); export const usePathname=()=>window.location.pathname;', loader: 'js' }));
     } }] });
   const require = createRequire(import.meta.url);

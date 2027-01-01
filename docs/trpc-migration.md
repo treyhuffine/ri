@@ -30,7 +30,7 @@ drizzle-zod, with explicit validators for hydrated JSON columns. Mutable inputs
 exclude IDs, timestamps and lifecycle bookkeeping. Existing Zod 3 domain
 validators use a typed Zod 4 bridge rather than an unvalidated JSON input.
 
-The endpoint is `/api/trpc/[trpc]`, served by Next's Node-runtime fetch adapter.
+The endpoint is `/api/trpc/[trpc]`, served by tRPC's fetch adapter.
 `src/lib/trpc/router.ts` defines core entity procedures and composes the other
 domains from `src/lib/trpc/operation-router.ts`. Procedures call the query
 layer or typed operations in `src/lib/server/operations/`. Those operations

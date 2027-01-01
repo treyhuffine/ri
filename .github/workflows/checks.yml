@@ -1,6 +1,6 @@
 name: Checks
 # The quick check every pull request and push to main waits on: typecheck,
-# lint, every test and the web build, on Linux, in about 12 minutes.
+# lint, every test and the build, on Linux, in about 12 minutes.
 # The packaged desktop app on all four platforms is the full run in
 # desktop.yml. It runs nightly, by hand, and before a release, because its
 # slowest computers take over an hour and its failures are mostly about slow
@@ -33,17 +33,13 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm ts
-        # Checking every type takes a little over 4 GB, and the build checks them once more.
+        # Checking every type takes a little over 4 GB.
         env:
           NODE_OPTIONS: --max-old-space-size=6144
       - run: pnpm lint
         env:
           NODE_OPTIONS: --max-old-space-size=6144
-      # Also fails when server code traces the whole checkout (scripts/next-build.mjs).
       - run: pnpm build
-        env:
-          NODE_OPTIONS: --max-old-space-size=6144
-          RI_BUILD_MEMORY_LIMIT_GB: '14'
 
   tests:
     name: Tests ${{ matrix.shard }}/5

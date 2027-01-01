@@ -1,13 +1,6 @@
 /**
  * Graceful-shutdown wiring for the preview supervisor.
  *
- * Lives in its own module (rather than inline in `instrumentation.ts`)
- * because Next.js's Edge runtime build statically analyzes
- * `instrumentation.ts` and refuses any direct `process.*` calls in its
- * body — even ones that can only run when `NEXT_RUNTIME === 'nodejs'`.
- * Dynamic imports are opaque to that analyzer, so Node-only code that
- * lives inside them is fine.
- *
  * On SIGINT/SIGTERM we ask the supervisor to stop every supervised
  * preview (SIGTERM then SIGKILL after a 5s grace per process). PID
  * files are unlinked as each process exits, so a graceful shutdown

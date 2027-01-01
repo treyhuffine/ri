@@ -24,7 +24,7 @@ let assets: { js: string; css: string };
 
 const STAND_INS: Record<string, string> = {
   // Next follows pushState and replaceState, and so do these.
-  'next/navigation': `
+  '@/lib/navigation': `
     import { useSyncExternalStore } from 'react';
     const listeners = new Set(), tell = () => listeners.forEach(listener => listener());
     for (const name of ['pushState', 'replaceState']) { const original = history[name].bind(history); history[name] = (...args) => { original(...args); queueMicrotask(tell); }; }

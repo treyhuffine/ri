@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Attachment } from '../src/db/types';
-import { PAGE_CONTEXT_ID } from '../src/interface/page-context';
 import { acceptance, api, eventually, hotkey, hydrated, openWithHotkey } from './acceptance-fixture';
+import { desktopPackageLayout } from './package-layout';
 import { noteTitleField, openNoteChat } from './renderer-locators';
 
 interface NativeDownloadState { phase: string; fileName?: string; totalBytes?: number; receivedBytes?: number; url?: string }
@@ -199,31 +199,34 @@ void acceptance('interaction-smoke', async fixture => {
   fixture.check('Authenticated upload and native attachment download with exact contents');
 
   // `/interface` is the Home's own page, a plain form. The window decides which
-  // navigations it lets through (docs/vite-interface.md).
-  const drawnByVite = () => page.evaluate(id => !!document.getElementById(id), PAGE_CONTEXT_ID);
-  const choose = async (name: string) => {
-    await page.goto(new URL('/interface', page.url()).href);
+  // navigations it lets through (docs/vite-interface.md). Someone's own version
+  // is a folder with a build in it, so here it's a copy of Ri's.
+  const own = path.join(fixture.base, 'My version');
+  fs.cpSync(path.join(desktopPackageLayout(process.env.RI_DESKTOP_PACKAGE!).resources, 'server/dist/interface'), path.join(own, 'dist/interface'), { recursive: true });
+  const drawnByOwn = () => page.evaluate(() => new URL(document.querySelector<HTMLScriptElement>('script[type="module"]')!.src).pathname.startsWith('/_interface/own-'));
+  const choose = async (name: string, asked = '/interface') => {
+    await page.goto(new URL(asked, page.url()).href);
     await page.getByRole('listitem').filter({ hasText: name }).getByRole('button', { name: 'Use' }).click();
     await page.waitForURL(url => url.pathname === '/');
     await hydrated(page);
   };
-  assert.equal(await drawnByVite(), false);
-  await choose('Trial');
-  assert.equal(await drawnByVite(), true);
+  assert.equal(await drawnByOwn(), false);
+  await choose('My version', `/interface?folder=${encodeURIComponent(own)}`);
+  assert.equal(await drawnByOwn(), true);
   await openWithHotkey(page, 'search', page.getByRole('combobox'), fixture.report);
   await page.getByRole('combobox').fill('> Choose interface');
   await page.getByRole('option', { name: /^Choose interface/ }).click();
-  await page.getByRole('dialog').getByRole('listitem').filter({ hasText: 'Trial' }).getByText('In use').waitFor();
+  await page.getByRole('dialog').getByRole('listitem').filter({ hasText: 'My version' }).getByText('In use').waitFor();
   await page.keyboard.press('Escape');
   await openWithHotkey(page, 'search', page.getByRole('combobox'), fixture.report);
   await page.getByRole('combobox').fill(reloadTitle);
   await page.getByRole('option').filter({ hasText: reloadTitle }).first().click();
-  await eventually(async () => await title.inputValue() === reloadTitle, 'the note in the Vite interface');
-  await page.screenshot({ path: path.join(fixture.base, 'interaction-vite.png') });
+  await eventually(async () => await title.inputValue() === reloadTitle, 'the note in a version of their own');
+  await page.screenshot({ path: path.join(fixture.base, 'interaction-own.png') });
   await hotkey(page, 'slideoutCloseAll');
   await choose('Standard');
-  assert.equal(await drawnByVite(), false);
-  fixture.check('Vite interface chosen in the app, the same note in it, and back to the standard one');
+  assert.equal(await drawnByOwn(), false);
+  fixture.check('A version of their own added and chosen in the app, the same note in it, and back to the standard one');
   fixture.report.exclusions = ['Microphone/voice shortcuts and execution/terminal shortcuts are covered by separate provider/workbench qualification. No provider was started.'];
   await page.screenshot({ path: path.join(fixture.base, 'interaction.png') });
 }).catch(error => { console.error(error); process.exitCode = 1; });

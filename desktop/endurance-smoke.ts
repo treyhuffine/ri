@@ -9,7 +9,7 @@ import { acceptance, api, bounded, eventually } from './acceptance-fixture';
 import { serviceStatus } from '../src/lib/service/client';
 import { CONNECTION_NOTICE_DELAY_MS } from '../src/lib/connection/desktop-contract';
 import { TRANSPORT_STORAGE_KEY } from '../src/lib/trpc/transport-state';
-import { noteTitleField } from './renderer-locators';
+import { noteTitleField, openedNoteTitle } from './renderer-locators';
 
 const crashOnly = process.env.RI_DESKTOP_ENDURANCE_CRASH_ONLY === '1';
 const cycles = Number(process.env.RI_DESKTOP_ENDURANCE_CYCLES ?? 3);
@@ -29,8 +29,7 @@ void acceptance('endurance-smoke', async fixture => {
     assert.equal((await serviceStatus())?.runId, initial.runId, 'Viewer relaunch replaced the background service');
     assert.equal(fixture.origin, initial.origin, 'Viewer relaunch changed the stable origin');
     await fixture.navigate(`/note/${note.id}`);
-    const title = noteTitleField(page);
-    await title.waitFor();
+    const title = await openedNoteTitle(page);
     // Keep eight real streams open throughout foreground edits and a bounded
     // read/write burst. Release every reader even when a request fails.
     const load = page.evaluate(async ({ route, cycle }) => {
@@ -105,7 +104,7 @@ void acceptance('endurance-smoke', async fixture => {
 
   if (!crashOnly) page = await fixture.launch();
   await fixture.navigate(`/note/${note.id}`);
-  await noteTitleField(page).waitFor();
+  await openedNoteTitle(page);
   const before = await api<{ title: string }>(page, route);
   const retainedTitle = 'Unacknowledged editor text survives renderer crash';
   // Fail only this fixture document's save, while allowing independent reads

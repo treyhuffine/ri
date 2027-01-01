@@ -1,5 +1,5 @@
 /**
- * Builds the Vite interface into `dist/interface/<build>/`, where `<build>` is
+ * Builds the interface into `dist/interface/<build>/`, where `<build>` is
  * a hash of what's in it (docs/vite-interface.md). Each build has an address of
  * its own, so a tab opened on one keeps loading its own files after the next.
  * `dist/interface/current` names the one a Home that starts now serves.
@@ -14,8 +14,6 @@ import fs from 'node:fs';
 import { createRequire, isBuiltin } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { build, createLogger, loadEnv, normalizePath } from 'vite';
 
 // Vite names files with forward slashes on Windows too.
@@ -25,7 +23,7 @@ const katexFonts = normalizePath(path.join(path.dirname(createRequire(import.met
 const KEEP_EARLIER = 2;
 
 /** Packages that only work on the Home. Reaching one means server code was about to ship to browsers. */
-const SERVER_PACKAGES = /^(next|better-sqlite3|sqlite-vec|drizzle-orm\/better-sqlite3|node-pty|ws|electron|@agentex\/[^/]+|@beamd\/cli)(\/|$)/;
+const SERVER_PACKAGES = /^(hono|@hono\/node-server|better-sqlite3|sqlite-vec|drizzle-orm\/better-sqlite3|node-pty|ws|electron|@agentex\/[^/]+|@beamd\/cli)(\/|$)/;
 
 /**
  * Fails the build when the interface's own code reaches the server, naming the import.
@@ -64,7 +62,6 @@ export function shared(root, mode = 'production') {
     logLevel: 'warn',
     resolve: {
       alias: [
-        { find: /^@\/lib\/navigation(\/link)?$/, replacement: `${root}/src/lib/navigation/browser.tsx` },
         { find: /^@\//, replacement: `${root}/src/` },
         // Tailwind writes KaTeX's stylesheet into ours, and its font addresses stay relative to the package.
         { find: /^fonts\/(?=KaTeX_)/, replacement: `${katexFonts}/` },
@@ -77,22 +74,26 @@ export function shared(root, mode = 'production') {
   };
 }
 
+/** Packages mark their own code 'use client', which means nothing here. A module loaded both ways is only a missed split. @type {import('rolldown').InputOptions['onwarn']} */
+const onwarn = (warning, warn) => {
+  if (warning.code !== 'MODULE_LEVEL_DIRECTIVE' && warning.code !== 'INEFFECTIVE_DYNAMIC_IMPORT') warn(warning);
+};
+
 /**
- * Two things the Home has to know without running the interface: the Ri it was
- * made for, and the dashboard's loading frame as HTML, which goes with the page
- * so it shows before any script runs.
- * @param {string} root @param {string} staging
+ * What takes running the interface's own code: each page's outline, and the Ri
+ * it was made for. An outline that can't be drawn is left out, since the page
+ * still works without one.
+ * @param {string} root @param {string} folder Somewhere under the checkout, for the code while it runs.
+ * @returns {Promise<{ contract: number; drawn: Record<string, string>; failed: string[] }>}
  */
-async function forTheHome(root, staging) {
-  const folder = path.join(staging, 'home');
-  await build({ ...shared(root), build: { ssr: true, outDir: folder, rolldownOptions: {
-    input: { frame: path.join(root, 'src/components/home/home-loading.tsx'), contract: path.join(root, 'src/interface/contract.ts') }, output: { entryFileNames: '[name].mjs' },
+export async function drawOutlines(root, folder) {
+  await build({ ...shared(root), ssr: { noExternal: true }, build: { ssr: true, minify: false, outDir: folder, rolldownOptions: {
+    input: { outlines: path.join(root, 'src/interface/draw-outlines.tsx') }, output: { entryFileNames: '[name].mjs' }, onwarn,
   } } });
-  /** @param {string} name */
-  const read = name => import(pathToFileURL(path.join(folder, `${name}.mjs`)).href);
-  const [{ HomeLoading }, { INTERFACE_CONTRACT }] = await Promise.all([read('frame'), read('contract')]);
+  const code = await import(pathToFileURL(path.join(folder, 'outlines.mjs')).href);
+  const outlines = await code.drawOutlines();
   fs.rmSync(folder, { recursive: true });
-  return { contract: INTERFACE_CONTRACT, loading: renderToStaticMarkup(createElement(HomeLoading)) };
+  return { contract: code.contract, ...outlines };
 }
 
 /** @typedef {{ file: string; css?: string[]; imports?: string[] }} Chunk */
@@ -140,16 +141,13 @@ export async function buildInterface(checkout = repo) {
         outDir: staging,
         assetsDir: '',
         manifest: 'manifest.json',
-        // The browsers Next builds for.
+        // The browsers Ri supports.
         target: ['chrome111', 'edge111', 'firefox111', 'safari16.4'],
         reportCompressedSize: false,
         chunkSizeWarningLimit: Infinity,
         rolldownOptions: {
           input: path.join(root, 'src/interface/main.tsx'),
-          onwarn(warning, warn) {
-            // 'use client' is for Next. A module loaded both ways is only a missed split.
-            if (warning.code !== 'MODULE_LEVEL_DIRECTIVE' && warning.code !== 'INEFFECTIVE_DYNAMIC_IMPORT') warn(warning);
-          },
+          onwarn,
         },
       },
     });
@@ -158,6 +156,9 @@ export async function buildInterface(checkout = repo) {
     /** @type {Record<string, Chunk>} */
     const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
     fs.rmSync(manifestFile);
+    const { contract, drawn, failed } = await drawOutlines(root, path.join(staging, 'outlines'));
+    for (const [name, html] of Object.entries(drawn)) fs.writeFileSync(path.join(staging, `${name}.html`), html);
+    if (failed.length) console.warn(`These pages start empty, since their outline couldn't be drawn:\n  ${failed.join('\n  ')}`);
     const main = 'src/interface/main.tsx';
     const entry = filesOf(manifest, main);
     /** @type {import('../src/service/interface-build').InterfaceBuild} */
@@ -168,7 +169,7 @@ export async function buildInterface(checkout = repo) {
         const files = filesOf(manifest, `src/interface/pages/${name}`);
         return [path.parse(name).name, { js: files.js.filter(file => !entry.js.includes(file)), css: files.css.filter(file => !entry.css.includes(file)) }];
       })),
-      ...await forTheHome(root, staging),
+      contract,
     };
     fs.writeFileSync(path.join(staging, 'build.json'), JSON.stringify(record));
     const names = fs.readdirSync(staging).sort();
@@ -199,7 +200,8 @@ if (invoked) {
   // Vite believes this over the mode it's given, and the live server and an agent's shell can have another value.
   process.env.NODE_ENV = 'production';
   buildInterface(process.argv[2]).then(
-    ({ id, files }) => console.info(`Vite interface ${id} built: ${files} files.`),
+    ({ id, files }) => console.info(`Interface ${id} built: ${files} files.`),
     error => { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; },
-  );
+    // Drawing an outline leaves the app's own timers running.
+  ).finally(() => process.exit());
 }

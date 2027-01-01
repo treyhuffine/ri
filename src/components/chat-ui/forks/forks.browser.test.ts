@@ -32,7 +32,7 @@ beforeAll(async () => {
     </main></ArtifactPreviewProvider><Toaster/></TipProvider></QueryClientProvider>);
   `, [{ name: 'in-memory-home', setup(build) {
     build.onResolve({ filter: /^@\/lib\/trpc\/client$/ }, () => ({ path: 'client', namespace: 'in-memory-home' }));
-    build.onResolve({ filter: /^next\/(navigation|link)$/ }, (args) => ({ path: args.path, namespace: 'in-memory-home' }));
+    build.onResolve({ filter: /^@\/lib\/navigation(\/link)?$/ }, (args) => ({ path: args.path, namespace: 'in-memory-home' }));
     build.onLoad({ filter: /.*/, namespace: 'in-memory-home' }, (args) => ({ resolveDir: process.cwd(), loader: 'ts', contents: args.path === 'client' ? `
       import {createTRPCClient} from '@trpc/client';import {observable} from '@trpc/server/observable';
       import {createTRPCOptionsProxy} from '@trpc/tanstack-react-query';import {QueryClient} from '@tanstack/react-query';
@@ -47,7 +47,7 @@ beforeAll(async () => {
       export const trpcClient=createTRPCClient({links:[link]});
       export const terminalTRPCClient=trpcClient;export const browserTRPCClient=trpcClient;export const voiceTRPCClient=trpcClient;
       export const trpc=createTRPCOptionsProxy({client:trpcClient,queryClient:new QueryClient()});`
-      : args.path === 'next/link' ? 'import {createElement} from "react";export default function Link({prefetch,replace,scroll,...props}){return createElement("a",props)}'
+      : args.path === '@/lib/navigation/link' ? 'import {createElement} from "react";export default function Link({prefetch,replace,scroll,...props}){return createElement("a",props)}'
         : 'export const useRouter=()=>({push(){},replace(){},refresh(){}});export const useSearchParams=()=>new URLSearchParams();export const usePathname=()=>"/";' }));
   } }], { css: true });
 }, 120_000);

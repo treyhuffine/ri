@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { API_KEY_ID_HEADER, CALLER_LOCATION_HEADER } from '@/lib/auth/request-key';
@@ -22,7 +21,7 @@ afterEach(async () => {
 });
 
 function post(name: string, body: unknown, headers: Record<string, string>) {
-  return new NextRequest(`http://127.0.0.1/api/home/actions/${name}`, {
+  return new Request(`http://127.0.0.1/api/home/actions/${name}`, {
     method: 'POST',
     body: typeof body === 'string' ? body : JSON.stringify(body),
     headers: { 'content-type': 'application/json', ...headers },

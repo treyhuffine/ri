@@ -10,7 +10,7 @@ vi.mock('@/hooks/use-workspaces', () => ({ useWorkspace: () => ({ data: { name: 
 vi.mock('@/hooks/use-user-state', () => ({ useCoordinatorName: () => 'Ri' }));
 vi.mock('@/contexts/work-context', () => ({ useOptionalWorkNavigation: () => ({ openLinkedChat: state.canNavigate ? (id: string, eventId?: string) => state.navigate({ kind: 'execution', id, ...(eventId ? { eventId } : {}), history: true }) : undefined }) }));
 vi.mock('@/components/ui/tip', () => ({ Tip: ({ children }: { children: unknown }) => children }));
-vi.mock('next/link', () => ({ default: (props: Record<string, unknown>) => {
+vi.mock('@/lib/navigation/link', () => ({ default: (props: Record<string, unknown>) => {
   const attributes = { ...props };
   delete attributes.prefetch;
   return createElement('a', attributes);

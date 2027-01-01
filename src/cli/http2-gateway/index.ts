@@ -2,11 +2,11 @@
  * Optional browser-facing HTTP/2 gateway (see docs/optional-http2.md §5/§6).
  *
  * A TLS listener that negotiates `h2` (or HTTPS/1.1 via `allowHTTP1`) on the
- * public port and relays to the normal Next server over HTTP/1.1 on a private
+ * public port and relays to the normal server over HTTP/1.1 on a private
  * loopback port. It does NOT import the executor, database, or event bus, and
  * does NOT parse domain payloads — it is a streaming reverse proxy plus header
- * translation. Next keeps its supported HTTP/1.1 interfaces; HTTP/2 request
- * objects are never fed into Next.
+ * translation. The server only ever speaks HTTP/1.1, and never sees an HTTP/2
+ * request object.
  *
  * Loaded only on the `--http2` path (lazy dynamic import from the launcher), so
  * this module and its TLS deps never initialize on the default HTTP startup.
@@ -81,9 +81,9 @@ export interface Http2GatewayOptions {
   bindHost?: string;
   /** Canonical public origin, e.g. `https://localhost:4224`. No trailing slash. */
   publicBaseUrl: string;
-  /** Private loopback host the Next server listens on. */
+  /** Private loopback host the server listens on. */
   upstreamHost: string;
-  /** Private port the Next server listens on. */
+  /** Private port the server listens on. */
   upstreamPort: number;
   /** TLS material (generated CA/leaf or a supplied pair). */
   tls: TlsMaterial;

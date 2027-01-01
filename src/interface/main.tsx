@@ -1,15 +1,14 @@
-/** The Vite interface: today's components, drawn without Next (docs/vite-interface.md). */
+/** Starts the Vite interface in a browser (docs/vite-interface.md). */
 import '@/app/globals.css';
-import { lazy, Suspense, useCallback, useEffect, type ComponentType } from 'react';
+import { lazy, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
-import { toast } from 'sonner';
-import { AppShell } from '@/components/app/app-shell';
-import { HomeLoading } from '@/components/home/home-loading';
+import { startNavigation } from '@/lib/navigation';
 import { currentSpaceId } from '@/lib/spaces/document';
-import { NavigationProvider, startNavigation } from '@/lib/navigation/browser';
-import { FAILED_ATTRIBUTE, readPageContext, START_HELP_ID, STARTED_ATTRIBUTE } from './page-context';
-import { routeFor, type PageModule } from './routes';
+import { Interface, PAGES } from './interface';
+import { readPageContext, START_HELP_ID } from './page-context';
+import { LOADED_PAGES, PAGE_MODULES, routeFor, type PageModule } from './routes';
 
+const context = readPageContext();
 let drewOne = false;
 
 /**
@@ -17,83 +16,42 @@ let drewOne = false;
  * version doesn't have. The address is right by then, so loading it again gets
  * the new page. When not even the first page loads, that wouldn't help.
  */
-function page(load: () => Promise<{ default: ComponentType }>): ComponentType {
-  return lazy(async () => {
-    try {
-      const loaded = await load();
-      drewOne = true;
-      return loaded;
-    } catch (error) {
-      if (!drewOne) throw error;
-      window.location.reload();
-      return new Promise<never>(() => {});
-    }
-  });
+async function load(page: PageModule) {
+  try {
+    const file = await PAGES[page]();
+    drewOne = true;
+    return file;
+  } catch (error) {
+    if (!drewOne) throw error;
+    window.location.reload();
+    return new Promise<never>(() => {});
+  }
 }
+const pages: Partial<Record<PageModule, ComponentType>> = {};
+for (const page of PAGE_MODULES) pages[page] = lazy(() => load(page));
 
-const PAGES: Record<PageModule, ComponentType> = {
-  dashboard: page(() => import('./pages/dashboard')),
-  team: page(() => import('./pages/team')),
-  space: page(() => import('./pages/space')),
-  'team-note': page(() => import('./pages/team-note')),
-  'team-task': page(() => import('./pages/team-task')),
-  results: page(() => import('./pages/results')),
-  result: page(() => import('./pages/result')),
-  runs: page(() => import('./pages/runs')),
-  run: page(() => import('./pages/run')),
-  triggers: page(() => import('./pages/triggers')),
-  'new-trigger': page(() => import('./pages/new-trigger')),
-  trigger: page(() => import('./pages/trigger')),
-  pair: page(() => import('./pages/pair')),
-  join: page(() => import('./pages/join')),
-  gallery: page(() => import('./pages/gallery')),
-  playground: page(() => import('./pages/playground')),
-  'integrations-test': page(() => import('./pages/integrations-test')),
-  'speech-test': page(() => import('./pages/speech-test')),
-  'execution-chat': page(() => import('./pages/execution-chat')),
-};
-
-const context = readPageContext();
-
-/** A team's space is a document of its own (src/lib/spaces/document.ts), so moving in or out of one loads it. */
+/**
+ * A team's space is a document of its own (src/lib/spaces/document.ts), so moving in or out of one
+ * loads it. So does a page the Home fills in.
+ */
 startNavigation(url => {
   const route = routeFor(url.pathname, context.team);
   if (!route) return null;
   if ('redirect' in route) return route.redirect;
+  if (LOADED_PAGES.has(route.page)) return null;
   return route.space === currentSpaceId() ? url.pathname + url.search + url.hash : null;
 });
 
-function Page({ path }: { path: string }) {
-  const route = routeFor(path, context.team);
-  const page = route && 'page' in route ? route.page : null;
-  useEffect(() => { if (!page) window.location.reload(); }, [page]);
-  if (!page) return null;
-  const Content = PAGES[page];
-  // The Home sends the dashboard's loading frame with the page. Keep it until the dashboard draws.
-  return <Suspense fallback={page === 'dashboard' ? <HomeLoading /> : null}><Content key={path} /></Suspense>;
-}
-
-function Interface() {
-  const params = useCallback((path: string) => {
-    const route = routeFor(path, context.team);
-    return route && 'page' in route ? route.params : {};
-  }, []);
-  useEffect(() => {
-    const page = document.documentElement;
-    page.setAttribute(STARTED_ATTRIBUTE, '');
-    // It can have shown while a slow connection was still loading this.
-    if (!page.hasAttribute(FAILED_ATTRIBUTE)) document.getElementById(START_HELP_ID)?.setAttribute('hidden', '');
-    if (context.notice) toast(context.notice, { id: 'interface-notice', duration: 10_000, action: { label: 'Choose', onClick: () => window.location.assign('/interface') } });
-  }, []);
-  return <NavigationProvider params={params}>
-    {path => <AppShell team={context.team} space={context.space} initialHomeContext={context.initialHomeContext}><Page path={path} /></AppShell>}
-  </NavigationProvider>;
-}
-
-createRoot(document.getElementById('root')!, {
+const start = () => createRoot(document.getElementById('root')!, {
   // React takes everything off the screen here. The page still has its own way back.
   onUncaughtError(error) {
     console.error(error);
     document.getElementById(START_HELP_ID)?.removeAttribute('hidden');
   },
-}).render(<Interface />);
+}).render(<Interface context={context} pages={pages} />);
+
+// The Home sent the first page's outline, which stays until the page can take its place.
+// So its file comes first, and it's never the lazy one, which would show as loading again.
+const first = routeFor(window.location.pathname, context.team);
+if (first && 'page' in first) void load(first.page).then(file => { pages[first.page] = file.default; }, () => {}).then(start);
+else start();

@@ -139,7 +139,6 @@ jobs:
           sudo mdutil -a -i off || sudo mdutil -i off /System/Volumes/Data
       - name: Build
         env:
-          RI_BUILD_MEMORY_LIMIT_GB: '16'
           RI_RELEASE_COMMIT: ${{ github.sha }}
           RI_RELEASE_PUBLIC_KEY_FILE: ${{ runner.temp }}/release-public.pem
           # Empty without a Developer ID, which builds an ad-hoc signed Mac app. Only the way

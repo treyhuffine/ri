@@ -23,7 +23,6 @@
  * `src/proxy.ts`. It's the trigger's HMAC signature that gates entry.
  */
 
-import { NextRequest } from 'next/server';
 import { findTriggerByWebhookPublicId } from '@/lib/db/queries';
 import { dispatchRun } from '@/lib/runs/dispatch';
 import { readLimitedRequestBody, RequestBodyTooLargeError } from '@/lib/webhooks/read-limited-body';
@@ -36,7 +35,7 @@ interface RouteContext {
   params: Promise<{ public_id: string }>;
 }
 
-export async function POST(request: NextRequest, ctx: RouteContext) {
+export async function POST(request: Request, ctx: RouteContext) {
   const { public_id: publicId } = await ctx.params;
   if (!publicId) {
     return Response.json({ error: 'missing public id' }, { status: 404 });

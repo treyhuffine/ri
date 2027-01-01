@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
   get: null as null | ((id: string) => Promise<unknown>), main: null as null | (() => Promise<unknown>),
   mounts: 0, unmounts: 0,
 }));
-vi.mock('next/navigation', async () => {
+vi.mock('@/lib/navigation', async () => {
   const { useSyncExternalStore } = await import('react');
   const sub = (f: () => void) => { h.listeners.add(f); return () => h.listeners.delete(f); };
   const go = (u: string) => { h.pushes.push(u); h.url = new URL(u, h.url); for (const f of h.listeners) f(); };

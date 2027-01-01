@@ -89,7 +89,7 @@ Verification: the desktop suite, the focused renderer/connectivity/save-guard/se
 
 The local screens use the same light/dark color tokens as the web app, extracted without changing values into `src/styles/theme.css`. They bundle the same Inter Latin font, its OFL license and the Ri mark. A main-frame-only preload observer reports the rendered app theme as `light` or `dark`. Electron saves that cosmetic preference in the desktop profile and updates an open local view without reloading its form. Before the first app connection, setup uses Ri’s default dark theme. These assets load from the installation, with no Home or network dependency.
 
-The desktop change leaves Home, team and database semantics unchanged. Shared theme extraction is the only main web-app change. It does not introduce another Next server or move privileged setup APIs into the remote renderer.
+The desktop change leaves Home, team and database semantics unchanged. Shared theme extraction is the only main web-app change. It does not introduce another server or move privileged setup APIs into the remote renderer.
 
 A packaged fresh installation may offer an existing Ri in the default CLI location. Discovery only reads and verifies the candidate. It does not open SQLite for writes, migrate, start or stop a service, or silently select it. The existing verified-selection confirmation is still required. Source demos do not discover the production Home. Foreground CLI installations, incompatible installations, and unusual paths stay behind Advanced rather than being taken over.
 
@@ -200,7 +200,7 @@ pnpm exec tsx desktop/service-lifecycle-smoke.ts "$RI_RUNTIME_PACKAGE"
 pnpm exec tsx desktop/update-smoke.ts "$RI_RUNTIME_PACKAGE"
 ```
 
-`pnpm cli:build` (also run by `pnpm desktop:build`) checks the emitted CLI with plain Node and a disposable Home before packaging. `pnpm smoke:boot` rebuilds and runs that same check. This catches unresolved native ESM imports which source tests using tsx or Next's loader can hide. Shared CLI/service modules use standard Web APIs such as `Response` for redirects rather than importing `next/server`.
+`pnpm cli:build` (also run by `pnpm desktop:build`) checks the emitted CLI with plain Node and a disposable Home before packaging. `pnpm smoke:boot` rebuilds and runs that same check. This catches unresolved native ESM imports which source tests using tsx can hide.
 
 The companion driver uses a packaged Home plus an explicitly development-mode source viewer over a loopback HTTP proxy that validates only the fixture Home's certificate. It separately verifies normal remote TLS rejection. It never disables certificate validation in a packaged app or changes OS certificate trust. Real remote trusted-HTTPS deployment remains a qualification gate. CI runs the companion and draft-upgrade drivers in the existing native macOS/Linux matrix and retains their reports/screenshots.
 
@@ -721,11 +721,11 @@ The existing release gates remain: signing/notarization and a real publisher, ex
 
 ## Framework decision and delivered assets
 
-Keep **Electron**. The existing application depends on Next request-time routes, ordinary Node, SQLite/vector native modules, PTYs, harness subprocesses, and streaming. Electron gives it a consistent Chromium UI and a TypeScript shell. Next.js alone does not require Electron.
+Keep **Electron**. The existing application depends on its own server's request-time routes, ordinary Node, SQLite/vector native modules, PTYs, harness subprocesses, and streaming. Electron gives it a consistent Chromium UI and a TypeScript shell.
 
-Tauri's strongest benefit would be avoiding bundled Chromium and using the OS webview, potentially reducing shell size and resource use. It would still need this Node backend as a sidecar, or a substantial backend rewrite. It introduces WebKit/WebView differences across systems. A static Next export would remove required server functionality. There is no measured whole-app memory or performance win here, and switching shells would not fix the audit findings. [Tauri Node sidecars](https://v2.tauri.app/learn/sidecar-nodejs/), [Next integration](https://v2.tauri.app/start/frontend/nextjs/), [WebView versions](https://v2.tauri.app/reference/webview-versions/), [Electron process model](https://www.electronjs.org/docs/latest/tutorial/process-model).
+Tauri's strongest benefit would be avoiding bundled Chromium and using the OS webview, potentially reducing shell size and resource use. It would still need this Node backend as a sidecar, or a substantial backend rewrite. It introduces WebKit/WebView differences across systems. There is no measured whole-app memory or performance win here, and switching shells would not fix the audit findings. [Tauri Node sidecars](https://v2.tauri.app/learn/sidecar-nodejs/), [WebView versions](https://v2.tauri.app/reference/webview-versions/), [Electron process model](https://www.electronjs.org/docs/latest/tutorial/process-model).
 
-The implementation keeps one React/Next application and its query layer. Electron owns the window, menus and narrow native bridge. The ordinary Node service owns backend lifetime independently of the GUI. A separately bundled ordinary Node runs the backend, so SQLite/vector/PTY modules use that Node ABI rather than Electron's ABI. The current packager stages production dependencies and Next output explicitly. It does not depend on a static export or require a Rust backend.
+The implementation keeps one React application and its query layer. Electron owns the window, menus and narrow native bridge. The ordinary Node service owns backend lifetime independently of the GUI. A separately bundled ordinary Node runs the backend, so SQLite/vector/PTY modules use that Node ABI rather than Electron's ABI. The packager stages production dependencies and the built screens and server explicitly. It does not require a Rust backend.
 
 Branding is already on main. [The asset guide](../assets/brand/README.md) and [preview](../assets/brand/preview.png) cover the supplied logo's path-based SVG trace, tightly cropped mark with no square image padding, color variants, browser/touch assets, and desktop icon sizes including ICNS/ICO. Runtime assets live in `public/brand`, and source/packaging assets live in `assets/brand`. The mark is used sparingly in onboarding and desktop startup. No website-style branding expansion is required.
 
@@ -736,16 +736,16 @@ Branding is already on main. [The asset guide](../assets/brand/README.md) and [p
 Release builds require pnpm and pinned Node 26.5.0 so native modules match the bundled runtime. The checked-in `.nvmrc` selects that version with `nvm install` and `nvm use`. Packaging checks the version before loading build tools, creating output or compiling anything. `ri update --from` needs no `nvm use`: it builds each commit on the Node its `.nvmrc` pins (`buildNode` in `src/lib/service/source-build.ts`), getting the official portable Node through `desktop/portable-node.mjs`, the same download and checksum check packaging uses for the runtime it ships. The dependency build allowlist includes Electron's runtime download. End users of the packaged app need neither Node nor pnpm.
 
 ```sh
-pnpm desktop:demo                       # Build the shell and production Next, then open
-node desktop/launch.mjs --skip-build     # Reopen the current build
+pnpm desktop:demo                       # Build everything, then open
+node desktop/launch.mjs                  # Reopen the current build
 pnpm desktop:dev                        # Development server with hot reload
 ```
 
 On macOS, source launches cache an ad hoc signed `Ri Demo.app` under `.electron-demo/development-shell`. Its bundle metadata gives the menu bar and Dock the Ri name and icon. The copy retains Electron source mode, development data paths and Next hot reload, and never changes the shared Electron dependency. Packaged releases remain `Ri`. Electron's [`app.setName`](https://www.electronjs.org/docs/latest/api/app#appsetnamename) alone only changes its internal name, not the operating system name.
 
-`pnpm desktop:dev-smoke` builds the CLI and exercises a real Next development Home with disposable data. It checks certificate-verified HTTP/2 health, authenticated API compilation, the first-run redirect and the welcome page, then stops its test service. This complements packaged tests and remote viewer tests, which do not boot a local Next development server. It uses `.next-desktop-dev`, so stop a source desktop development service before running the check. Web development uses a separate build directory.
+`pnpm desktop:dev-smoke` builds the CLI and exercises a real development Home with disposable data. It checks certificate-verified HTTP/2 health, the authenticated API, the first-run redirect and the welcome page, then stops its test service. This complements packaged tests and remote viewer tests, which do not boot a local development server.
 
-`pnpm desktop:dev-viewer-smoke` additionally launches real source Electron against Next dev. It injects one HTTP 500 session response, checks that recovery identifies a server failure, retries through the real sign-in API and cookie, and reopens the same running Home. This passed on macOS arm64 on 1 October 2026, with all fixture processes stopped afterward. The injected failure verifies recovery behavior, not the cause of a particular user failure.
+`pnpm desktop:dev-viewer-smoke` additionally launches real source Electron against the development server. It injects one HTTP 500 session response, checks that recovery identifies a server failure, retries through the real sign-in API and cookie, and reopens the same running Home. This passed on macOS arm64 on 1 October 2026, with all fixture processes stopped afterward. The injected failure verifies recovery behavior, not the cause of a particular user failure.
 
 A running service can still fail the separate `POST /api/session` sign-in request. Desktop previously described every unsuccessful response as a rejected credential. It now reports the HTTP status and distinguishes credentials (401), access refusal (403), server failure (5xx), timeouts and connection failures. Local credential failures direct the user to restart the local service, while a connected device's credential failure points to reconnecting it. Error response bodies are never displayed and session requests do not follow redirects. For a reported sign-in failure, collect the `POST /api/session` status and nearby errors from the service log before changing pairing credentials or the installation.
 
@@ -770,7 +770,7 @@ For that missing-dependency failure in the default source Home, quit Ri Demo and
 pnpm install --frozen-lockfile
 RI_DB_PATH= RI_CONFIG_DIR= RI_WORK_DIR= \
 node dist/cli/index.mjs service --root "$PWD/.electron-demo/home" stop
-RI_RUNTIME_REPO="$PWD" RI_DESKTOP=1 NEXT_DIST_DIR=.next-desktop-dev RI_DB_PATH= RI_CONFIG_DIR= RI_WORK_DIR= \
+RI_RUNTIME_REPO="$PWD" RI_DESKTOP=1 RI_DB_PATH= RI_CONFIG_DIR= RI_WORK_DIR= \
 node dist/cli/index.mjs service --root "$PWD/.electron-demo/home" start --dev
 pnpm desktop:dev
 ```
@@ -790,35 +790,14 @@ The production demo (`pnpm desktop:demo`) keeps a throwaway home in the checkout
 Outside development, a source-only installation has no staged release. If its service was explicitly stopped, start it using that installation's matching checkout before reopening the viewer. For the production demo home:
 
 ```sh
-RI_DESKTOP=1 NEXT_DIST_DIR=.next-desktop RI_DB_PATH= RI_CONFIG_DIR= RI_WORK_DIR= \
+RI_DESKTOP=1 RI_DB_PATH= RI_CONFIG_DIR= RI_WORK_DIR= \
 node dist/cli/index.mjs service --root "$PWD/.electron-demo/home" start
-node desktop/launch.mjs --skip-build
+node desktop/launch.mjs
 ```
 
 Use the actual selected root and advanced paths for another installation. A packaged, previously staged installation restarts its own selected runtime directly. This distinction prevents a new viewer from implicitly choosing replacement code for an existing source/CLI home.
 
-The first service start prefers `https://localhost:42242` and records an available public and private port. Later starts reuse those ports and report collisions instead of silently changing the origin. It uses `.next-desktop` or `.next-desktop-dev`, separate from ordinary web development. The existing authentication cookie is established before the page loads. The renderer has no Node access and receives a narrow platform/browser and save-handshake bridge through preload.
-
-### Build compatibility and generated route types
-
-The MacBook build log supplied on 1 October 2026 stopped on `.next/types/validator.ts` importing the removed `takeover-cancel` route. It had compiled the JavaScript successfully. Its Node 24.2.0 also differed from the package's pinned runtime, but that version check previously ran only after the production build and dependency staging.
-
-Web, production desktop, development desktop and smoke builds now use separate TypeScript profiles. Each checks the same source and its own generated route validators. Shared framework declarations live in `src/types/next.d.ts`; the root `next-env.d.ts` is excluded because concurrent Next processes rewrite it to point at whichever output started last. Type checking stays enabled. This uses Next's supported [custom tsconfig path](https://nextjs.org/docs/app/api-reference/config/typescript#custom-tsconfig-path). The inherited profile files also stop Next from appending unrelated build folders to the shared configuration.
-
-After pulling this fix, switch Node before installing. Rebuild the native dependencies if they were installed with the old Node:
-
-```sh
-git pull --ff-only
-nvm install
-nvm use
-pnpm install --frozen-lockfile
-pnpm rebuild better-sqlite3 node-pty
-pnpm desktop:package
-```
-
-No application data or other running build directory needs deleting. The broad `speech-helper` file-pattern messages in that log are build warnings, separate from the TypeScript error.
-
-Verification on 1 October 2026: all 364 desktop tests, the full typecheck and scoped lint passed. This includes 17 tests that use the real TypeScript compiler and Next configuration writer to prove profile isolation without disabling source or route validation, plus eight packaging preflight checks. A complete unsigned macOS arm64 package built successfully under Node 26.5.0. Its actual packaged window rendered onboarding, held the secure HttpOnly session cookie, and created/read a note through the authenticated API. The separate development service also passed HTTP/2 startup, session sign-in and UI rendering. Both used disposable Homes and stopped their services afterward. Runtime identity: `8132b4149f92fe7b4376c4bb5635c01c81ad2b001e7718f0658a65d7b8f883fe`. This verifies the build correction and local startup, not signed distribution or physical remote-device qualification.
+The first service start prefers `https://localhost:42242` and records an available public and private port. Later starts reuse those ports and report collisions instead of silently changing the origin. The existing authentication cookie is established before the page loads. The renderer has no Node access and receives a narrow platform/browser and save-handshake bridge through preload.
 
 ### Standalone macOS app
 
@@ -831,7 +810,7 @@ pnpm desktop:package
 # Headless output: release/ri-runtime-0.1.0-darwin-arm64.tar.gz
 ```
 
-Packaging supports matching macOS/Linux x64/arm64 build hosts. macOS arm64 is the locally exercised target. Linux builds and OS service adapters need their CI/host qualification. The app carries Electron, an official portable Node 26.5.0 distribution, production dependencies, Next output, matching Ri CLI, migrations, icons, and shipped skills. Node downloads are checked against the official SHA-256 checksum. All packaged dependency links are rebased and checked to resolve inside the bundle before the temporary build folder is removed. SQLite, sqlite-vec, node-pty, and the CLI are checked during packaging. pnpm deploy creates a self-contained dependency tree without copying local `.env` files or data homes. File-tracing reports and build caches are excluded.
+Packaging supports matching macOS/Linux x64/arm64 build hosts. macOS arm64 is the locally exercised target. Linux builds and OS service adapters need their CI/host qualification. The app carries Electron, an official portable Node 26.5.0 distribution, production dependencies, the built screens and server, matching Ri CLI, migrations, icons, and shipped skills. Node downloads are checked against the official SHA-256 checksum. All packaged dependency links are rebased and checked to resolve inside the bundle before the temporary build folder is removed. SQLite, sqlite-vec, node-pty, and the CLI are checked during packaging. pnpm deploy creates a self-contained dependency tree without copying local `.env` files or data homes. Build caches are excluded.
 
 The app stages its Node/server runtime outside the bundle under a per-root installation directory. Moving or replacing the app does not move a running backend or break its stable launcher. A source checkout, pnpm, and a system Node installation are not needed to run the package. Harness executables and their account logins remain user-provided, as in the CLI app. Docker STT is still optional and is not included. The package keeps the production dependency tree. The earlier audited bundle was approximately 2.1 GiB before speech models. The standalone runtime also needs installation and checkpoint disk space.
 
@@ -886,7 +865,7 @@ OAuth callbacks and webhooks have different reachability requirements. OAuth ret
 
 Electron trusts only the generated localhost leaf certificate inside its dedicated session. Other hosts retain Chromium's standard verification. The app does not install an OS certificate or disable TLS verification. Permission grants and main-window navigation also require the exact app origin, including the port.
 
-The connection is `Electron → HTTPS/HTTP2 gateway → HTTP/1.1 Next server`. HTTP/2 lets concurrent streams share a connection with ordinary requests. It does not remove React work, database latency, or harness latency. An ordinary browser still applies its own trust rules to the local HTTPS URL.
+The connection is `Electron → HTTPS/HTTP2 gateway → HTTP/1.1 server`. HTTP/2 lets concurrent streams share a connection with ordinary requests. It does not remove React work, database latency, or harness latency. An ordinary browser still applies its own trust rules to the local HTTPS URL.
 
 ### Window and shortcuts
 
@@ -1211,7 +1190,7 @@ Implement a coordinated close/quit/update path that flushes pending document cha
 
 **F03: the desktop starts the backend, but does not eliminate its lifetime requirement.** [The main process](../desktop/main.ts) quits on `window-all-closed`. [The backend](../desktop/backend.ts) also shuts down when its parent IPC connection disappears. There is no background-service attachment mode, menu bar lifetime, launch-at-login management, automatic backend restart, or coordinated sleep/wake handling yet.
 
-That backend owns more than HTTP pages. [Instrumentation](../instrumentation.ts) starts the markdown mirror, session reconciliation and health sweeps, preview maintenance, calendar integration, tunnel keepalive, and scheduling for deck, heartbeat, and stream work. Stopping it removes phone access and webhook intake and interrupts server-managed work. PTYs are process-local. Preview teardown has explicit shutdown hooks. The separately launched agent browser can outlive Ri, so it needs a distinct ownership policy.
+That backend owns more than HTTP pages. [Startup](../src/service/startup.ts) starts the markdown mirror, session reconciliation and health sweeps, preview maintenance, calendar integration, tunnel keepalive, and scheduling for deck, heartbeat, and stream work. Stopping it removes phone access and webhook intake and interrupts server-managed work. PTYs are process-local. Preview teardown has explicit shutdown hooks. The separately launched agent browser can outlive Ri, so it needs a distinct ownership policy.
 
 The scheduler already has locking and recovery, but its [documented at-most-once dispatch](../src/lib/scheduler/runner.ts) advances the next slot before dispatch. A crash in that gap loses the slot. Previously running jobs are reaped on startup. Do not promise uninterrupted execution or automatic replay of every missed schedule. Define catch-up, retry, and idempotency policy before adding automatic restarts.
 

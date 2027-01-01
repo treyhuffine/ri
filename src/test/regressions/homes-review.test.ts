@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { ensureHomeIdentity, resetHomeIdentityCache, resolveHomeIdentity } from '@/lib/home/identity';
@@ -10,6 +9,7 @@ import { setHomeFolder } from '@/lib/setups/home-context';
 import * as q from '@/lib/db/queries';
 import { proxy } from '@/proxy';
 import { checkResolvedPaths } from '@/lib/config/dev-isolation';
+import { forwarded, passes, statusOf } from '@/test/fixtures/gate';
 
 /**
  * Regressions for the independent review of homes P0/P1 at 46a2b02
@@ -52,13 +52,12 @@ function workspace(name: string, cwd: string) {
   return q.createWorkspace({ name, cwd, isGit: false, filesToCopy: [], collapsed: false, skipLiveConfirm: false, browserEnabled: false });
 }
 function request(url: string, method: string, body: unknown, token?: string) {
-  return new NextRequest(`http://127.0.0.1${url}`, {
+  return new Request(`http://127.0.0.1${url}`, {
     method,
     body: JSON.stringify(body),
     headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
   });
 }
-const forwarded = (res: Response, name: string) => res.headers.get(`x-middleware-request-${name}`);
 
 describe('1. only the home’s own key counts as the home machine', () => {
   it('a paired device cannot label itself the home', async () => {
@@ -98,9 +97,9 @@ describe('2. an unclaimed restored home serves nothing that can start work', () 
     resetHomeIdentityCache();
     expect(resolveHomeIdentity().state).toBe('needs_claim');
     for (const p of ['/api/webhooks/triggers/saved-public-id', '/api/integrations/callback']) {
-      expect(proxy(request(p, 'POST', {})).status, p).toBe(503);
+      expect(statusOf(proxy(request(p, 'POST', {}))), p).toBe(503);
     }
-    expect(proxy(request('/api/health', 'GET', undefined)).headers.get('x-middleware-next')).toBe('1');
+    expect(passes(proxy(request('/api/health', 'GET', undefined)))).toBe(true);
   });
 });
 

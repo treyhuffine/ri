@@ -16,7 +16,6 @@
 
 import { timingSafeEqual } from 'node:crypto';
 import { unlink } from 'node:fs/promises';
-import { after, NextRequest } from 'next/server';
 import {
   createExternalStream,
   findStreamByExternalId,
@@ -80,7 +79,7 @@ function rejectPebble(
   return jsonError(error, status);
 }
 
-function requestSummary(request: NextRequest): Record<string, unknown> {
+function requestSummary(request: Request): Record<string, unknown> {
   const contentType = request.headers.get('content-type') ?? '';
   return {
     contentType: contentType.split(';', 1)[0]?.trim().toLowerCase() || null,
@@ -95,7 +94,7 @@ function formFieldNames(formData: FormData): string[] {
   return [...new Set(formData.keys())].sort();
 }
 
-function providedSecret(request: NextRequest): string | null {
+function providedSecret(request: Request): string | null {
   const dedicated = request.headers.get('x-pebble-webhook-secret')?.trim();
   if (dedicated) return dedicated;
 
@@ -301,7 +300,8 @@ async function ingestRecording(input: PebbleRecording): Promise<Response> {
   if (transcription) {
     onStreamCaptured(row.id);
   } else if (audio && attachment) {
-    after(() => completeServerTranscription({
+    // Once the sender has its answer.
+    setImmediate(() => void completeServerTranscription({
       rowId: row.id,
       audio,
       attachment,
@@ -331,7 +331,7 @@ async function ingestRecording(input: PebbleRecording): Promise<Response> {
   );
 }
 
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
   const summary = requestSummary(request);
   const expectedSecret = process.env.PEBBLE_WEBHOOK_SECRET;
   if (!expectedSecret) {

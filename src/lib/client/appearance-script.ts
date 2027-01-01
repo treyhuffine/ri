@@ -3,14 +3,13 @@
  *
  * A browser's theme choice is Automatic, Light or Dark (`ThemePreference`).
  * Automatic, also what a browser that never chose gets, follows the device's
- * light or dark setting. The server can't know that setting, so it renders the
+ * light or dark setting. The server can't know that setting, so it writes the
  * dark theme on `<html>`. This script runs first in the document head, before
  * the page paints, and applies the chosen or device theme, so a person in light
  * never sees a dark frame first. `ClientAppearance` keeps it in step afterwards,
  * including when the device switches while Ri is open.
  *
- * A plain module, not a client one, so the root layout (a server component) can
- * read the string. The key and the media query live here and the hook imports them.
+ * A plain module, so the server can read the string (`src/service/interface.ts`). The key and the media query live here and the hook imports them.
  */
 export const CLIENT_THEME_KEY = 'ri.client.theme';
 export const DARK_SCHEME_QUERY = '(prefers-color-scheme: dark)';
