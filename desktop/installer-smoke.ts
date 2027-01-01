@@ -8,6 +8,7 @@ import { AcceptanceFixture, api, eventually, nativeNavigate } from './acceptance
 import { localPage } from './acceptance-surfaces';
 import { assertDisposableSupervisorAccount, SUPERVISOR_OPT_IN } from './platform-qualification';
 import { desktopPackageLayout } from './package-layout';
+import { isNightly, NIGHTLY_FEED } from './nightly-version.mjs';
 import { serviceStatus } from '../src/lib/service/client';
 import { hasLoginSupervision, uninstallService } from '../src/lib/service/install';
 import { digestFile } from '../src/lib/service/runtime-manifest';
@@ -72,12 +73,19 @@ void (async () => {
     const node = path.join(resources, 'node/bin/node');
     execFileSync(node, [path.join(repository, 'desktop/native-probe.mjs')], { cwd: server, timeout: 125_000 });
     pass('Bundled Node loads the installed native modules without a system Node installation');
-    const manifest = JSON.parse(fs.readFileSync(path.join(resources, 'runtime-manifest.json'), 'utf8')) as { files: { name: string }[] };
+    const manifest = JSON.parse(fs.readFileSync(path.join(resources, 'runtime-manifest.json'), 'utf8')) as { version: string; files: { name: string }[] };
     const privateFiles = manifest.files.filter(file => /(^|\/)(?:\.git|\.env(?:\.local|\.production)?|data\.db(?:-wal|-shm)?)(?:\/|$)/.test(file.name) || /^server\/(?:personal|config|work|attachments)(?:\/|$)/.test(file.name));
     assert.deepEqual(privateFiles, []);
-    assert(!fs.existsSync(path.join(resources, 'release-policy.json')));
     report.payloadFiles = manifest.files.length;
-    pass('Runtime inventory contains no private Home, environment or Git files and no configured update feed');
+    pass('Runtime inventory contains no private Home, environment or Git files');
+    const policy = path.join(resources, 'release-policy.json');
+    if (isNightly(manifest.version)) {
+      assert.equal((JSON.parse(fs.readFileSync(policy, 'utf8')) as { feed: string }).feed, NIGHTLY_FEED);
+      pass('A nightly gets the next normal release from the normal feed');
+    } else {
+      assert(!fs.existsSync(policy));
+      pass('A build made to share has no update feed');
+    }
     process.env.RI_DESKTOP_PACKAGE = installed;
     fixture = new AcceptanceFixture('installer-home', { chooseHome: false });
     // Retain the recovery screen so a failed service can be diagnosed.
