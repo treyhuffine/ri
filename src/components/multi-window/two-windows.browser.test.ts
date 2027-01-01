@@ -95,9 +95,23 @@ async function openWindow(noteId: string, beside?: Page): Promise<Page> {
   return page;
 }
 const paragraph = (page: Page, text: string) => page.locator('.rich-editor-body p', { hasText: text });
-async function typeAtEndOf(page: Page, text: string, typed: string) {
+/**
+ * Where a person's caret is by the time they type. The editor hears of a click a
+ * frame later, and on a busy computer a test can type before that, at the start.
+ */
+async function caretAtEndOf(page: Page, text: string) {
   await paragraph(page, text).click();
-  await page.keyboard.press('End');
+  await expect.poll(async () => {
+    await page.keyboard.press('End');
+    return page.evaluate(() => {
+      const { editor } = document.querySelector('.rich-editor-body') as unknown as { editor: import('@tiptap/core').Editor };
+      const { $head } = editor.state.selection;
+      return $head.parentOffset === $head.parent.content.size && $head.parent.textContent;
+    });
+  }).toContain(text);
+}
+async function typeAtEndOf(page: Page, text: string, typed: string) {
+  await caretAtEndOf(page, text);
   await page.keyboard.type(typed);
 }
 const stored = (id: string) => q.getNote(id)!.body;
@@ -162,10 +176,8 @@ it('keeps every word when both windows type at the same time', async () => {
   const note = q.createNote({ title: 'Trip', body: 'Morning\n\nMiddle\n\nEvening' });
   const a = await openWindow(note.id);
   const b = await openWindow(note.id, a);
-  await paragraph(a, 'Morning').click();
-  await a.keyboard.press('End');
-  await paragraph(b, 'Evening').click();
-  await b.keyboard.press('End');
+  await caretAtEndOf(a, 'Morning');
+  await caretAtEndOf(b, 'Evening');
   await Promise.all([
     a.keyboard.type(' walk by the river before anyone is up', { delay: 40 }),
     b.keyboard.type(' dinner with the neighbours next door', { delay: 40 }),
@@ -182,10 +194,8 @@ it('keeps both when the windows change two items of a list next to each other', 
   const note = q.createNote({ title: 'Trip', body: '- Buy milk\n- Call Sam' });
   const a = await openWindow(note.id);
   const b = await openWindow(note.id, a);
-  await paragraph(a, 'Buy milk').click();
-  await a.keyboard.press('End');
-  await paragraph(b, 'Call Sam').click();
-  await b.keyboard.press('End');
+  await caretAtEndOf(a, 'Buy milk');
+  await caretAtEndOf(b, 'Call Sam');
   await Promise.all([a.keyboard.type(' and eggs for the week', { delay: 40 }), b.keyboard.type(' about the spare keys', { delay: 40 })]);
   // The editor keeps an empty line after a list.
   await expect.poll(() => stored(note.id)).toMatch(/^- Buy milk and eggs for the week\n- Call Sam about the spare keys(\s|&nbsp;)*$/);
