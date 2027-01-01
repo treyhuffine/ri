@@ -295,7 +295,7 @@ it("checks a folder's backup and says it would restore", async () => {
     await newest.getByRole('button', { name: 'Check' }).click();
     await expect.poll(() => newest.textContent(), { timeout: 8000 }).toMatch(/Checked today at .*, it would restore/);
     // The older one was checked before.
-    expect(await list.getByRole('listitem').nth(1).textContent()).toMatch(/Checked \w+, \w+ \d+ at 9:00/);
+    expect(await list.getByRole('listitem').nth(1).textContent()).toMatch(/Checked \w+, \w+ \d+(, \d{4})? at 9:00/);
     expect((await server(page)).calls).toEqual([['check', 'this-computer', 'ri-20261207-033000']]);
   } finally { await page.close(); }
 });
