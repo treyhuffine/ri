@@ -396,6 +396,28 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     expect(wrong).toEqual([]);
   });
 
+  it('cuts what they just typed, however long a sharp picture held it up', async () => {
+    const screen = await open('cut', '/keys');
+    const front = await page('cut');
+    // Reading the page for its picture takes this one a second and a half, as a slow computer can.
+    await front.evaluate(() => {
+      const real = document.querySelectorAll.bind(document);
+      document.querySelectorAll = ((selector: string) => {
+        document.querySelectorAll = real;
+        for (const end = Date.now() + 1_500; Date.now() < end;);
+        return real(selector);
+      }) as typeof document.querySelectorAll;
+    });
+    const shot = captureBrowserView(screen.id, screen.key, screen.state!.activeTabId!);
+    await screen.click(100, 60);
+    screen.type('Northwind');
+    screen.press('a', { code: 'KeyA', keyCode: 65, modifiers: process.platform === 'darwin' ? 4 : 2 });
+    expect(await copyFromBrowser(screen.id, screen.key, screen.state!.activeTabId!, true)).toEqual({ text: 'Northwind' });
+    await shot;
+    await expect.poll(() => front.locator('#box').inputValue()).toBe('');
+    expect(await front.evaluate(() => (window as unknown as { keys: string[] }).keys.at(-1))).toBe('Backspace');
+  });
+
   it('shows the tab a click opened, and goes back to where it was opened from', async () => {
     const screen = await open('opened', '/still');
     await run(screen, { kind: 'new-tab', address: `${site.origin}/popup` });
