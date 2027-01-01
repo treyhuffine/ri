@@ -1,28 +1,56 @@
-# Alpha installers
+# Ri Nightly installers
 
-The newest alpha installers built from `main` are on the
-[`alpha` pre-release](https://github.com/treyhuffine/ri/releases/tag/alpha).
+The newest nightly previews built from `main` are on the
+[`nightly` pre-release](https://github.com/treyhuffine/ri/releases/tag/nightly).
 These links never change, and they download without a GitHub account:
 
 | Platform | Download |
 | --- | --- |
-| Mac, Apple silicon | [Ri-mac-arm64.dmg](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-mac-arm64.dmg) |
-| Mac, Intel | [Ri-mac-x64.dmg](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-mac-x64.dmg) |
-| Windows x64 | [Ri-Setup-x64.exe](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-Setup-x64.exe) |
-| Linux x64 | [Ri-linux-x64.AppImage](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-linux-x64.AppImage), [Ri-linux-x64.deb](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-linux-x64.deb) |
-| Linux arm64 | [Ri-linux-arm64.AppImage](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-linux-arm64.AppImage), [Ri-linux-arm64.deb](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-linux-arm64.deb) |
+| Mac, Apple silicon | [Ri-Nightly-mac-arm64.dmg](https://github.com/treyhuffine/ri/releases/download/nightly/Ri-Nightly-mac-arm64.dmg) |
+| Mac, Intel | [Ri-Nightly-mac-x64.dmg](https://github.com/treyhuffine/ri/releases/download/nightly/Ri-Nightly-mac-x64.dmg) |
+| Windows x64 | [Ri-Nightly-Setup-x64.exe](https://github.com/treyhuffine/ri/releases/download/nightly/Ri-Nightly-Setup-x64.exe) |
+| Linux x64 | [Ri-Nightly-linux-x64.AppImage](https://github.com/treyhuffine/ri/releases/download/nightly/Ri-Nightly-linux-x64.AppImage), [Ri-Nightly-linux-x64.deb](https://github.com/treyhuffine/ri/releases/download/nightly/Ri-Nightly-linux-x64.deb) |
+| Linux arm64 | [Ri-Nightly-linux-arm64.AppImage](https://github.com/treyhuffine/ri/releases/download/nightly/Ri-Nightly-linux-arm64.AppImage), [Ri-Nightly-linux-arm64.deb](https://github.com/treyhuffine/ri/releases/download/nightly/Ri-Nightly-linux-arm64.deb) |
 
-The release notes give the commit, date and run each file came from, and how to
+The release notes give the commit, date, and run each file came from, and how to
 open Ri on each platform. Send people these links rather than run artifacts.
 The release also carries
-[`SHA256SUMS`](https://github.com/treyhuffine/ri/releases/download/alpha/SHA256SUMS)
+[`SHA256SUMS`](https://github.com/treyhuffine/ri/releases/download/nightly/SHA256SUMS)
 for checking a download, and
-[`downloads.json`](https://github.com/treyhuffine/ri/releases/download/alpha/downloads.json),
+[`downloads.json`](https://github.com/treyhuffine/ri/releases/download/nightly/downloads.json),
 the list the website reads (docs/publishing.md, "Downloads for the website").
 
-## Building
+## Nightly builds
 
-Run **Alpha desktop builds** (`.github/workflows/alpha.yml`) manually from the
+**Ri Nightly** runs every day at **03:47 UTC**, away from the top of
+an hour and ahead of the separate 07:23 UTC packaged desktop check. GitHub may
+delay scheduled runs. The schedule takes effect only after this workflow is
+on the default branch.
+
+The planner requires a successful **Checks** push run for the exact `main`
+commit. It skips native runners when every published installer for that
+commit already passed lifecycle checks, its files are present, and its publishing
+run completed successfully. Missing, older, and unchecked files
+are tried again on the next night. A manual run can still rebuild a commit.
+
+Every scheduled run builds all five targets and enables the real installer
+checks below. It publishes only if all five jobs pass. If an installer job fails or is
+cancelled, publishing does not start and the previous preview stays in place. The release stays a GitHub
+pre-release, is never marked latest, and adds no Nightly update feed.
+Stable and Latest are managed by the separate release workflow.
+
+Runs on the same branch are serialized without cancelling a running build.
+If GitHub could not assign a Mac, the existing capacity-retry workflow asks
+again, up to three times, for the failed jobs only. Test or signing failures
+on their own do not trigger these retries.
+The publisher uses fixed `nightly` links, checksums, a source archive, provenance
+attestations, and per-platform commit and build dates. The existing public
+`alpha` release and its assets remain untouched as a legacy preview.
+The notes also record which files passed installer lifecycle checks.
+
+## Manual builds
+
+Run **Ri Nightly** (`.github/workflows/alpha.yml`) manually from the
 branch to share. `target: all` builds native installers for all five targets:
 
 | Target | Runner | Artifact | Installer |
@@ -38,8 +66,8 @@ runtime payload, not an always-on headless installation. The installer is under
 `desktop/`. GitHub requires sign-in to download Actions artifacts, even from a
 public repository. Artifacts expire after 14 days.
 
-Alpha always uses `--share`: unsigned Linux and Windows installers, and no
-update feed. On macOS it signs with the Developer ID and notarizes once the
+This workflow always uses `--share`: unsigned Linux and Windows installers. Only scheduled Mac and Linux nightlies
+include the normal trusted release feed. Manual builds carry no feed. On macOS it signs with the Developer ID and notarizes once the
 Apple secrets exist (docs/publishing.md, "The first release", step 3), then
 checks the result with `codesign --verify --deep --strict`, `spctl --assess`
 and `xcrun stapler validate` before uploading (`desktop/mac-signing.sh`).
@@ -66,44 +94,60 @@ submission id is sent again, the log prints that id, and the run then checks on
 that one submission for up to an hour, retrying timeouts and lost connections.
 A stuck run can be looked up with `xcrun notarytool info <id>`.
 
-## The rolling alpha release
+## Versions and installation
 
-A run from `main` ends with **Publish the alpha release**
-(`desktop/alpha-release.mjs`). It moves the `alpha` tag to the built commit,
-gives each platform that passed its fixed name from the table above, replaces that
-file on the release with `gh release upload --clobber` and rewrites the notes.
-A platform that failed, or that the run didn't build, keeps its previous file,
-and the notes say it is older. The notes keep each file's commit, date, run,
-build time and notarization in a hidden comment, which is how the next run
-knows. The upgrade fixture, qualification reports and runtime tarballs stay in
-the run's artifacts.
+Only scheduled builds set a nightly version. With source version `0.1.11`, a
+nightly is `0.1.12-nightly.<UTC date>.<workflow run number>`, for example
+`0.1.12-nightly.20270101.9`. The planner chooses one version for every target.
+The shell, runtime, build record, release notes, and download manifest carry it.
+It sorts above `0.1.11` and below `0.1.12`. Manual builds and normal releases
+keep their source version. Nightly filenames leave the version out.
 
-Each build job records `build.json` beside its files: its commit, when it
-finished and whether Apple notarized it (`desktop/release-downloads.mjs build`).
-Publishing rewrites `SHA256SUMS` and `downloads.json` for every file on the
-release. A file this run built is described from its bytes, and a kept one from
-the digest GitHub recorded when it was uploaded. After uploading, it checks
-GitHub's digest of each new file against the bytes it built, and stops before
-the notes change if they differ. Then it attests this run's files
-(`gh attestation verify <file> --repo treyhuffine/ri`) and calls the website's
-deploy hook when `VERCEL_DEPLOY_HOOK` is set.
+Ri Nightly has the same app identity, service, and Home as normal Ri. Installing
+it replaces the app and uses real tasks, notes, chats, agents, and sign-ins.
+Back up first. A newer runtime applies migrations at startup, and an older one
+refuses a database whose migration history extends beyond its own. Reinstalling
+an older app does not undo those changes. See the guide's Backups page.
+Nightly adds no Settings channel. Existing Stable or Latest settings stay in
+place on Mac and Linux, and can offer a release newer than the installed nightly.
+Fresh nightlies on those platforms carry the same feed and pinned public root
+as normal releases, defaulting to Stable. Windows keeps manual updates.
 
-Branch runs and `installer_run` retests publish nothing. The release is a
-pre-release and never Latest, and `release.yml` only starts on `v*` tags, so the
-`alpha` tag never publishes a real release. Only the publish job can write, using
-the workflow's own token with `contents: write`, and only it can attest
-(`id-token: write`, `attestations: write`). Every action in the workflow is
-pinned to a full commit.
+## The rolling Nightly release
 
-That token can't hold GitHub's workflow permission, and without it GitHub won't
-tag a commit whose workflow files differ from the current `main`. So if a
-workflow file changes on `main` while a run is building, its publish job fails
-before touching the release. Run the workflow again from `main`.
+Only a scheduled run from `main` ends with **Publish Ri Nightly**
+(`desktop/alpha-release.mjs`). Before any public write, the publisher requires
+all five successful installer jobs, enabled lifecycle checks, a passed Checks
+push run for the exact commit, and matching versions and commits in build.json.
+Manual runs, including main, retests, and signing checks publish nothing.
+
+Publishing moves the `nightly` tag to the built commit and replaces all seven
+installers under the fixed names above. It writes SHA256SUMS and downloads.json,
+checks GitHub's digests, attests the installers, and calls the website's deploy
+hook when VERCEL_DEPLOY_HOOK is set. The notes record each platform's commit,
+version, date, run, notarization, and installer qualification. Runtimes, upgrade
+fixtures, and qualification reports stay in 14-day Actions artifacts.
+
+The release is a pre-release and never Latest. `release.yml` only starts on
+`v*` tags, so `nightly` does not publish a stable release. Only the publish job
+can write or attest. Every action is pinned to a full commit.
+
+The workflow token cannot tag a commit whose workflows differ from current
+main. That tag write runs before asset replacement, so rejection there leaves
+the previous download unchanged. A build or installer failure also leaves the
+previous download unchanged.
+
+### The website
+
+ri.app offers Nightly once this release's `downloads.json` exists, and says
+nothing about it before then. Keep the old `alpha` release while links to its
+files are still in use.
 
 ## Installer qualification
 
-Enable `installer_checks` to test the actual installed bytes. It is off by
-default, and these jobs never run because someone opens a pull request.
+Scheduled nightlies always enable `installer_checks` to test the actual installed
+bytes. For a manual run it is off by default. These jobs never run because
+someone opens a pull request.
 The native probes and desktop contracts run before packaging. Installer
 artifacts are uploaded before the longer GUI checks, and a matching
 `-qualification` artifact records reports and screenshots.
@@ -200,8 +244,8 @@ Reports and reopened-note screenshots were reviewed.
 | `Ri-0.1.0-arm64.dmg` | `9d14b8c8d1ad662ed480079dc2f28b7ead438c6acc69d210682abf26ab44da77` |
 | `Ri-0.1.0.dmg` | `a26aa1ba1e2522d4ec7969b34514372bfabf259b148ce54668c918775d47d4df` |
 
-Download [Ri-mac-arm64.dmg](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-mac-arm64.dmg) or
-[Ri-mac-x64.dmg](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-mac-x64.dmg), open it and drag Ri into Applications. Open it once. If blocked, use System Settings,
+Download [Ri-Nightly-mac-arm64.dmg](https://github.com/treyhuffine/ri/releases/download/nightly/Ri-Nightly-mac-arm64.dmg) or
+[Ri-Nightly-mac-x64.dmg](https://github.com/treyhuffine/ri/releases/download/nightly/Ri-Nightly-mac-x64.dmg), open it and drag Ri into Applications. Open it once. If blocked, use System Settings,
 Privacy & Security, Open Anyway. Complete setup and test a real provider sign-in
 and chat. Browser-downloaded Gatekeeper handling, real accounts and recipient
 hardware remain manual checks. These builds require macOS 13.5 or newer.
@@ -231,8 +275,8 @@ note after reinstalling and reopening.
 | `ri-desktop_0.1.0_arm64.deb` | `73523bdd125c0540af68817152e7ad237e6d2b5a4328cc8bba5b9b2626393161` |
 | arm64 `Ri-0.1.0-arm64.AppImage` | `c79420c7612abc5dac01eb7ff456eae10676e476141c8475264009b979e66161` |
 
-Download [Ri-linux-x64.deb](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-linux-x64.deb) or
-[Ri-linux-arm64.deb](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-linux-arm64.deb) and open it on Ubuntu or Debian. Complete setup,
+Download [Ri-Nightly-linux-x64.deb](https://github.com/treyhuffine/ri/releases/download/nightly/Ri-Nightly-linux-x64.deb) or
+[Ri-Nightly-linux-arm64.deb](https://github.com/treyhuffine/ri/releases/download/nightly/Ri-Nightly-linux-arm64.deb) and open it on Ubuntu or Debian. Complete setup,
 sign into a real coding tool, create a task and note in chat, and check them
 after quitting and reopening. Actual provider accounts, recipient hardware,
 other distributions and FUSE mounting were not exercised by these runner checks.
@@ -269,7 +313,7 @@ For the HP, no terminal commands are needed:
 
 1. In Settings, System, About, confirm 64-bit Intel/AMD Windows 10 version 1809
    or newer, or Windows 11. Windows 7 and 8 cannot run this build.
-2. Download [Ri-Setup-x64.exe](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-Setup-x64.exe) and open it.
+2. Download [Ri-Nightly-Setup-x64.exe](https://github.com/treyhuffine/ri/releases/download/nightly/Ri-Nightly-Setup-x64.exe) and open it.
    If Windows blocks it, choose **More info**, then **Run anyway**. Installation can take several minutes.
 3. Start a new Ri, install Claude Code or Codex using its button, and sign in.
    Ask it to create a task and a note. Open and edit the note, then complete the task.

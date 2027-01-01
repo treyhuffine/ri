@@ -106,9 +106,11 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(async () => { await fixture?.close(); });
 
-async function open(params: Record<string, string> = {}, width = 680, theme = 'light'): Promise<Page> {
+async function open(params: Record<string, string> = {}, width = 680, theme = 'light', now = new Date(2026, 5, 15, 12)): Promise<Page> {
   const page = await fixture.browser.newPage({ viewport: { width, height: 900 } });
   testTimeouts(page, 3000);
+  // Fix Date without stopping timers. Relative fixture days stay within one year.
+  await page.clock.setFixedTime(now);
   page.on('pageerror', error => { throw error; });
   // Headless Chromium has no clipboard to grant, so keep what's copied.
   await page.addInitScript(() => {
@@ -295,8 +297,17 @@ it("checks a folder's backup and says it would restore", async () => {
     await newest.getByRole('button', { name: 'Check' }).click();
     await expect.poll(() => newest.textContent(), { timeout: 8000 }).toMatch(/Checked today at .*, it would restore/);
     // The older one was checked before.
-    expect(await list.getByRole('listitem').nth(1).textContent()).toMatch(/Checked \w+, \w+ \d+(, \d{4})? at 9:00/);
+    expect(await list.getByRole('listitem').nth(1).textContent()).toMatch(/Checked \w+, \w+ \d+ at 9:00/);
     expect((await server(page)).calls).toEqual([['check', 'this-computer', 'ri-20261207-033000']]);
+  } finally { await page.close(); }
+});
+
+it('shows the year when an older backup was checked in the previous year', async () => {
+  const page = await open({ backups: '1' }, 680, 'light', new Date(2027, 0, 1, 12));
+  try {
+    await row(page, 'This computer').getByRole('button', { name: 'Show 2 backups' }).click();
+    const older = page.getByRole('list', { name: 'Backups in This computer' }).getByRole('listitem').nth(1);
+    expect(await older.textContent()).toContain('Checked Wed, Dec 30, 2026 at 9:00');
   } finally { await page.close(); }
 });
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   RECURRENCE_PRESETS,
   addRecurrence,
@@ -190,10 +190,15 @@ describe('calendar math', () => {
 
   it('says when the next one comes, or that it is already open', () => {
     const now = new Date(2026, 10, 25, 9);
-    expect(nextOccurrenceNote('2026-11-30', now)).toBe('Next one Mon, Nov 30');
-    expect(nextOccurrenceNote('2027-01-04', now)).toBe('Next one Mon, Jan 4, 2027');
-    expect(nextOccurrenceNote('2026-11-23', now)).toBe('The next one is ready now');
-    expect(nextOccurrenceNote('2026-11-25', now)).toBe('The next one is ready now');
+    // The shared date formatter also reads today's year.
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    try {
+      expect(nextOccurrenceNote('2026-11-30', now)).toBe('Next one Mon, Nov 30');
+      expect(nextOccurrenceNote('2027-01-04', now)).toBe('Next one Mon, Jan 4, 2027');
+      expect(nextOccurrenceNote('2026-11-23', now)).toBe('The next one is ready now');
+      expect(nextOccurrenceNote('2026-11-25', now)).toBe('The next one is ready now');
+    } finally { vi.useRealTimers(); }
   });
 
   it('never returns today or earlier', () => {

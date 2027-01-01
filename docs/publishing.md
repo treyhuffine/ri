@@ -64,7 +64,7 @@ The website (ri.app, its own repository) reads one file per channel, so it never
 | --- | --- | --- |
 | `downloads-latest.json` | `feed` release | When a version is published |
 | `downloads-stable.json` | `feed` release | When a version is promoted |
-| `downloads.json` | `alpha` release | Every alpha publish. Its `channel` is `alpha`, and its files can come from different runs, each with its own `commit` and `builtAt` |
+| `downloads.json` | `nightly` release | Every qualified nightly publish. Its `channel` is `nightly`, and all five targets share one commit and nightly version |
 
 The lists follow the feed. A channel with nothing to install has no file: stable before the first promote, and any channel whose version was withdrawn, until the next version replaces it. The site should treat a missing file as "nothing on this channel yet".
 
@@ -72,7 +72,7 @@ The lists follow the feed. A channel with nothing to install has no file: stable
 
 ## Checking a download
 
-Each version release and the alpha release carry `SHA256SUMS`. In the folder holding the download:
+Each version release and the nightly release carry `SHA256SUMS`. In the folder holding the download:
 
 ```sh
 shasum -a 256 -c SHA256SUMS --ignore-missing    # sha256sum on Linux
@@ -170,7 +170,7 @@ Nothing here can be undone cheaply once the first installation exists, so do it 
 
    These are repository secrets, since the build jobs of both workflows sign. `desktop/mac-signing.sh` imports the certificate into a keychain of its own, takes the signing identity from it, checks that it's a Developer ID Application identity in `APPLE_TEAM_ID`, and signs in to Apple's notary service, all before building. With none of the secrets, Mac builds stay ad-hoc signed. With only some, the build stops and names what's missing.
 
-   To check them in a few minutes, building nothing, run **Alpha desktop builds** with `signing_check` on:
+   To check them in a few minutes, building nothing, run **Ri Nightly** with `signing_check` on:
    ```sh
    gh workflow run alpha.yml --ref main -f signing_check=true
    ```
