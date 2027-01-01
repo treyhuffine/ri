@@ -168,7 +168,7 @@ export default function PairPage() {
           </p>
         </div>
 
-        <Callout padding="xl" shadow  className="animate-in fade-in slide-in-from-bottom-6 delay-150">
+        <Callout padding="xl" shadow  className="animate-in fade-in slide-in-from-bottom-6">
           <div className="space-y-6">
             <div className="space-y-3">
               <Field
