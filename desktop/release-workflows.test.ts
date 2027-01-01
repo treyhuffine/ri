@@ -6,8 +6,8 @@ import { REPOSITORIES } from './aur-package.mjs';
 
 // The two workflows that publish (docs/publishing.md, docs/alpha-builds.md). They hold the
 // signing keys, so what they may run and write is pinned here.
-type Step = { name?: string, uses?: string, run?: string, if?: string, with?: Record<string, string>, env?: Record<string, string> };
-type Job = { uses?: string, permissions?: Record<string, string>, environment?: string, needs?: string | string[], if?: string, 'runs-on'?: string, steps: Step[], strategy?: { 'fail-fast'?: boolean, matrix: { include?: Record<string, string>[] } } };
+type Step = { id?: string, name?: string, uses?: string, run?: string, if?: string, with?: Record<string, string>, env?: Record<string, string> };
+type Job = { 'timeout-minutes'?: string | number, uses?: string, permissions?: Record<string, string>, environment?: string, needs?: string | string[], if?: string, 'runs-on'?: string, steps: Step[], strategy?: { 'fail-fast'?: boolean, matrix: { include?: Record<string, string>[] } } };
 type Workflow = { on: { workflow_dispatch?: { inputs: Record<string, { type: string, default: unknown }> } }, permissions: Record<string, string>, env?: Record<string, string>, jobs: Record<string, Job> };
 
 const read = (name: string) => fs.readFileSync(path.resolve(__dirname, '../.github/workflows', name), 'utf8');
@@ -174,7 +174,7 @@ describe('release.yml', () => {
     expect(source).toBeLessThan(publish.findIndex(step => step.run?.includes('gh release create "v$VERSION"')));
     const rolling = steps(alpha, 'publish');
     expect(rolling.find(step => step.uses?.startsWith('actions/checkout@'))!.with!['sparse-checkout']).toContain('assets/audio-decoder/build.sh');
-    expect(runs(alpha, 'publish')).toContain('gh release upload alpha "$RUNNER_TEMP"/source/* --clobber');
+    expect(runs(alpha, 'publish')).toContain('gh release upload nightly "$RUNNER_TEMP"/source/* --clobber');
   });
 
   it('checksums, attests, then publishes each version with its downloads list', () => {
@@ -241,7 +241,7 @@ describe('desktop.yml', () => {
 
   it('asks for a computer again only when GitHub had none, a few times, and never for a release', () => {
     const retry = parse(read('desktop-retry.yml')) as Workflow & { on: { workflow_run: { workflows: string[], types: string[] } }, name: string };
-    expect(retry.on).toEqual({ workflow_run: { workflows: [(desktop as unknown as { name: string }).name], types: ['completed'] } });
+    expect(retry.on).toEqual({ workflow_run: { workflows: [(desktop as unknown as { name: string }).name, (alpha as unknown as { name: string }).name], types: ['completed'] } });
     expect(retry.permissions).toEqual({ actions: 'write', checks: 'read' });
     // A run someone cancelled ends as "cancelled", and one that lost a computer as "failure".
     expect(retry.jobs.retry.if).toBe("github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 4");
@@ -289,6 +289,35 @@ describe('release notes', () => {
 });
 
 describe('alpha.yml', () => {
+  it('schedules complete nightly previews and serializes runs on each branch', () => {
+    const workflow = alpha as Workflow & { on: { schedule: { cron: string }[] }, concurrency: { group: string, 'cancel-in-progress': boolean } };
+    expect(workflow.on.schedule).toEqual([{ cron: '47 3 * * *' }]);
+    expect(workflow.concurrency).toEqual({ group: 'alpha-${{ github.ref }}', 'cancel-in-progress': false });
+    const planner = steps(alpha, 'targets').find(step => step.id === 'select')!;
+    expect(planner).toMatchObject({ run: 'node desktop/alpha-plan.mjs', env: { GH_TOKEN: '${{ github.token }}' } });
+    expect(alpha.jobs.build.if).toBe("needs.targets.outputs.needed == 'true'");
+    expect(alpha.jobs.publish.needs).toEqual(['targets', 'build']);
+    expect(alpha.jobs.publish.if).toContain("github.event_name == 'schedule' && needs.build.result == 'success'");
+    expect(alpha.jobs.publish.if).toContain("needs.targets.outputs.needed == 'true'");
+    expect(alpha.jobs.publish.if).toContain("github.ref == 'refs/heads/main'");
+    expect(alpha.jobs.build['timeout-minutes']).toBe("${{ needs.targets.outputs.installer_checks == 'true' && 240 || 150 }}");
+    const versionStep = steps(alpha, 'build').find(step => step.name === 'Set the nightly version')!;
+    expect(versionStep.if).toBe("needs.targets.outputs.nightly_version != ''");
+    expect(versionStep.env!.RI_NIGHTLY_VERSION).toBe('${{ needs.targets.outputs.nightly_version }}');
+    expect(steps(alpha, 'build').indexOf(versionStep)).toBeGreaterThan(steps(alpha, 'build').findIndex(step => step.name === 'Check desktop contracts'));
+    expect(steps(alpha, 'build').indexOf(versionStep)).toBeGreaterThan(steps(alpha, 'build').findIndex(step => step.name === 'Check native Windows contracts'));
+    const publisher = steps(alpha, 'build').find(step => step.name === 'Configure the normal release feed for Nightly')!;
+    expect(publisher.if).toBe("needs.targets.outputs.nightly_version != '' && runner.os != 'Windows'");
+    expect(publisher.env!.RI_RELEASE_PUBLIC_KEY).toBe('${{ vars.RI_RELEASE_PUBLIC_KEY }}');
+    expect(publisher.run).toContain('RI_RELEASE_FEED=https://releases.ri.app/');
+    expect(publisher.run).toContain('RI_RELEASE_PUBLIC_KEY_FILE=$RUNNER_TEMP/release-public.pem');
+    const build = steps(alpha, 'build');
+    for (const name of ['Exercise Windows install, chat, quit, reopen, upgrade and uninstall', 'Exercise macOS install and persistence', 'Exercise Linux install, persistence, AppImage and uninstall']) {
+      expect(build.find(step => step.name === name)!.if).toContain("needs.targets.outputs.installer_checks == 'true'");
+    }
+    expect(build.find(step => step.name === 'Build desktop installers')!.env!.UPGRADE_TEST).toContain("needs.targets.outputs.installer_checks == 'true' && '--upgrade-test'");
+    expect(steps(alpha, 'publish').find(step => step.id === 'publish')!.env!.RI_ALPHA_INSTALLER_CHECKS).toBe('${{ needs.targets.outputs.installer_checks }}');
+  });
   it('writes and attests only from the publish job', () => {
     expect(alpha.permissions).toEqual({ contents: 'read', actions: 'read' });
     expect(alpha.jobs.build.permissions).toBeUndefined();
@@ -298,7 +327,8 @@ describe('alpha.yml', () => {
   });
 
   it('packages Windows through the wrapper that lets Node\'s abort on exit through', () => {
-    expect(runs(alpha, 'build')).toContain('if [ "$RUNNER_OS" = Windows ]; then bash desktop/windows-package.sh --share --skip-build $UPGRADE_TEST');
+    expect(runs(alpha, 'build')).toContain('if [ "$RUNNER_OS" = Windows ]; then bash desktop/windows-package.sh "${args[@]}"');
+    expect(runs(alpha, 'build')).toContain('args=(--share --skip-build)');
   });
 
   it('records each build for the downloads list, and checks out what publishing reads', () => {
