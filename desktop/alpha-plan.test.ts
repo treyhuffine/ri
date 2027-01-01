@@ -142,7 +142,7 @@ else process.exit(3);
     expect(run({ NIGHTLY: 'false' }).output).toMatch(/^nightly_version=$/m);
   });
 
-  it.each([{ TARGET: 'macos-x64' }, { INSTALLER_RUN: '123' }])('refuses a nightly started by hand with %j, before building anything', env => {
+  it.each<Record<string, string>>([{ TARGET: 'macos-x64' }, { INSTALLER_RUN: '123' }])('refuses a nightly started by hand with %j, before building anything', env => {
     const result = run({ TARGET: 'all', ...env });
     expect(result.status).not.toBe(0);
     expect(result.output).toBe('');
