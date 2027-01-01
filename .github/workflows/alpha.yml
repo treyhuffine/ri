@@ -1,7 +1,8 @@
 name: Ri Nightly
-run-name: ${{ github.event_name == 'schedule' && 'Nightly previews' || 'Manual desktop build' }}
+run-name: ${{ (github.event_name == 'schedule' || inputs.nightly) && 'Nightly previews' || 'Manual desktop build' }}
 # Nightly previews and one manual sharing path. Every nightly checks the real installers.
-# Scheduled runs from main replace the files on the rolling `nightly` pre-release (docs/alpha-builds.md).
+# Nightlies from main replace the files on the rolling `nightly` pre-release (docs/alpha-builds.md).
+# The schedule starts one a day, and the nightly input starts one now, held to the same checks.
 # signing_check builds nothing: it only checks the Apple signing secrets (docs/publishing.md).
 on:
   # Off the hour, ahead of desktop.yml, so the Mac jobs do not compete.
@@ -9,6 +10,10 @@ on:
     - cron: '47 3 * * *'
   workflow_dispatch:
     inputs:
+      nightly:
+        description: Publish a nightly from main now, instead of waiting for the schedule (leave the other inputs alone)
+        type: boolean
+        default: false
       target:
         description: Native installer target
         type: choice
@@ -55,6 +60,7 @@ jobs:
       - id: select
         env:
           GH_TOKEN: ${{ github.token }}
+          NIGHTLY: ${{ github.event_name == 'schedule' || inputs.nightly }}
           TARGET: ${{ inputs.target }}
           INSTALLER_RUN: ${{ inputs.installer_run }}
           INSTALLER_CHECKS: ${{ inputs.installer_checks }}
@@ -351,9 +357,10 @@ jobs:
   publish:
     name: Publish Ri Nightly
     needs: [targets, build]
-    # Only scheduled main runs publish, after all five installers pass. Manual runs,
-    # retests, and signing checks keep artifacts only. The legacy alpha release stays untouched.
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.targets.outputs.needed == 'true' && !inputs.installer_run && !inputs.signing_check && github.event_name == 'schedule' && needs.build.result == 'success' }}
+    # Only nightlies publish, after all five installers pass. The planner gives a run a nightly
+    # version when it is one, on the schedule or by hand. Other manual runs, retests, and signing
+    # checks keep artifacts only. The legacy alpha release stays untouched.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.targets.outputs.needed == 'true' && !inputs.installer_run && !inputs.signing_check && needs.targets.outputs.nightly_version != '' && needs.build.result == 'success' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     concurrency: nightly-release

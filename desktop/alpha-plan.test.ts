@@ -75,7 +75,7 @@ else process.exit(3);
   afterEach(() => { fs.rmSync(root, { recursive: true, force: true }); });
   const run = (env: Record<string, string> = {}) => {
     const result = spawnSync(process.execPath, [path.resolve(__dirname, 'alpha-plan.mjs')], {
-      encoding: 'utf8', env: { ...process.env, PATH: `${root}${path.delimiter}${process.env.PATH}`, GH_TOKEN: 'test', GITHUB_EVENT_NAME: 'schedule', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'example/ri', GITHUB_SHA: COMMIT, GITHUB_RUN_NUMBER: '9',
+      encoding: 'utf8', env: { ...process.env, PATH: `${root}${path.delimiter}${process.env.PATH}`, GH_TOKEN: 'test', NIGHTLY: 'true', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'example/ri', GITHUB_SHA: COMMIT, GITHUB_RUN_NUMBER: '9',
         GITHUB_OUTPUT: path.join(root, 'output'), GITHUB_STEP_SUMMARY: path.join(root, 'summary'), API_LOG: path.join(root, 'api'),
         CHECKS_RESPONSE: JSON.stringify({ workflow_runs: [{ head_sha: COMMIT, head_branch: 'main', event: 'push', status: 'completed', conclusion: 'success' }] }),
         PUBLICATION_RESPONSE: JSON.stringify({ head_sha: COMMIT, head_branch: 'main', path: '.github/workflows/alpha.yml', status: 'completed', conclusion: 'success' }),
@@ -126,13 +126,25 @@ else process.exit(3);
     expect(result.output).toBe('');
   });
 
-  it('requires main for scheduled publishing and makes no API calls for manual branch previews', () => {
+  it('requires main for a nightly and makes no API calls for manual branch previews', () => {
     const rejected = run({ GITHUB_REF: 'refs/heads/feature' });
     expect(rejected.status).not.toBe(0);
     expect(rejected.calls).toEqual([]);
-    const manual = run({ GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/feature' });
+    const manual = run({ NIGHTLY: 'false', GITHUB_REF: 'refs/heads/feature' });
     expect(manual.status, manual.stderr).toBe(0);
     expect(manual.output).toContain('needed=true\ninstaller_checks=false');
     expect(manual.calls).toEqual([]);
+  });
+
+  it('gives only a nightly a nightly version, which is what publishing goes by', () => {
+    expect(run().output).toMatch(/^nightly_version=\d+\.\d+\.\d+-nightly\.\d{8}\.9$/m);
+    fs.rmSync(path.join(root, 'output'));
+    expect(run({ NIGHTLY: 'false' }).output).toMatch(/^nightly_version=$/m);
+  });
+
+  it.each<Record<string, string>>([{ TARGET: 'macos-x64' }, { INSTALLER_RUN: '123' }])('refuses a nightly started by hand with %j, before building anything', env => {
+    const result = run({ TARGET: 'all', ...env });
+    expect(result.status).not.toBe(0);
+    expect(result.output).toBe('');
   });
 });
