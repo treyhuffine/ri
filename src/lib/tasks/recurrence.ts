@@ -290,5 +290,5 @@ export function isRestingUntilNext(
  * is already open (done late, with its deadline still ahead).
  */
 export function nextOccurrenceNote(next: string, now: Date = new Date()): string {
-  return next > todayLocalDate(now) ? `Next one ${describeLocalDate(next)}` : 'The next one is ready now';
+  return next > todayLocalDate(now) ? `Next one ${describeLocalDate(next, now)}` : 'The next one is ready now';
 }
