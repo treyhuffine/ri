@@ -8,6 +8,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { autoUpdate, computePosition, flip, hide, offset, shift, size } from '@floating-ui/dom'
 import type { SuggestionProps, SuggestionKeyDownProps } from '@tiptap/suggestion'
 import { registerOpenSuggestion } from './escape-guard'
+import { visiblePlatform } from './visible-platform'
 
 /**
  * Shared imperative-handle shape for popup components. The Tiptap
@@ -217,6 +218,7 @@ export function createSuggestionPopupRenderer<TItem>(
         }
         void computePosition(reference, el, {
           strategy: 'fixed',
+          platform: visiblePlatform,
           placement: options?.placement ?? 'top-start',
           middleware: [
             offset(options?.gap ?? 6),
