@@ -64,7 +64,7 @@ it('leaves the record of another one started in the folder since', async () => {
 }, 60_000);
 
 it('builds the folder once edits pause, so the version is there without it', async () => {
-  write('src/components/home/home-loading.tsx', `export function HomeLoading(){return <p>Opening</p>;}`);
+  write('src/interface/draw-outlines.tsx', `export {INTERFACE_CONTRACT as contract} from './contract';export const drawOutlines=async()=>({drawn:{},failed:[]});`);
   const built = () => {
     const build = readInterfaceBuild(root);
     return build && fs.readFileSync(path.join(root, 'dist/interface', build.id, build.entry), 'utf8');

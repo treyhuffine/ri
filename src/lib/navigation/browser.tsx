@@ -112,12 +112,17 @@ const PathnameContext = createContext('/');
 const SearchContext = createContext(new URLSearchParams());
 const ParamsContext = createContext<Record<string, string | string[]>>({});
 
-/** Gives everything under it the address. `children` draws the page for a path and names its parameters. */
-export function NavigationProvider({ params, children }: {
+/**
+ * Gives everything under it the address. `children` draws the page for a path
+ * and names its parameters. `at` is the address where there's no address bar,
+ * when the build draws a page's outline.
+ */
+export function NavigationProvider({ params, children, at }: {
+  at?: string;
   params: (page: string) => Record<string, string | string[]>;
   children: (page: string) => ReactNode;
 }) {
-  const [shown, setShown] = useState(place);
+  const [shown, setShown] = useState<Place>(() => at ? { href: at, page: new URL(at, 'http://ri').pathname } : place);
   useLayoutEffect(() => {
     const listener = () => startTransition(() => setShown(place));
     listeners.add(listener);

@@ -14,6 +14,7 @@ import { router, viewerProcedure as p } from './init';
 import { createWebSocketContext } from './ws-auth';
 import { createWebSocketServer } from './ws-server';
 import { createAppTRPCClient } from './client';
+import { sendBeforeLeaving } from './leaving';
 import type { WebSocketRuntime } from './ws-runtime';
 import type { TransportMode } from './transport-state';
 import { getTransportStatus } from './transport-state';
@@ -251,6 +252,26 @@ it('isolates custom operation headers on HTTP', async () => {
   await c.tasks.create.mutate({ title: 'HTTP context', rawInput: 'HTTP context' }, { context: { headers: { 'x-ri-device-id': 'viewer' } } });
   expect(httpPaths).toContain('/api/trpc/tasks.create');
   expect(writes).toEqual(['HTTP context']);
+});
+
+it('sends a save made as the page leaves by a request that outlives it', async () => {
+  const sent: RequestInit[] = [];
+  const fetch = globalThis.fetch;
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => { sent.push(init); return fetch(url, init); });
+  const c = client();
+  await c.tasks.list.query();
+  sent.length = 0;
+  const saves: Promise<unknown>[] = [];
+  const save = (title: string) => c.tasks.create.mutate({ title, rawInput: title });
+  sendBeforeLeaving(() => { saves.push(save('Leaving'), save('x'.repeat(70_000))); });
+  // Under way before the browser's next turn, which a page that's leaving may not get.
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  expect(sent.map(init => init.keepalive)).toEqual([true, undefined]);
+  await Promise.all(saves);
+  // The person stayed, so everything after it uses the live connection.
+  await save('Stayed');
+  expect(sent).toHaveLength(2);
+  expect(writes.map(title => title.slice(0, 7)).sort()).toEqual(['Leaving', 'Stayed', 'xxxxxxx']);
 });
 
 it('revalidates a revoked key before any further effect on an open socket', async () => {

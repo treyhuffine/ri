@@ -9,6 +9,7 @@ import { UNLOAD_BLOCKER_MESSAGES, viewerUnloadBlocker, type UnloadBlocker } from
 import { flushChatDrafts } from '@/lib/client/chat-drafts';
 import { documentSaves } from '@/lib/client/document-saves';
 import { countUnsavedMutations } from '@/lib/query/mutation-meta';
+import { sendBeforeLeaving } from '@/lib/trpc/leaving';
 
 import { installHistoryNavigation } from '@/lib/client/history-navigation';
 import '@/lib/client/desktop';
@@ -35,7 +36,7 @@ export function DesktopChrome() {
     const beforeUnload = (event: BeforeUnloadEvent) => {
       const blocker = viewerUnloadBlocker(() => countUnsavedMutations(queryClient));
       if (!blocker) return;
-      void documentSaves.flushAll().catch(() => {});
+      sendBeforeLeaving(() => void documentSaves.flushAll().catch(() => {}));
       // Shown once the person stays. The leave prompt itself can't say why.
       toast.warning(UNLOAD_BLOCKER_MESSAGES[blocker], { id: 'unload-guard', description: 'That is why this page asked before leaving.' });
       event.preventDefault();

@@ -91,6 +91,7 @@ const PER_COPY: Record<string, string> = {
   'src/lib/trpc/transport-state.ts:watching': 'browser',
   'src/lib/trpc/transport-state.ts:memoryMode': 'browser',
   'src/lib/trpc/transport-state.ts:status': 'browser',
+  'src/lib/trpc/leaving.ts:leaving': 'browser',
   'src/lib/executions/pending-launch.ts:pending': 'browser',
   'src/lib/voice/capture.ts:code': 'browser',
   'src/lib/auth/pair-browser.ts:redeeming': 'browser',

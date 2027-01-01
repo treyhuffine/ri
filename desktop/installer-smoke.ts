@@ -14,7 +14,7 @@ import { hasLoginSupervision, uninstallService } from '../src/lib/service/instal
 import { digestFile } from '../src/lib/service/runtime-manifest';
 import { servicePaths } from '../src/lib/service/paths';
 import { StartupDiagnostics } from '../src/lib/service/startup-diagnostics';
-import { noteTitleField } from './renderer-locators';
+import { openedNoteTitle } from './renderer-locators';
 
 const mac = process.platform === 'darwin';
 assert(mac || process.platform === 'linux');
@@ -139,8 +139,7 @@ if(m.type==='user')reply();});
     const body = 'Written in the installed app and kept after reopening.';
     const editor = page.locator('.rich-editor-body[contenteditable="true"]');
     await editor.waitFor();
-    await page.waitForFunction(() => document.activeElement?.classList.contains('rich-editor-body'));
-    await noteTitleField(page).fill('Note edited in the app');
+    await (await openedNoteTitle(page)).fill('Note edited in the app');
     await editor.fill(body);
     await eventually(async () => {
       const saved = await api<{ title: string; body: string }>(page, `/api/notes/${note.id}`);

@@ -34,10 +34,10 @@ export const START_HELP = `${LOOK}<div id="${START_HELP_ID}" class="ri-plain" ro
 <script>(function(){var page=document.documentElement,help=document.getElementById('${START_HELP_ID}');if(page.hasAttribute('${FAILED_ATTRIBUTE}'))help.hidden=false;setTimeout(function(){if(!page.hasAttribute('${STARTED_ATTRIBUTE}'))help.hidden=false},20000)})()</script>`;
 
 export interface Choices {
-  /** `standard`, `vite`, or the id of a version of the owner's own. */
+  /** `standard`, `next`, or the id of a version of the owner's own. */
   now: string;
-  /** Whether this installation has the Vite build. */
-  trial: boolean;
+  /** Whether the standard one is Vite's, so Next's is another. */
+  previous: boolean;
   own: InterfaceChoice[];
   /** A folder to add, from the link `pnpm interface:dev` prints. */
   adding: { folder: string; problem?: string } | null;
@@ -47,7 +47,7 @@ export interface Choices {
  * The way back when an interface can't show Settings, and where a link to a new
  * version leads. Nothing here needs an interface, or a script.
  */
-export function choicePage({ now, trial, own, adding }: Choices): string {
+export function choicePage({ now, previous, own, adding }: Choices): string {
   const row = (name: string, about: string, field: string, value: string, main = false) => `<li><div><strong>${escapeHtml(name)}</strong><span>${about}</span></div>${
     field === 'use' && value === now ? '<span>In use</span>' : `<form method="post"><input type="hidden" name="${field}" value="${escapeHtml(value)}"><button class="button${main ? ' main' : ''}">Use</button></form>`}</li>`;
   const added = adding && `<ul>${row(adding.folder.split(/[\\/]/).filter(Boolean).at(-1) ?? adding.folder, `<code>${escapeHtml(adding.folder)}</code>${
@@ -60,7 +60,7 @@ img{display:block;width:36px;height:36px;border-radius:9px}h1{margin:16px 0 2px;
 ul{margin:20px 0 0;padding:0;list-style:none;border:1px solid var(--line);border-radius:12px;background:var(--pane)}li{display:flex;align-items:center;gap:12px;padding:12px 12px 12px 16px}li+li{border-top:1px solid var(--line)}
 li>div{flex:1;min-width:0}strong{display:block;font-weight:500}li span{display:block;color:var(--quiet);font-size:12px}code{display:block;font:11px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}form{margin:0}</style></head>
 <body class="ri-plain"><main><img src="/icon.svg" alt=""><h1>Choose an interface</h1><p>For this browser only. Your chats, tasks, and notes stay the same.</p>
-${added ?? ''}<ul>${row('Standard', `${APP_NAME}’s own screens.`, 'use', 'standard')}${trial ? row('Trial', 'The same screens, built a new way.', 'use', 'vite') : ''}${
+${added ?? ''}<ul>${row('Standard', `${APP_NAME}’s own screens.`, 'use', 'standard')}${previous ? row('Previous', 'The same screens, built the way they were before.', 'use', 'next') : ''}${
   own.map(({ id, name, folder, about }) => row(name, `<code>${escapeHtml(folder)}</code>${escapeHtml(about)}`, 'use', id)).join('')}</ul>
 <p style="margin-top:20px"><a class="button" href="/">Open ${APP_NAME}</a></p></main></body></html>`;
 }
