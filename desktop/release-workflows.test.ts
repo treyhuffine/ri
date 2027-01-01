@@ -304,6 +304,8 @@ describe('alpha.yml', () => {
     const versionStep = steps(alpha, 'build').find(step => step.name === 'Set the nightly version')!;
     expect(versionStep.if).toBe("needs.targets.outputs.nightly_version != ''");
     expect(versionStep.env!.RI_NIGHTLY_VERSION).toBe('${{ needs.targets.outputs.nightly_version }}');
+    expect(steps(alpha, 'build').indexOf(versionStep)).toBeGreaterThan(steps(alpha, 'build').findIndex(step => step.name === 'Check desktop contracts'));
+    expect(steps(alpha, 'build').indexOf(versionStep)).toBeGreaterThan(steps(alpha, 'build').findIndex(step => step.name === 'Check native Windows contracts'));
     const publisher = steps(alpha, 'build').find(step => step.name === 'Configure the normal release feed for Nightly')!;
     expect(publisher.if).toBe("needs.targets.outputs.nightly_version != '' && runner.os != 'Windows'");
     expect(publisher.env!.RI_RELEASE_PUBLIC_KEY).toBe('${{ vars.RI_RELEASE_PUBLIC_KEY }}');

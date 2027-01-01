@@ -96,11 +96,6 @@ jobs:
           echo "CC=gcc-12" >> "$GITHUB_ENV"
           echo "CXX=g++-12" >> "$GITHUB_ENV"
       - run: pnpm install --frozen-lockfile
-      - name: Set the nightly version
-        if: needs.targets.outputs.nightly_version != ''
-        env:
-          RI_NIGHTLY_VERSION: ${{ needs.targets.outputs.nightly_version }}
-        run: node -e 'const fs=require("node:fs"); const pkg=JSON.parse(fs.readFileSync("package.json", "utf8")); pkg.version=process.env.RI_NIGHTLY_VERSION; fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2)+"\n")'
       - name: Check types and native dependencies
         run: |
           pnpm ts
@@ -162,6 +157,12 @@ jobs:
             done
           ) > "$RUNNER_TEMP/dmg-volume.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/dmg-volume.pid"
+      # Test the committed source before assigning build-only version metadata.
+      - name: Set the nightly version
+        if: needs.targets.outputs.nightly_version != ''
+        env:
+          RI_NIGHTLY_VERSION: ${{ needs.targets.outputs.nightly_version }}
+        run: node -e 'const fs=require("node:fs"); const pkg=JSON.parse(fs.readFileSync("package.json", "utf8")); pkg.version=process.env.RI_NIGHTLY_VERSION; fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2)+"\n")'
       # Nightly is not an updater channel. A fresh Mac or Linux install still
       # follows the normal trusted Stable/Latest feed once a newer release ships.
       - name: Configure the normal release feed for Nightly
