@@ -18,11 +18,10 @@ const PAGES = process.platform === 'darwin' ? 1 : 4;
 
 let fixture: Awaited<ReturnType<typeof browserFixture>>;
 beforeAll(async () => {
-  // The gallery builds a document for each example. Here one bundle draws them
-  // all, and the address says which.
+  // One bundle draws every example, and the address says which, as in the gallery.
   fixture = await browserFixture(`import './src/components/chat-ui/gallery/preview';`, [isolatedGallery], {
     css: true,
-    define: { __GALLERY_MCP_RESOURCE__: JSON.stringify(galleryResource()), __GALLERY_EXAMPLE__: 'window.galleryExample' },
+    define: { __GALLERY_MCP_RESOURCE__: JSON.stringify(galleryResource()) },
   });
 }, BROWSER_SETUP_MS);
 afterAll(async () => { await fixture?.close(); });
@@ -51,7 +50,6 @@ it('every chat interface fits a 320px phone, however long its text', async () =>
   await Promise.all(Array.from({ length: PAGES }, async () => {
     const page = testTimeouts(await fixture.browser.newPage({ viewport: { width: 320, height: 800 } }), 20_000);
     await page.addInitScript(() => {
-      (window as unknown as { galleryExample: string | null }).galleryExample = new URLSearchParams(location.hash.slice(1)).get('example');
       // As the chat column these are drawn in.
       addEventListener('DOMContentLoaded', () => document.getElementById('root')!.classList.add('wrap-anywhere'));
     });

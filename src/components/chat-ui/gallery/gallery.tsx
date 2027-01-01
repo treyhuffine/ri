@@ -266,7 +266,7 @@ export function ChatUiGallery() {
                     title={`${example.name} interactive example`}
                     sandbox="allow-scripts"
                     referrerPolicy="no-referrer"
-                    src={`${galleryPreviewUrl(example.id)}#${new URLSearchParams({ example: example.id, state, theme })}`}
+                    src={galleryPreviewUrl({ example: example.id, state, theme })}
                     className={cn(
                       'mx-auto block h-[760px] w-full rounded-lg border border-border bg-background',
                       phone && 'max-w-[390px]',

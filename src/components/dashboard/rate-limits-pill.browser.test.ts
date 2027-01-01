@@ -46,7 +46,7 @@ beforeAll(async () => {
       ` }));
     } }],
   });
-  const gallery = await fs.readFile(path.resolve('public/chat-ui-gallery/model-menu.html'), 'utf8');
+  const gallery = await fs.readFile(path.resolve('public/chat-ui-gallery/preview.html'), 'utf8');
   const css = gallery.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
   server = http.createServer((_req, res) => {
     res.setHeader('Content-Type', 'text/html');

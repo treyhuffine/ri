@@ -87,15 +87,15 @@ examples use the actual MCP view host with a self-contained calculator resource
 prepared by the existing resource validator. App-kit examples use its existing
 `UiGallery` with a memory client.
 
-Each example is built into a separate self-contained HTML document. Large
-viewers and editor dependencies load only when that example is selected.
+One self-contained HTML document draws every example. Its address names the
+example, the state and the theme, and each choice opens it afresh in its frame.
 The main app imports only the gallery shell and catalog. The preview compiler
 and fixture client never enter the regular app runtime.
 
 ## Development
 
-`pnpm gallery:build` generates `public/chat-ui-gallery/<example>.html`. Those
-artifacts are ignored by Git. Install preparation, production build and the
+`pnpm gallery:build` generates `public/chat-ui-gallery/preview.html`, about
+16 MB, which Git ignores. Install preparation, production build and the
 development launcher generate them automatically. Regenerate while a dev server
 is running after changing a production component or fixture, then reset the
 example in the gallery.
@@ -104,16 +104,15 @@ To add an interface:
 
 1. Add the production component under its family in `src/components/chat-ui/`,
    then add its origin, requirements, source references and states to `catalog.ts`.
-2. Render the production component in `preview.tsx` under the compile-time
-   example selector. Keep state data in `fixtures.ts` and local operations in
+2. Render the production component in `preview.tsx` where `config.example` is
+   its id. Keep state data in `fixtures.ts` and local operations in
    `runtime.ts`.
 3. Add the operations the component actually uses to the fixture adapter.
    Keep unknown procedures rejected and network access disabled.
 4. Regenerate and exercise the states and interactions on desktop and phone.
 
-`scripts/build-chat-ui-gallery.ts` supplies a compile-time selector and removes
-unrelated component imports from each preview. Its framework-link adapter keeps
-example navigation inside the fixture. Native component code remains unchanged.
+The framework-link adapter in `scripts/build-chat-ui-gallery.ts` keeps example
+navigation inside the fixture. Native component code remains unchanged.
 
 ## Verification
 
@@ -128,7 +127,7 @@ pnpm ts
 The browser qualification renders every interface, exercises real component
 interactions, checks light/dark and desktop/phone layouts, and rejects real API
 traffic or missing fixture operations. Screenshots go to
-`.work/chat-ui-gallery/`. For iteration against already-generated previews, the
+`.work/chat-ui-gallery/`. For iteration against an already-generated preview, the
 browser script accepts `--skip-build`.
 
 The service-form example renders through `ChatTranscript` and `ExecutionEvent`,

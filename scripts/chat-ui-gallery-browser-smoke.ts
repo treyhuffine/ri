@@ -58,12 +58,10 @@ async function main() {
     builder.onResolve({ filter: /^next\/link$/ }, () => ({ path: 'link', namespace: 'gallery-test' }));
     builder.onLoad({ filter: /.*/, namespace: 'gallery-test' }, () => ({ contents: 'import{createElement}from"react";export default function Link(props){return createElement("a",props)}', loader: 'js', resolveDir: process.cwd() }));
   } }] });
-  const css = (await fs.readFile('public/chat-ui-gallery/email.html', 'utf8')).match(/<style>([\s\S]*?)<\/style>/)![1];
+  const css = (await fs.readFile('public/chat-ui-gallery/preview.html', 'utf8')).match(/<style>([\s\S]*?)<\/style>/)![1];
   const server = createServer(async (request, response) => {
     if (request.url?.startsWith('/chat-ui-gallery/')) {
-      const file = path.basename(new URL(request.url, 'http://localhost').pathname);
-      if (!CHAT_UI_EXAMPLES.some(example => `${example.id}.html` === file)) { response.writeHead(404); response.end(); return; }
-      response.setHeader('content-type', 'text/html'); response.end(await fs.readFile(path.join('public/chat-ui-gallery', file))); return;
+      response.setHeader('content-type', 'text/html'); response.end(await fs.readFile('public/chat-ui-gallery/preview.html')); return;
     }
     if (request.url === '/app.js') { response.setHeader('content-type', 'application/javascript'); response.end(bundle.outputFiles[0].text); return; }
     if (request.url?.startsWith('/api/')) { response.writeHead(500); response.end('No real API is available in this test'); return; }
@@ -344,7 +342,7 @@ async function main() {
       try {
         for (const [width,height] of [[1440,900],[500,630],[390,844]]) {
           await standalone.setViewportSize({width,height});
-          await standalone.goto(`${origin}/chat-ui-gallery/coordination.html#example=coordination&state=shared&theme=dark`);
+          await standalone.goto(`${origin}/chat-ui-gallery/preview.html#example=coordination&state=shared&theme=dark`);
           const source = standalone.getByRole('button', {name:'Send to chat',exact:true});
           await source.click();
           const dialog = standalone.getByRole('dialog', {name:'Send to chat',exact:true});

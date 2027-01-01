@@ -77,9 +77,7 @@ import { AppPromptDialog } from '@/components/chat-ui/app-prompts/app-prompt-dia
 import { appPromptCommand } from '@/hooks/use-app-prompts';
 import type { ChatAppPrompt } from '@/lib/integrations/app-prompts';
 import { ModelPickerPreview } from './model-picker-preview';
-import { galleryExample, type ChatUiExampleId } from './catalog';
-
-declare const __GALLERY_EXAMPLE__: ChatUiExampleId;
+import { galleryExample } from './catalog';
 import { CHAT_ID, DRAFT_ID, event, HANDOFF_EARLIER_ID, returnedReview, IMAGE_URL, mentionExample, NOW, PDF_PAGES, RECORD_ID, SCREENSHOTS, chatMessageExample, isReturnedAnswerState, planState } from './fixtures';
 import { fixtureConfig as config, fixtureQueryClient as client, fixtureRuntime as runtime } from './fixture-client';
 
@@ -824,45 +822,45 @@ function AppPromptsExample() {
 
 function Example() {
   const revision = useSyncExternalStore(runtime.subscribe, runtime.snapshot, runtime.snapshot);
-  const example = galleryExample(__GALLERY_EXAMPLE__);
-  const wide = (__GALLERY_EXAMPLE__ === 'files' || __GALLERY_EXAMPLE__ === 'text-files' || __GALLERY_EXAMPLE__ === 'file-previews') && config.state === 'beside';
-  return <div className={wide ? 'p-4 sm:p-6' : 'mx-auto max-w-3xl p-4 sm:p-6'} data-gallery-example={__GALLERY_EXAMPLE__} data-gallery-state={config.state}>
+  const example = galleryExample(config.example);
+  const wide = (config.example === 'files' || config.example === 'text-files' || config.example === 'file-previews') && config.state === 'beside';
+  return <div className={wide ? 'p-4 sm:p-6' : 'mx-auto max-w-3xl p-4 sm:p-6'} data-gallery-example={config.example} data-gallery-state={config.state}>
     <p className="mb-5 text-xs leading-relaxed text-muted-foreground">{example.tryThis}</p>
-    {__GALLERY_EXAMPLE__ === 'text-files' && <TextFiles />}
-    {__GALLERY_EXAMPLE__ === 'file-previews' && <RichFiles />}
-    {__GALLERY_EXAMPLE__ === 'pull-requests' && <PullExample />}
-    {__GALLERY_EXAMPLE__ === 'artifact-list' && <ArtifactCollection />}
-    {__GALLERY_EXAMPLE__ === 'links' && <AgentResponse text={config.state === 'paths'
+    {config.example === 'text-files' && <TextFiles />}
+    {config.example === 'file-previews' && <RichFiles />}
+    {config.example === 'pull-requests' && <PullExample />}
+    {config.example === 'artifact-list' && <ArtifactCollection />}
+    {config.example === 'links' && <AgentResponse text={config.state === 'paths'
       ? 'Review [the notes](./notes/review.md), [the source](/tmp/example/src/app.tsx), or [README](README.md).'
       : 'Read [the website](https://example.com/guide?view=review#next), visit https://example.com, or use [a longer destination](https://example.com/research/planning/a-longer-document-name?view=review&section=next-steps#decisions).'} />}
-    {__GALLERY_EXAMPLE__ === 'email' && <EmailComposer id={DRAFT_ID} sessionId={CHAT_ID} initial={runtime.email} />}
-    {(__GALLERY_EXAMPLE__ === 'questions' || __GALLERY_EXAMPLE__ === 'permissions') && <PendingInputArea sessionId={CHAT_ID} />}
-    {__GALLERY_EXAMPLE__ === 'approvals' && <IntegrationApprovalCard rows={runtime.events.filter(row => row.source === 'approval_request')} sessionId={CHAT_ID} isLatest />}
-    {__GALLERY_EXAMPLE__ === 'browser-request' && <BrowserRequest />}
-    {__GALLERY_EXAMPLE__ === 'connections' && <ConnectionRequestCard event={runtime.events[0]} sessionId={CHAT_ID} />}
-    {__GALLERY_EXAMPLE__ === 'mentions' && <Mentions />}
-    {__GALLERY_EXAMPLE__ === 'shared-chat' && <SharedConversation />}
-    {__GALLERY_EXAMPLE__ === 'references' && <References />}
-    {__GALLERY_EXAMPLE__ === 'server-form' && <ServerForm />}
-    {__GALLERY_EXAMPLE__ === 'chat-messages' && <ChatMessages />}
-    {__GALLERY_EXAMPLE__ === 'coordination' && <div className="space-y-5"><div className="flex justify-end"><ChatMenu sessionId={CHAT_ID} /></div>{config.state === 'forward-failed' ? <ExecutionEvent sessionId={CHAT_ID} event={event('system', {role:'system',content:'coordination_send_failed',raw:{agentCoordination:{deliveryId:'gallery-coordination-send'}}})} /> : config.state === 'shared' ? <ExecutionEvent sessionId={CHAT_ID} event={event('user', {id:'gallery-shared',role:'user',content:'Full original review content.',raw:{agentCoordination:{senderKind:'human',kind:'message',sourceSessionId:CHAT_ID,sourceEventId:'gallery-original',content:'Full original review content.',directions:'Compare this with your implementation.'}}})} /> : config.state === 'unavailable' ? <ExecutionEvent sessionId={CHAT_ID} event={event('error', {role:'system',content:'[Ri routing text remains saved]',raw:{agentCoordination:{senderKind:'system',kind:'failed',content:'The destination agent is unavailable. The assigned work did not start.',originalRequest:'Review the date boundary handling before we ship.'}}})} /> : ['idle', 'manager', 'active', 'finished', 'held'].includes(config.state) ? <p className="text-sm text-muted-foreground">{config.state === 'manager' ? 'This main chat manages work across other chats.' : config.state === 'idle' ? 'An ordinary chat, ready for your next message.' : config.state === 'finished' ? 'The review is complete. Its linked messages remain in the transcript.' : config.state === 'held' ? 'Incoming messages are queued until you resume.' : 'The other chat is reviewing the date handling.'}</p> : <CoordinationApproval deliveryId="gallery-coordination-send" sessionId={CHAT_ID} />}<CoordinationComposer /></div>}
-    {__GALLERY_EXAMPLE__ === 'app-context' && <AppContext />}
-    {__GALLERY_EXAMPLE__ === 'app-prompts' && <AppPromptsExample />}
-    {__GALLERY_EXAMPLE__ === 'model-menu' && <ModelPickerPreview key={config.state} state={config.state} />}
-    {__GALLERY_EXAMPLE__ === 'add-menu' && <AddMenuExample />}
-    {__GALLERY_EXAMPLE__ === 'message-queue' && <QueueExample />}
-    {__GALLERY_EXAMPLE__ === 'goal' && <GoalExample />}
-    {__GALLERY_EXAMPLE__ === 'started-chats' && <StartedChatsExample />}
-    {__GALLERY_EXAMPLE__ === 'edits' && <div className="space-y-4 text-sm"><p>I clarified the agenda and made the next steps easier to scan.</p><EntityEditChip entityType="note" entityId={RECORD_ID} /></div>}
-    {__GALLERY_EXAMPLE__ === 'files' && (config.state === 'beside' ? <FilesBeside /> : config.state === 'sent' ? <SentFiles /> : <FileChips />)}
-    {__GALLERY_EXAMPLE__ === 'html' && <HtmlPreviewLink sessionId={CHAT_ID} path="review-plan.html">An interactive plan for the Friday review</HtmlPreviewLink>}
-    {__GALLERY_EXAMPLE__ === 'handoffs' && <Handoffs />}
-    {__GALLERY_EXAMPLE__ === 'new-messages' && <NewMessagesExample />}
-    {__GALLERY_EXAMPLE__ === 'turn-changes' && <TurnChangesExample />}
-    {__GALLERY_EXAMPLE__ === 'forks' && <ForksExample />}
-    {planState(__GALLERY_EXAMPLE__, config.state) && <BackgroundActivityExample />}
-    {__GALLERY_EXAMPLE__ === 'activity' && !planState(__GALLERY_EXAMPLE__, config.state) && <div className="space-y-5"><ExecutionEvent event={event('tool_call', { toolName: 'Bash', toolInput: { command: 'pnpm test --filter=calendar' } })} /><ExecutionEvent event={event('tool_result', { content: config.state === 'error' ? 'The calendar test failed. Friday overlaps with the existing review.' : 'All 12 calendar tests passed.', toolIsError: config.state === 'error' })} /><ExecutionEvent event={event(config.state === 'error' ? 'error' : 'agent', { content: config.state === 'error' ? 'The schedule needs one more adjustment.' : 'The review plan is ready.' })} /></div>}
-    {__GALLERY_EXAMPLE__ === 'connected-app' && <div className="h-[580px]"><ConnectedCompanion chatId={CHAT_ID}>{() => <div className="p-2"><p className="text-sm text-muted-foreground">The estimate is $960 for eight hours. Try changing the hours in the app.</p><ConnectedView captureId={DRAFT_ID} chatId={CHAT_ID} /></div>}</ConnectedCompanion></div>}
+    {config.example === 'email' && <EmailComposer id={DRAFT_ID} sessionId={CHAT_ID} initial={runtime.email} />}
+    {(config.example === 'questions' || config.example === 'permissions') && <PendingInputArea sessionId={CHAT_ID} />}
+    {config.example === 'approvals' && <IntegrationApprovalCard rows={runtime.events.filter(row => row.source === 'approval_request')} sessionId={CHAT_ID} isLatest />}
+    {config.example === 'browser-request' && <BrowserRequest />}
+    {config.example === 'connections' && <ConnectionRequestCard event={runtime.events[0]} sessionId={CHAT_ID} />}
+    {config.example === 'mentions' && <Mentions />}
+    {config.example === 'shared-chat' && <SharedConversation />}
+    {config.example === 'references' && <References />}
+    {config.example === 'server-form' && <ServerForm />}
+    {config.example === 'chat-messages' && <ChatMessages />}
+    {config.example === 'coordination' && <div className="space-y-5"><div className="flex justify-end"><ChatMenu sessionId={CHAT_ID} /></div>{config.state === 'forward-failed' ? <ExecutionEvent sessionId={CHAT_ID} event={event('system', {role:'system',content:'coordination_send_failed',raw:{agentCoordination:{deliveryId:'gallery-coordination-send'}}})} /> : config.state === 'shared' ? <ExecutionEvent sessionId={CHAT_ID} event={event('user', {id:'gallery-shared',role:'user',content:'Full original review content.',raw:{agentCoordination:{senderKind:'human',kind:'message',sourceSessionId:CHAT_ID,sourceEventId:'gallery-original',content:'Full original review content.',directions:'Compare this with your implementation.'}}})} /> : config.state === 'unavailable' ? <ExecutionEvent sessionId={CHAT_ID} event={event('error', {role:'system',content:'[Ri routing text remains saved]',raw:{agentCoordination:{senderKind:'system',kind:'failed',content:'The destination agent is unavailable. The assigned work did not start.',originalRequest:'Review the date boundary handling before we ship.'}}})} /> : ['idle', 'manager', 'active', 'finished', 'held'].includes(config.state) ? <p className="text-sm text-muted-foreground">{config.state === 'manager' ? 'This main chat manages work across other chats.' : config.state === 'idle' ? 'An ordinary chat, ready for your next message.' : config.state === 'finished' ? 'The review is complete. Its linked messages remain in the transcript.' : config.state === 'held' ? 'Incoming messages are queued until you resume.' : 'The other chat is reviewing the date handling.'}</p> : <CoordinationApproval deliveryId="gallery-coordination-send" sessionId={CHAT_ID} />}<CoordinationComposer /></div>}
+    {config.example === 'app-context' && <AppContext />}
+    {config.example === 'app-prompts' && <AppPromptsExample />}
+    {config.example === 'model-menu' && <ModelPickerPreview key={config.state} state={config.state} />}
+    {config.example === 'add-menu' && <AddMenuExample />}
+    {config.example === 'message-queue' && <QueueExample />}
+    {config.example === 'goal' && <GoalExample />}
+    {config.example === 'started-chats' && <StartedChatsExample />}
+    {config.example === 'edits' && <div className="space-y-4 text-sm"><p>I clarified the agenda and made the next steps easier to scan.</p><EntityEditChip entityType="note" entityId={RECORD_ID} /></div>}
+    {config.example === 'files' && (config.state === 'beside' ? <FilesBeside /> : config.state === 'sent' ? <SentFiles /> : <FileChips />)}
+    {config.example === 'html' && <HtmlPreviewLink sessionId={CHAT_ID} path="review-plan.html">An interactive plan for the Friday review</HtmlPreviewLink>}
+    {config.example === 'handoffs' && <Handoffs />}
+    {config.example === 'new-messages' && <NewMessagesExample />}
+    {config.example === 'turn-changes' && <TurnChangesExample />}
+    {config.example === 'forks' && <ForksExample />}
+    {planState(config.example, config.state) && <BackgroundActivityExample />}
+    {config.example === 'activity' && !planState(config.example, config.state) && <div className="space-y-5"><ExecutionEvent event={event('tool_call', { toolName: 'Bash', toolInput: { command: 'pnpm test --filter=calendar' } })} /><ExecutionEvent event={event('tool_result', { content: config.state === 'error' ? 'The calendar test failed. Friday overlaps with the existing review.' : 'All 12 calendar tests passed.', toolIsError: config.state === 'error' })} /><ExecutionEvent event={event(config.state === 'error' ? 'error' : 'agent', { content: config.state === 'error' ? 'The schedule needs one more adjustment.' : 'The review plan is ready.' })} /></div>}
+    {config.example === 'connected-app' && <div className="h-[580px]"><ConnectedCompanion chatId={CHAT_ID}>{() => <div className="p-2"><p className="text-sm text-muted-foreground">The estimate is $960 for eight hours. Try changing the hours in the app.</p><ConnectedView captureId={DRAFT_ID} chatId={CHAT_ID} /></div>}</ConnectedCompanion></div>}
     {runtime.logs.length > 0 && <Card padding="md" className="mt-6 space-y-1" aria-live="polite" key={`log-${revision}`}><p className="font-medium text-foreground">In this example</p>{runtime.logs.map((line, index) => <p key={index}>{line}</p>)}</Card>}
   </div>;
 }
@@ -903,7 +901,7 @@ function ForksExample() {
 
 function BackgroundActivityExample() {
   const { data: events } = useSessionEvents(CHAT_ID);
-  const running = !!planState(__GALLERY_EXAMPLE__, config.state)?.running;
+  const running = !!planState(config.example, config.state)?.running;
   return <div className="flex h-[560px] flex-col rounded-xl border border-border">
     <ChatTranscript session={{ id: CHAT_ID, startedAt: NOW }} events={events} isLoading={!events} isRunning={running} hasOlder={false} isLoadingOlder={false} loadOlder={async () => 0} after={<PlanBox sessionId={CHAT_ID} isRunning={running} />} />
   </div>;
