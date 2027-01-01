@@ -388,8 +388,11 @@ describe('the message box', () => {
       await page.evaluate(() => window.voicePath.chat('chat-one'));
       await expect.poll(() => draft(page), slow).toMatch(rest);
       // It failed, and they went elsewhere before trying again.
-      await page.keyboard.press('ControlOrMeta+a');
-      await editor(page).click(); await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.press('Backspace');
+      // Until it's empty, since right after the click the editor can still have its old selection.
+      await expect.poll(async () => {
+        await editor(page).click(); await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.press('Backspace');
+        return draft(page);
+      }, slow).toBe('');
       home.restore();
       await mic(page).click();
       await expect.poll(() => draft(page), slow).toBe('Okay, meet Jon.');
