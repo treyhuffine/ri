@@ -157,7 +157,11 @@ a cancelled one, live or not, is killed. Three crashes in a minute stop the retr
 the minute is up. It loads as someone reaches for the microphone, and leaves
 after five quiet minutes with its memory.
 
-**The box** (`src/hooks/use-voice-input.ts`). With auto-send on, the message
+**The box** (`src/hooks/use-voice-input.ts`). A chat's message box and New
+chat's follow one set of rules for what the words do and when they're sent
+(`src/hooks/use-spoken-draft.ts`), with the same controls
+(`src/components/voice/speak-controls.tsx`), so a change to either reaches
+both. With auto-send on, the message
 goes once, with what was typed and said, after the finished words are in.
 Cancel ends all of it, and nothing that arrives later is used. A recording that ended without the person (a lost microphone,
 the 20 minute limit, browser speech that stopped by itself) or that they had
@@ -174,8 +178,16 @@ still go in, and Enter or Send sends it. A
 wrong word is easiest to see just then, and half a correction can't be unsent.
 
 A message that can't be sent goes back in the box, where it's saved as a draft.
-Until the person sends it, auto-send stays out of it (`cameBack`), or it would
+Until the person sends it, auto-send stays out of it (`cameBackRef`), or it would
 go along with the next words.
+
+In New chat, sending is starting the chat. Auto-send does it when the words are
+in. With no agent picked it opens the list of agents and leaves the words in
+the box, and Start is the person's. Start and Enter while speaking end the
+recording and start once the last words are in. Open waits until nobody is
+speaking, since it starts a chat without the message. Closing New chat keeps
+what was said in its draft. What a recording has to say about itself never
+moves Stop, which is where the finger already is.
 
 A page has one microphone, and one box it belongs to (`speaking` in
 `use-voice-input.ts`). Starting in a second box ends the first, at once and
@@ -396,7 +408,8 @@ words, was done 0.3 s after Stop, and left the helper at 0.29 GB.
   engine) is `voice-path.browser.test.ts`. Typing, correcting and composing
   with a keyboard while words arrive is `dictation.browser.test.ts`, and the
   rules alone, with hundreds of random orders of typing and speaking, are
-  `spoken-draft.test.ts`.
+  `spoken-draft.test.ts`. Starting a chat by speaking is
+  `launch-voice.browser.test.ts`.
 - `desktop/voice-engine-smoke.ts` runs both real models from a package or
   this checkout: live at speaking speed, a crash and a freeze
   mid-recording, cancel, and its times and memory. `voice.yml` runs it on all five platforms when speech

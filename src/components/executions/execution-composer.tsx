@@ -1,6 +1,4 @@
 'use client';
-import { Switch } from '@/components/ui/switch';
-
 import { MenuAction } from '@/components/system/menu-action';
 
 import { IconButton } from '@/components/system/icon-button';
@@ -19,19 +17,18 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ClockArrowUp, Download, Mic, MicOff, Repeat, Square, Loader2, Check, X } from 'lucide-react';
+import { ClockArrowUp, Repeat, Square, Loader2, Check, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/system/popover';
-import { LiveWaveform } from '@/components/ui/live-waveform';
 import { addToChatDraft, changeChatDraft } from '@/components/chat/editor/draft-storage';
-import { VoiceSetup } from '@/components/voice/voice-setup';
+import { KeptRecording, recordingNote, SpeakButton, SpeakingControls, spokenPlaceholder } from '@/components/voice/speak-controls';
+import { onEngage, useSpokenDraft } from '@/hooks/use-spoken-draft';
 import { useVoiceInput } from '@/hooks/use-voice-input';
 import { useConversationAudience } from '@/hooks/use-conversation-audience';
 import { useTouchFirst } from '@/hooks/use-touch-first';
 import { useViewportTier } from '@/hooks/use-viewport-tier';
 import { useMobileKeyboardOpen } from '@/hooks/use-mobile-keyboard';
-import { openSettings } from '@/components/settings/settings-store';
 import { MobileStatusShelf } from '@/components/chat-ui/mobile-status-shelf';
 import { useUserState, useUpdateUserState } from '@/hooks/use-user-state';
 import {
@@ -114,16 +111,14 @@ import { useScratchpadCopy } from '@/hooks/use-scratchpad';
  */
 export const DEFAULT_COMPOSER_PLACEHOLDER = 'Ask for anything. @ to mention, / for skills';
 
+/** How many earlier pages History's pick loads to reach its message (1,000 events each). */
+const SHOW_MESSAGE_MAX_PAGES = 5;
+
 /**
  * Room on the placeholder's right for the focus hint, from `sm` up like the
  * hint itself: its width past the editor's padding, plus a small gap.
  * `execution-composer-placeholder.browser.test.ts` checks it against the drawn hint.
  */
-/** How many earlier pages History's pick loads to reach its message (1,000 events each). */
-const SHOW_MESSAGE_MAX_PAGES = 5;
-/** Keys that change the box or move in it without any input, since the editor handles them itself. */
-const editsByKey = ({ key, shiftKey, metaKey, ctrlKey }: React.KeyboardEvent) =>
-  /^(Backspace|Delete|Home|End|Arrow\w+)$/.test(key) || (key === 'Enter' && shiftKey) || ((metaKey || ctrlKey) && /^[zy]$/i.test(key));
 const FOCUS_HINT_CLEARANCE = 'sm:[&_.ProseMirror_p.is-editor-empty:first-child::before]:pr-[66px]';
 
 /**
@@ -764,67 +759,19 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     // What connected apps attached to the next message, one group per app.
     const contextGroups = useConnectedContextGroups(sessionId || null);
 
-    // Voice → the draft. The words go in as they come, at the caret's place,
-    // to be corrected or typed around while the person speaks on. The
-    // finished text settles what they left alone. Then the box is
-    // sent as it stands when auto-send is on or Enter asked for it, but
-    // never when the recording ended without the person. A canceled one
-    // never arrives. With a file still on its way up, it goes once that's
-    // there. Someone who takes the box back while it waits, for the words or
-    // for a file, may be halfway through a correction, so the sending is
-    // theirs. So it is when a file fails, and for a message that came back.
-    const voiceActive = voice.isRecording || voice.isTranscribing;
-    const sendWhenSpoken = useRef<'auto' | 'now' | null>(null);
-    const takenBack = useRef(false);
-    const [sendWhenUploaded, setSendWhenUploaded] = useState<'auto' | 'now' | null>(null);
-    const failedUploads = useRef(0);
-    const { transcript, transcriptComplete, clearTranscript, cancelRecording, failed, liveText, wordsSince } = voice;
-    useLayoutEffect(() => {
-      if (!voice.isRecording) return;
-      sendWhenSpoken.current = null;
-      takenBack.current = false;
-      setSendWhenUploaded(null);
-      if (editorRef.current?.isEmpty()) cameBack.current = false;
-      failedUploads.current = editorRef.current?.failedUploads() ?? 0;
-      editorRef.current?.dictation.start();
-    }, [voice.isRecording]);
-    useLayoutEffect(() => { if (voiceActive && liveText) editorRef.current?.dictation.show(liveText, wordsSince); }, [voiceActive, liveText, wordsSince]);
-    // With no words there yet, their place says they're coming.
-    const note = voice.isTranscribing && !liveText ? 'Transcribing…' : '';
-    useLayoutEffect(() => { if (voiceActive || failed) editorRef.current?.dictation.note(note); }, [voiceActive, failed, note]);
-    useLayoutEffect(() => {
-      if (!transcript || voiceActive) return;
-      clearTranscript();
-      const editor = editorRef.current;
-      if (!editor?.dictation.finish(transcript, wordsSince)) return;
-      setHasContent(true);
-      const mode = sendWhenSpoken.current ?? (autoSend ? 'auto' : null);
-      if (!transcriptComplete || !mode || takenBack.current || cameBack.current || editor.failedUploads() !== failedUploads.current) return;
-      if (editor.hasPendingUploads()) setSendWhenUploaded(mode);
-      else void handleSend({ viaVoice: true, mode });
-    }, [transcript, wordsSince, transcriptComplete, clearTranscript, voiceActive, autoSend, handleSend]);
-    useEffect(() => {
-      const editor = editorRef.current;
-      if (!sendWhenUploaded || hasPendingUploads || !editor || editor.hasPendingUploads()) return;
-      setSendWhenUploaded(null);
-      if (!cameBack.current && editor.failedUploads() === failedUploads.current) void handleSend({ viaVoice: true, mode: sendWhenUploaded });
-    }, [sendWhenUploaded, hasPendingUploads, handleSend]);
-    useEffect(() => () => setSendWhenUploaded(null), [sessionId]);
+    const spoken = useSpokenDraft({
+      voice, editorRef, box: boxKey, autoSend, hasPendingUploads, cameBackRef: cameBack,
+      onWords: () => setHasContent(true),
+      send: (mode) => void handleSend({ viaVoice: true, mode }),
+    });
+    const voiceActive = spoken.active;
     /** The person is in the box: it's read, and it's theirs to send. */
-    const engage = () => { readOnEngage(); takenBack.current = voice.isTranscribing; setSendWhenUploaded(null); };
-    // Over. After a failure its place is kept for the next try.
-    useLayoutEffect(() => { if (!voiceActive && !failed && !transcript) editorRef.current?.dictation.end(); }, [voiceActive, failed, transcript]);
-    /** Cancel takes what was said out of the box. Letting go of a recording that failed keeps the words that are there. */
-    const discardRecording = () => { editorRef.current?.dictation.discard(); cancelRecording(); };
+    const engage = () => { readOnEngage(); spoken.engage(); };
 
     /** Enter ends a recording and sends once its words are in. */
     const handleSubmitKey = (key: SubmitKey) => {
       if (voiceActive) {
-        sendWhenSpoken.current = key === 'mod-enter' ? 'now' : 'auto';
-        // They've seen it, and said to send it.
-        cameBack.current = false;
-        takenBack.current = false;
-        if (voice.isRecording) voice.stopRecording();
+        spoken.sendOnceSpoken(key === 'mod-enter' ? 'now' : 'auto');
         return;
       }
       void handleSend({ mode: key === 'mod-enter' ? 'now' : 'auto' });
@@ -858,8 +805,6 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     }, [onStop, stopping]);
 
     const canSend = hasContent && !sending && !disabled && !switchingProvider && !hasPendingUploads;
-    // While recording it's how to stop, whatever has become of the provider since.
-    const showVoiceButton = voice.isSupported || voiceActive;
     // Send/Stop button slot:
     //   has text   → Send (even mid-turn; the harness queues internally)
     //   no text + running → Stop
@@ -879,7 +824,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     // Voice unavailability moves to a quiet muted mic button in the toolbar so
     // it never takes permanent lines below every chat box.
     const statusLine = voice.isRecording
-      ? voice.isStarting ? 'Starting the microphone…' : voice.nearLimit ? 'Recording, and it ends by itself in less than a minute' : voice.wordsLater ?? 'Recording, tap stop when you’re done'
+      ? recordingNote(voice) ?? 'Recording, tap stop when you’re done'
       : voice.isTranscribing
         ? null
         : voice.error
@@ -1023,13 +968,9 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                 </IconButton>
               </div>
             )}
-            {failed && (
-              // What was said is kept until it's transcribed or let go.
+            {voice.failed && (
               <div data-slot="composer-band" data-voice-failed role="alert" className="flex items-center gap-2">
-                <MicOff size={13} aria-hidden className="shrink-0" />
-                <span className="min-w-0 flex-1">{voice.failedPartly ? 'The rest of your recording is kept, but it isn’t text yet.' : 'Your recording is kept, but it isn’t text yet.'} {failed}</span>
-                <Button type="button" size="xs" variant="secondary" onClick={voice.retryRecording}>Try again</Button>
-                <Button type="button" size="xs" variant="ghost" onClick={cancelRecording}>{voice.failedPartly ? 'Discard the rest' : 'Discard'}</Button>
+                <KeptRecording voice={voice} />
               </div>
             )}
             {/* Top: rich editor. It stays while someone speaks, and their
@@ -1048,17 +989,13 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
               className="relative"
               onFocus={() => setEditorFocused(true)}
               onBlur={() => setEditorFocused(false)}
-              onPointerDown={engage}
-              onKeyDown={(event) => { if (editsByKey(event)) engage(); }}
-              onInput={engage}
-              onPaste={engage}
-              onCut={engage}
+              {...onEngage(engage)}
             >
                 <ChatInputEditor
                   sourceChatId={sessionId ?? undefined}
                   ref={editorRef}
                   placeholder={voiceActive
-                    ? voice.live === null ? 'Your words appear here' : voice.live ? 'Your words appear here as you speak' : 'Your words appear here when you stop'
+                    ? spokenPlaceholder(voice)
                     : armedRepeat
                     ? `Write the message to send ${describeRepeat(armedRepeat).toLowerCase()}`
                     : armedAt
@@ -1118,38 +1055,12 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
               Stop will do. */}
             <ComposerControls rowRef={controlsRow} touch={touchFirst}>{modeIconOnly => <>
               {voiceActive ? (
-                // What the microphone is doing, then the recording cluster
-                // (Auto-send + X + stop) as one unit on the right. A phone
-                // has room for the picture but not its label.
-                <div className="@container flex min-w-0 flex-1 items-center px-1.5 text-[13px]">
-                  {voice.isTranscribing ? (
-                    <span role="status" data-voice-transcribing className="flex items-center gap-2 text-foreground">
-                      <Loader2 size={14} className="flex-shrink-0 animate-spin text-muted-foreground" aria-hidden />
-                      <span className="sr-only">Transcribing…</span>
-                      {voice.liveText && <span aria-hidden className="hidden @min-[100px]:inline">Finishing…</span>}
-                    </span>
-                  ) : voice.stream ? (
-                    <LiveWaveform
-                      active
-                      height={24}
-                      barWidth={2}
-                      barGap={1}
-                      barRadius={1}
-                      sensitivity={1.2}
-                      mode="static"
-                      fadeEdges
-                      className="min-w-0 flex-1 text-destructive"
-                      stream={voice.stream}
-                    />
-                  ) : (
-                    // Browser speech has no audio of its own to draw.
-                    <span role="status" className="flex items-center gap-2 text-muted-foreground">
-                      <Mic size={14} className="flex-shrink-0 animate-pulse text-destructive" aria-hidden />
-                      <span className="sr-only">{voice.isStarting ? 'Starting the microphone…' : 'Listening…'}</span>
-                      <span aria-hidden className="hidden @min-[100px]:inline">{voice.isStarting ? 'Starting…' : 'Listening…'}</span>
-                    </span>
-                  )}
-                </div>
+                <SpeakingControls
+                  voice={voice}
+                  autoSend={{ on: autoSend, toggle: toggleAutoSend, disabled: updateUserState.isPending }}
+                  onDiscard={spoken.discard}
+                  touch={touchFirst}
+                />
               ) : (
                 <>
                   {/* ─── Left: add · mode ─────────────────── */}
@@ -1214,68 +1125,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                 </>
               )}
 
-              {voiceActive && (
-                <AutoSendSwitch
-                  on={autoSend}
-                  onToggle={toggleAutoSend}
-                  disabled={updateUserState.isPending}
-                />
-              )}
-
-              {voiceActive && (
-                <Tip label={voice.isTranscribing ? 'Stop transcribing and discard it' : 'Discard this recording'}>
-                  <Button
-                    type="button"
-                    onClick={discardRecording}
-                    variant="ghost"
-                    size={touchFirst ? "touch" : "sm"}
-                    data-voice-cancel
-                  >
-                    <X size={13} />
-                    Cancel
-                  </Button>
-                </Tip>
-              )}
-
-              {showVoiceButton ? (
-                  <IconButton
-                    type="button"
-                    onClick={voice.toggleRecording}
-                    onPointerEnter={voice.prepare}
-                    // A kept recording is tried again or discarded before the next.
-                    disabled={voice.isTranscribing || !!failed || disabled}
-                    label={voice.isRecording ? 'Stop recording' : voice.isTranscribing ? 'Recording stopped' : 'Voice input'}
-                    tooltip={voice.isRecording
-                      ? 'Stop recording (transcribe)'
-                      : voice.isTranscribing
-                        ? 'Transcribing what you said'
-                        : `Voice input${voice.provider === 'local' ? ' (Parakeet)' : ''}`}
-                    variant={voice.isRecording ? "destructive" : "ghost"}
-                    pressed={voice.isRecording}
-                    size={touchFirst ? "touch" : "sm"}
-                    tone={voice.isRecording ? "danger" : "neutral"}
-                  >
-                    {voiceActive ? (
-                      <Square size={11} className="fill-current" />
-                    ) : (
-                      <Mic size={13} />
-                    )}
-                  </IconButton>
-              ) : !voiceActive && voice.needsModel ? (
-                  <VoiceSetup trigger={(progress) => (
-                    <IconButton
-                      type="button"
-                      disabled={disabled}
-                      label={progress === null ? 'Set up voice' : `Getting voice ready, ${Math.floor(progress * 100)}%`}
-                      variant="ghost"
-                      size={touchFirst ? 'touch' : 'sm'}
-                    >
-                      {progress === null ? <Mic size={13} /> : <Download size={13} className="animate-pulse" />}
-                    </IconButton>
-                  )} />
-              ) : !voiceActive && voice.unsupportedReason ? (
-                  <VoiceUnavailableButton reason={voice.unsupportedReason} touch={touchFirst} disabled={disabled} />
-              ) : null}
+              <SpeakButton voice={voice} touch={touchFirst} disabled={disabled} />
 
               {/* Send hides from the mic until the transcript is in —
                 nothing to send before then. Stop owns the slot during a
@@ -1335,61 +1185,6 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     );
   },
 );
-
-// ─── VoiceUnavailableButton ───────────────────────────────────
-
-/**
- * Quiet muted mic button shown when voice can't be used here, and downloading a
- * model wouldn't change that (`VoiceSetup` is for when it would). Opening it
- * explains why and links to Voice settings, without taxing every chat box with
- * permanent warning copy underneath.
- */
-function VoiceUnavailableButton({
-  reason,
-  touch,
-  disabled,
-}: {
-  reason: string;
-  touch: boolean;
-  disabled?: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <IconButton
-          type="button"
-          disabled={disabled}
-          label="Voice unavailable"
-          tooltip="Voice unavailable"
-          variant="ghost"
-          size={touch ? 'touch' : 'sm'}
-        >
-          <MicOff size={13} className="opacity-60" />
-        </IconButton>
-      </PopoverTrigger>
-      <PopoverContent side="top" align="end" padding="md" className="w-72 max-w-[calc(100vw-1.5rem)] space-y-2.5">
-        <div className="space-y-1">
-          <div className="text-[12.5px] font-semibold text-foreground">Voice unavailable</div>
-          <p className="text-[12px] leading-snug text-muted-foreground">{reason}</p>
-        </div>
-        <div className="flex justify-end">
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              setOpen(false);
-              openSettings('voice');
-            }}
-          >
-            Voice settings
-          </Button>
-        </div>
-      </PopoverContent>
-    </Popover>
-  );
-}
 
 // ─── ModePicker ───────────────────────────────────────────────
 
@@ -1464,38 +1259,6 @@ function ModePicker({ iconOnly, size = "compact", harness, open, onOpenChange, c
         })}
       </PopoverContent>
     </Popover>
-  );
-}
-
-// ─── AutoSendSwitch ──────────────────────────────────────────
-//
-// Labeled iOS-style switch. Lives in the toolbar's left slot while
-// recording so it's clearly voice-related and easy to flip without
-// breaking the recording state. Mirrors the coordinator chat's
-// VoiceSentBadge popover toggle.
-
-function AutoSendSwitch({
-  on,
-  onToggle,
-  disabled,
-}: {
-  on: boolean;
-  onToggle: () => void;
-  disabled?: boolean;
-}) {
-  return (
-    <Tip
-      label={
-        on
-          ? 'Auto-send voice transcripts (click to turn off)'
-          : 'Hold transcripts in the textarea (click to auto-send)'
-      }
-    >
-      <label className="inline-flex items-center gap-2 text-[10.5px] text-t3">
-        <Switch checked={on} onCheckedChange={onToggle} disabled={disabled} aria-label="Auto-send" />
-        <span>Auto-send</span>
-      </label>
-    </Tip>
   );
 }
 

@@ -9,7 +9,7 @@ import { Button } from '@/components/system/button';
 import { invalidateWorkspaceViews } from '@/lib/query/work-view-invalidation';
 import { WorkspacePicker } from '@/components/workspaces/workspace-picker';
 
-import { useHomeStorageScope } from '@/components/home/home-context';
+import { useHomeDocumentScope, useHomeStorageScope, useOptionalHomeContext } from '@/components/home/home-context';
 import { useExecutionRuntimeScope } from '@/components/home/execution-runtime-context';
 import { LaunchAudience } from './launch-audience';
 import { useDefaultSelection } from '@/hooks/use-default-selection';
@@ -30,7 +30,11 @@ import type { DefaultEffortLevel, EffortLevel } from '@/db/types';
 import { useRunsOnSeveralDevices } from '@/hooks/use-devices';
 import { useHarnessModels } from '@/hooks/use-harness-models';
 import { useLaunchSlashCommands } from '@/hooks/use-slash-commands';
-import { useUserState } from '@/hooks/use-user-state';
+import { onEngage, useSpokenDraft } from '@/hooks/use-spoken-draft';
+import { useUpdateUserState, useUserState } from '@/hooks/use-user-state';
+import { useVoiceInput } from '@/hooks/use-voice-input';
+import { addToChatDraft } from '@/components/chat/editor/draft-storage';
+import { KeptRecording, recordingNote, SpeakButton, SpeakingControls, spokenPlaceholder } from '@/components/voice/speak-controls';
 import { useMentionAgents, useRunOn, useSetDefaultDevice, useWorkspaceIssues, useWorkspacePRs, useWorkspaces } from '@/hooks/use-workspaces';
 import { useChatCapabilities } from '@/components/chat-ui/chat-capabilities';
 import { useLoadReferenceTree, useReferenceFolders } from '@/hooks/use-reference-folders';
@@ -246,6 +250,21 @@ function LaunchModalInner({
   const [error, setError] = useState<string | null>(null);
   const editorRef = useRef<ChatInputEditorHandle>(null);
   const footerRef = useRef<HTMLDivElement>(null);
+
+  // Opened with no agent, the draft is the launcher's own and stays put while
+  // an agent is picked. Keyed to the agent, a pick would swap in that agent's
+  // draft over what you typed.
+  const draftKey = seed?.pullRequest ? 'launcher:pr:' + seed.pullRequest.url : pickAgent ? 'launcher:new' : workspaceId ? `launcher:${workspaceId}` : undefined;
+
+  // Speaking the first message, as in a chat. Closing the launcher turns the
+  // microphone off, and what was said waits in this draft.
+  const documentScope = useHomeDocumentScope();
+  const personalDrafts = useOptionalHomeContext()?.capabilities.privatePlanning ?? !documentScope;
+  const voice = useVoiceInput(undefined, draftKey, (key, text) => addToChatDraft(key, text, documentScope, personalDrafts), () => editorRef.current?.dictation.end() ?? '');
+  const updateUserState = useUpdateUserState();
+  const autoSend = userState?.voiceAutoSend ?? true;
+  /** A start that failed left the message here. Until they start it, nothing spoken does. */
+  const cameBack = useRef(false);
 
   // ─── Sticky per-workspace settings ──────────────────────────
   // Read lazily off the workspace so switching the workspace chip swaps in
@@ -505,7 +524,8 @@ function LaunchModalInner({
   // ─── Commit ─────────────────────────────────────────────────
   const launch = async ({ send = true }: { send?: boolean } = {}) => {
     if (runtimeProblem) { setError(runtimeProblem); return; }
-    if (launching) return;
+    // The notice above the footer says why.
+    if (launching || (!continuation && runOnProblem)) return;
     if (!workspaceId) {
       // Nothing to fix but where it runs. Ask that, in place, and leave the
       // prompt as it is: picking returns focus to it for Enter.
@@ -527,6 +547,8 @@ function LaunchModalInner({
 
     setLaunching(true);
     setError(null);
+    voice.clearError();
+    cameBack.current = false;
     const content = composePrompt(output.text, chips);
 
     try {
@@ -630,7 +652,19 @@ function LaunchModalInner({
     } catch (err) {
       setError(apiErrorText(err));
       setLaunching(false);
+      cameBack.current = true;
     }
+  };
+
+  const spoken = useSpokenDraft({
+    voice, editorRef, box: draftKey, autoSend, hasPendingUploads: pendingUploads, cameBackRef: cameBack,
+    onWords: () => setHasContent(true),
+    send: () => void launch(),
+  });
+  /** Start, by its button or the keyboard. While someone speaks it ends the recording, and starts once the words are in. */
+  const start = () => {
+    if (spoken.active) spoken.sendOnceSpoken('auto');
+    else void launch();
   };
 
   // `hasContent` mirrors text or attachment chips; context chips alone are
@@ -638,7 +672,7 @@ function LaunchModalInner({
   // Pending uploads block Start so a chip can't be sent half-resolved. No
   // agent yet doesn't: Start asks for one (see `launch`).
   const ready =
-    (hasContent || chips.some((c) => c.chipKind === 'context'))
+    (hasContent || spoken.active || chips.some((c) => c.chipKind === 'context'))
     && !pendingUploads
     && !runOnProblem
     && !runtimeProblem;
@@ -660,6 +694,24 @@ function LaunchModalInner({
     setError(null);
     void editorRef.current?.uploadFile(file);
   };
+
+  // While someone speaks these take the place of the controls beside the
+  // microphone, which stays put and becomes Stop.
+  const speaking = (
+    <SpeakingControls
+      voice={voice}
+      autoSend={{ on: autoSend, toggle: () => updateUserState.mutate({ voiceAutoSend: !autoSend }), disabled: updateUserState.isPending }}
+      onDiscard={spoken.discard}
+      touch={touch}
+    />
+  );
+  const speakButton = <SpeakButton voice={voice} touch={touch} disabled={launching} onSettings={() => closeLauncher()} />;
+  // Recording says more once it's going, and never by moving Stop from under
+  // the finger that just tapped it: on a phone, where New chat is as tall as
+  // the screen, the line is above the buttons, and on a computer, where it
+  // grows downward, below them.
+  const note = voice.isRecording ? recordingNote(voice) : null;
+  const speakingNote = note && <p role="status" data-recording-note="" className={cn('text-[12px] leading-4 text-muted-foreground', drawer ? 'mt-2 shrink-0' : 'basis-full text-right')}>{note}</p>;
 
   return (
     <>
@@ -793,63 +845,74 @@ function LaunchModalInner({
                 onKeyDownCapture={handleEditorKeyDownCapture}
                 className="rounded-lg border border-border bg-background px-3 py-2.5 focus-within:border-primary/40 focus-within:ring-1 focus-within:ring-primary/30 max-md:flex max-md:min-h-24 max-md:flex-1 max-md:flex-col"
               >
-                <ChatInputEditor
-                  ref={editorRef}
-                  className="max-md:flex max-md:min-h-0 max-md:flex-col max-md:[&_.tiptap]:flex-1 max-md:[&_.tiptap]:max-h-none"
-                  placeholder="What are we working on?"
-                  disabled={launching}
-                  slashCommands={runsHere && personalControls ? slashCommands.data?.commands : undefined}
-                  slashCommandsLoading={runsHere && personalControls && slashCommands.isLoading}
-                  prs={prMentions}
-                  issues={issueMentions}
-                  mentionReferenceFolders={mentionReferenceFolders}
-                  loadReferenceTree={loadReferenceTree}
-                  mentionAgents={mentionAgents}
-                  searchMentionEntities={searchMentionEntities}
-                  // Opened with no agent, the draft is the launcher's own and
-                  // stays put while an agent is picked. Keyed to the agent, a
-                  // pick would swap in that agent's draft over what you typed.
-                  draftKey={seed?.pullRequest ? 'launcher:pr:' + seed.pullRequest.url : pickAgent ? 'launcher:new' : workspaceId ? `launcher:${workspaceId}` : undefined}
-                  onContentChange={setHasContent}
-                  onPendingUploadsChange={setPendingUploads}
-                  onSubmit={() => void launch()}
-                  onBackspaceOnEmpty={() => setChips((prev) => prev.slice(0, -1))}
-                  onUploadError={(err: Error) => setError(apiErrorText(err))}
-                />
+                <div className="contents" {...onEngage(spoken.engage)}>
+                  <ChatInputEditor
+                    ref={editorRef}
+                    className="max-md:flex max-md:min-h-0 max-md:flex-col max-md:[&_.tiptap]:flex-1 max-md:[&_.tiptap]:max-h-none"
+                    placeholder={spoken.active ? spokenPlaceholder(voice) : 'What are we working on?'}
+                    disabled={launching}
+                    slashCommands={runsHere && personalControls ? slashCommands.data?.commands : undefined}
+                    slashCommandsLoading={runsHere && personalControls && slashCommands.isLoading}
+                    prs={prMentions}
+                    issues={issueMentions}
+                    mentionReferenceFolders={mentionReferenceFolders}
+                    loadReferenceTree={loadReferenceTree}
+                    mentionAgents={mentionAgents}
+                    searchMentionEntities={searchMentionEntities}
+                    draftKey={draftKey}
+                    onContentChange={setHasContent}
+                    onPendingUploadsChange={setPendingUploads}
+                    onSubmit={start}
+                    onBackspaceOnEmpty={() => setChips((prev) => prev.slice(0, -1))}
+                    onUploadError={(err: Error) => setError(apiErrorText(err))}
+                  />
+                </div>
+                {drawer && speakingNote}
                 {drawer && (
-                  <div className="mt-2 flex shrink-0 items-center justify-between gap-2" data-launcher-context-controls="">
-                    <ComposerAddMenu
-                      editor={editorRef}
-                      mentions={<ComposerMentionRows editor={editorRef} agents={mentionAgents.length > 0} />}
-                      skills={runsHere && personalControls && (slashCommands.data?.commands.length ?? 0) > 0}
-                      onPick={attachFile}
-                      disabled={launching}
-                      variant="secondary"
-                    />
-                    <LauncherPicker
-                      open={browseOpen}
-                      onOpenChange={(next) => next ? openBrowse() : setBrowseOpen(false)}
-                      title="Browse"
-                      trigger={
-                        <Button type="button" variant="secondary" size="touch" disabled={launching}>
-                          <Search size={14} />
-                          Browse
-                        </Button>
-                      }
-                    >
-                      <LaunchBrowse
-                        workspaceId={workspaceId}
-                        workspaceCwd={workspace?.cwd ?? null}
-                        isGit={isGit}
-                        touch={touch}
-                        inDrawer
-                        onPick={handlePick}
-                        onClose={() => setBrowseOpen(false)}
+                  <div className="mt-2 flex shrink-0 items-center gap-2" data-launcher-context-controls="">
+                    {spoken.active ? speaking : <>
+                      <ComposerAddMenu
+                        editor={editorRef}
+                        mentions={<ComposerMentionRows editor={editorRef} agents={mentionAgents.length > 0} />}
+                        skills={runsHere && personalControls && (slashCommands.data?.commands.length ?? 0) > 0}
+                        onPick={attachFile}
+                        disabled={launching}
+                        variant="secondary"
                       />
-                    </LauncherPicker>
+                      <div className="flex-1" />
+                      <LauncherPicker
+                        open={browseOpen}
+                        onOpenChange={(next) => next ? openBrowse() : setBrowseOpen(false)}
+                        title="Browse"
+                        trigger={
+                          <Button type="button" variant="secondary" size="touch" disabled={launching}>
+                            <Search size={14} />
+                            Browse
+                          </Button>
+                        }
+                      >
+                        <LaunchBrowse
+                          workspaceId={workspaceId}
+                          workspaceCwd={workspace?.cwd ?? null}
+                          isGit={isGit}
+                          touch={touch}
+                          inDrawer
+                          onPick={handlePick}
+                          onClose={() => setBrowseOpen(false)}
+                        />
+                      </LauncherPicker>
+                    </>}
+                    {speakButton}
                   </div>
                 )}
               </div>
+
+              {voice.failed && (
+                <div data-voice-failed role="alert" className="flex items-center gap-2 px-1 text-[12px] leading-4 text-muted-foreground">
+                  <KeptRecording voice={voice} />
+                </div>
+              )}
+              {voice.error && !spoken.active && <p role="alert" className="px-1 text-[12px] leading-4 text-destructive">{voice.error}</p>}
 
               {visibleChips.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -932,41 +995,44 @@ function LaunchModalInner({
 
             {/* Footer — controls + Start */}
             <div ref={footerRef} data-launcher-footer="" className="flex flex-shrink-0 flex-wrap items-center gap-1.5 border-t border-border bg-muted/25 px-3 py-2 max-md:flex-nowrap max-md:pb-[max(0.5rem,var(--launcher-safe-bottom))]">
-              {!drawer && <ComposerAddMenu
-                editor={editorRef}
-                mentions={<ComposerMentionRows editor={editorRef} agents={mentionAgents.length > 0} />}
-                skills={runsHere && personalControls && (slashCommands.data?.commands.length ?? 0) > 0}
-                onPick={attachFile}
-                disabled={launching}
-                className="-ml-1"
-              />}
-              {continuation ? (
-                <StatusBadge tone="info" className="inline-flex items-center gap-1.5">
-                  <MessageSquare size={11} className="text-primary/70" />
-                  Continuing an existing chat
-                </StatusBadge>
-              ) : (
-                <>
-                  <ModelControl
-                    rowRef={footerRef}
-                    size={touch ? "touch" : "compact"}
-                    className="max-md:min-w-0 max-md:shrink max-md:gap-1.5 max-md:px-3"
-                    selection={selection}
-                    label={modelLabel}
-                    variant={harnessPick?.variant ?? null}
-                    effort={effort}
-                    serviceTier={serviceTier}
-                    ultracode={ultracode}
-                    onEffortChange={handleEffortChange}
-                    rememberedEfforts={efforts}
-                    offerPersistent
-                    onChange={handleHarnessChange}
-                    disabled={launching}
-                  />
-                </>
-              )}
+              {!drawer && spoken.active ? speaking : <>
+                {!drawer && <ComposerAddMenu
+                  editor={editorRef}
+                  mentions={<ComposerMentionRows editor={editorRef} agents={mentionAgents.length > 0} />}
+                  skills={runsHere && personalControls && (slashCommands.data?.commands.length ?? 0) > 0}
+                  onPick={attachFile}
+                  disabled={launching}
+                  className="-ml-1"
+                />}
+                {continuation ? (
+                  <StatusBadge tone="info" className="inline-flex items-center gap-1.5">
+                    <MessageSquare size={11} className="text-primary/70" />
+                    Continuing an existing chat
+                  </StatusBadge>
+                ) : (
+                  <>
+                    <ModelControl
+                      rowRef={footerRef}
+                      size={touch ? "touch" : "compact"}
+                      className="max-md:min-w-0 max-md:shrink max-md:gap-1.5 max-md:px-3"
+                      selection={selection}
+                      label={modelLabel}
+                      variant={harnessPick?.variant ?? null}
+                      effort={effort}
+                      serviceTier={serviceTier}
+                      ultracode={ultracode}
+                      onEffortChange={handleEffortChange}
+                      rememberedEfforts={efforts}
+                      offerPersistent
+                      onChange={handleHarnessChange}
+                      disabled={launching}
+                    />
+                  </>
+                )}
+              </>}
 
               <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                {!drawer && speakButton}
                 {/* Create the session and go there WITHOUT sending anything —
                     for when you want the checkout, file tree and terminal in
                     front of you before you've decided what to ask. Enabled
@@ -975,7 +1041,7 @@ function LaunchModalInner({
                   <Button
                     type="button"
                     onClick={() => void launch({ send: false })}
-                    disabled={launching || !!runOnProblem || !!runtimeProblem}
+                    disabled={launching || spoken.active || !!runOnProblem || !!runtimeProblem}
                     variant="secondary"
                     size={touch ? 'touch' : 'md'}
                   >
@@ -984,7 +1050,7 @@ function LaunchModalInner({
                 </Tip>
                 <Button
                   type="button"
-                  onClick={() => void launch()}
+                  onClick={start}
                   disabled={!ready || launching}
                   variant="primary"
                   size={touch ? 'touch' : 'md'}
@@ -995,6 +1061,7 @@ function LaunchModalInner({
                   {!touch && <kbd className="font-mono text-[9.5px] opacity-70">⏎</kbd>}
                 </Button>
               </div>
+              {!drawer && speakingNote}
             </div>
           </ChatDropZone>
         </DialogPrimitive.Content>
