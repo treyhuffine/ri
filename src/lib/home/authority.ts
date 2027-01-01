@@ -81,6 +81,18 @@ export function isTeamAuthority(): boolean {
   return authorityKind() === 'team';
 }
 
+/**
+ * Whether a page shows the team app. A team mark beside a personal home shows
+ * the personal one, whose every request the proxy refuses with the reason.
+ */
+export function showsTeam(): boolean {
+  try {
+    return isTeamAuthority();
+  } catch {
+    return false;
+  }
+}
+
 /** Refuse a personal capability in a team space. */
 export function assertPersonalCapability(capability: string): void {
   if (isTeamAuthority()) throw new TeamBoundaryError(capability);

@@ -1,7 +1,7 @@
 'use client';
 
 import { Button } from '@/components/system/button';
-import Link from 'next/link';
+import Link from '@/lib/navigation/link';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { myRiClient } from '@/lib/spaces/my-ri-client';
 import { invalidateTeamContent } from '@/lib/spaces/client-cache';

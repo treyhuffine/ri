@@ -8,7 +8,7 @@ import { Field } from '@/components/system/field';
 import { Button } from '@/components/system/button';
 import { DefaultCoordinationSetting } from '@/components/chat-ui/coordination/controls';
 import { useMemo, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/lib/navigation/link';
 import { closeSettings } from '@/components/settings/settings-store';
 import { DesktopControls } from '../desktop-controls';
 import { ApiTransportSettings } from './api-transport';

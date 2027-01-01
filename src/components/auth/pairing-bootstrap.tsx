@@ -11,7 +11,7 @@ import {
 import { trpcClient } from '@/lib/trpc/client';
 import { rpcOptions } from '@/lib/trpc/request-options';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter } from '@/lib/navigation';
 import { useEffect } from 'react';
 import { toast } from 'sonner';
 

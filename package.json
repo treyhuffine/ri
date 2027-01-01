@@ -13,8 +13,9 @@
     "dev:web": "tsx scripts/dev.ts",
     "dev:stt": "docker compose -f modules/parakeet-stt/docker-compose.yml up parakeet-cpu",
     "iso": "tsx scripts/isolated.ts",
-    "build": "pnpm gallery:build && node scripts/next-build.mjs",
-    "desktop:build": "pnpm cli:build && tsup --config desktop/tsup.config.ts",
+    "interface:build": "node scripts/build-interface.mjs",
+    "build": "pnpm gallery:build && node scripts/next-build.mjs && pnpm interface:build",
+    "desktop:build": "pnpm cli:build && pnpm interface:build && tsup --config desktop/tsup.config.ts",
     "desktop:demo": "pnpm desktop:build && node desktop/launch.mjs",
     "desktop:dev": "pnpm desktop:build && node desktop/launch.mjs --dev",
     "desktop:test": "vitest run --config desktop/vitest.config.ts",
@@ -256,6 +257,7 @@
     "tsup": "^8.5.1",
     "tsx": "^4.21.0",
     "typescript": "^5",
+    "vite": "^8.4.6",
     "vitest": "^4.1.4"
   }
 }

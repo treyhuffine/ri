@@ -4,7 +4,7 @@ import { PopoverPrimitive } from '@/components/system/popover';
 import { createContext, useCallback, useContext, useEffect, useReducer, useRef, useState, type ReactElement, type ReactNode, type Ref, type RefObject } from 'react';
 import type { LucideIcon } from 'lucide-react';
 
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from '@/lib/navigation';
 import { nextFlyoutState, type FlyoutEvent, type FlyoutState } from '@/lib/client/rail-flyout';
 import { cn } from '@/lib/utils';
 import { RailIconButton } from './rail-icon-button';

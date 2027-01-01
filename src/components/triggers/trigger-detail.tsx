@@ -13,7 +13,7 @@ import { Button } from '@/components/system/button';
  */
 
 import { useRef, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/lib/navigation/link';
 import { AlertTriangle, PauseCircle, Play, PlayCircle, RotateCcw, Trash2 } from 'lucide-react';
 import type { RunRecord, TriggerView } from '@/db/types';
 import {

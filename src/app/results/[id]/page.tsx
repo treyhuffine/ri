@@ -1,12 +1,12 @@
 'use client';
 
-import { use } from 'react';
 import { HomeLink as Link } from '@/components/home/home-link';
+import { useParams } from '@/lib/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { ResultRenderer } from '@/components/chat-ui/handoffs/result-renderer';
 
-export default function ResultPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
+export default function ResultPage() {
+  const { id } = useParams<{ id: string }>();
   return (
     <main className="min-h-dvh bg-background text-foreground">
       <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">

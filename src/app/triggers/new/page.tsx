@@ -9,7 +9,7 @@ import { IconButton } from '@/components/system/icon-button';
  */
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/navigation';
 import { ArrowLeft } from 'lucide-react';
 import {
   TriggerCreateForm,

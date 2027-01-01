@@ -3,7 +3,7 @@ import { Field } from '@/components/system/field';
 
 import { Button } from '@/components/system/button';
 import { useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/navigation';
 import { Loader2 } from 'lucide-react';
 import { apiErrorStatus, apiErrorText, getAuthToken, setAuthToken } from '@/lib/api/client';
 import { redeemPairingCode } from '@/lib/auth/pair-browser';

@@ -243,6 +243,9 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
   { id: 'open-settings', label: 'Settings', keywords: 'settings preferences config profile account voice notifications billing devices', icon: 'Settings', group: 'settings' },
   { id: 'send-feedback', label: 'Feedback & bugs', keywords: 'feedback bug report issue suggestion question', icon: 'MessageSquarePlus', group: 'settings' },
   ...THEME_COMMANDS,
+  // The page that picks between the standard interface and the Vite one (docs/vite-interface.md).
+  // Search is its only door while it's a trial: the two draw the same screens.
+  { id: 'choose-interface', label: 'Choose interface (trial)', keywords: 'interface vite next standard trial switch build', icon: 'AppWindow', group: 'settings' },
 ];
 
 /**

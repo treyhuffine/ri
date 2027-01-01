@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, type ReactNode } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/navigation';
 import { useHomeContext } from './home-context';
 import { useSpace } from '@/components/spaces/space-root';
 import { homeResourceHref } from '@/lib/home/resource-href';

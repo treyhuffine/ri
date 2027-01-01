@@ -53,6 +53,8 @@ You don't lose Ruby's documentation. When you type a Ruby lookup like `ri Array#
 
 **Search only finds exact words.** Search by meaning may still be getting ready. **Settings**, under **Search**, says whether the model is downloading, couldn't download, or can't run on this computer, and **Try again** retries. See [Search](/docs/guides/search).
 
+**A screen is blank or looks wrong in the trial interface.** Ri's screens have a second build you can try. Search Ri (⌘K or Ctrl+K) for **Choose interface** to turn it on. It draws the same screens and changes only the browser or app you choose it in. To go back, add `/interface` to your Ri's address and choose **Standard**. That page works even when the rest of Ri won't open.
+
 **"Disk almost full."** Ri warns you when the computer running it has less than 10 GiB free. A full disk stops Ri, and updates need room for a snapshot, so free some space.
 
 ## Still stuck?

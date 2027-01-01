@@ -12,9 +12,9 @@ import { Button } from '@/components/system/button';
  * Failure warning icon at consecutive_failures >= 3 (task #25).
  */
 
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/navigation';
 import { Clock, AlertTriangle, ArrowLeft, ChevronRight, Pause, Play, Plus } from 'lucide-react';
-import Link from 'next/link';
+import Link from '@/lib/navigation/link';
 import { useTriggers, useUpdateTrigger } from '@/hooks/use-triggers';
 
 import type { TriggerWithLastRun } from '@/db/types';

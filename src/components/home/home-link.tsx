@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import Link from '@/lib/navigation/link';
 import type { ComponentProps } from 'react';
 import { useSpace } from '@/components/spaces/space-root';
 import { spacePath } from '@/lib/spaces/document';

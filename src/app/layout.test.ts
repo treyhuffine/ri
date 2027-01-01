@@ -23,9 +23,16 @@ vi.mock('@/components/dashboard/quick-capture-host', () => ({ QuickCaptureHost: 
 vi.mock('@/components/team/team-root', () => ({ TeamRoot: 'team-root' }));
 vi.mock('@/components/chat-ui/artifacts/artifact-preview-provider', () => ({ ArtifactPreviewProvider: 'artifact-preview-provider' }));
 vi.mock('@/components/spaces/space-root', () => ({ SpaceRoot: 'space-root' }));
+import { AppShell } from '@/components/app/app-shell';
 import RootLayout, { viewport } from './layout';
 
-function components(node: ReactNode): unknown[] {
+/** The shell is the layout's own tree, kept in a file both interfaces draw (docs/vite-interface.md). */
+function opened(node: ReactNode): ReactNode {
+  return isValidElement<Parameters<typeof AppShell>[0]>(node) && node.type === AppShell ? AppShell(node.props) : node;
+}
+
+function components(shown: ReactNode): unknown[] {
+  const node = opened(shown);
   if (Array.isArray(node)) return node.flatMap(components);
   if (!isValidElement<{ children?: ReactNode }>(node)) return [];
   return [node.type, ...components(node.props.children)];
@@ -48,7 +55,8 @@ it.each(['personal', 'team', 'space'])('only bootstraps the authenticated server
   const initial = { home: { id: 'server-home' }, viewer: { id: 'authenticated-viewer' } };
   authority.initial.mockResolvedValue(initial);
   const layout = await RootLayout({ children: 'page' });
-  function find(node: ReactNode): unknown {
+  function find(shown: ReactNode): unknown {
+    const node = opened(shown);
     if (Array.isArray(node)) return node.map(find).find(Boolean);
     if (!isValidElement<{ children?: ReactNode; initialHomeContext?: unknown }>(node)) return undefined;
     return node.type === 'query-provider' ? node.props : find(node.props.children);

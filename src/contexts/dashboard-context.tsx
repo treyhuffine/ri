@@ -4,7 +4,7 @@ import { useRailCollapse } from '@/hooks/use-rail-collapse';
 import { useViewportTier } from '@/hooks/use-viewport-tier';
 
 import { createContext, useContext, useState, useCallback, useMemo, useRef, type ReactNode, useEffect, useLayoutEffect } from 'react';
-import { useSearchParams, usePathname } from 'next/navigation';
+import { useSearchParams, usePathname } from '@/lib/navigation';
 import { useQuickCaptureOpen, setQuickCaptureOpen, toggleQuickCapture } from '@/lib/client/quick-capture';
 import type { Theme, ThemePreference, WorkMode, ActiveView, AnyPanelTab, DocumentRef, HomeTab, PanelId, MobileTab, Task, StreamEvent } from '@/types/dashboard';
 import { hot } from '@/lib/_debug/hot-path';

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, type ReactNode } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from '@/lib/navigation';
 import { ChevronLeft, Maximize2, X } from 'lucide-react';
 import { useOptionalHomeContext, useHomeStorageScope } from '@/components/home/home-context';
 import { Button } from '@/components/system/button';

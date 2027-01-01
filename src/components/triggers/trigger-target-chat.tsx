@@ -9,7 +9,7 @@ import { Card } from '@/components/system/card';
  * pauses the trigger for that reason.
  */
 
-import Link from 'next/link';
+import Link from '@/lib/navigation/link';
 import { MessageCircle } from 'lucide-react';
 import { useSession } from '@/hooks/use-execution';
 import type { TriggerConcurrencyPolicy } from '@/db/types';

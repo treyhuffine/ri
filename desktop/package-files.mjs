@@ -71,6 +71,21 @@ export function pruneSpeechGraphicsBuild(server) {
   return removed;
 }
 
+/**
+ * A release serves one build of the Vite interface (docs/vite-interface.md).
+ * A checkout keeps earlier ones for the tabs still open on them, 22 MB each,
+ * so those stay out. Stops when the current one isn't there.
+ */
+export function keepCurrentInterface(server) {
+  const folder = path.join(server, 'dist/interface');
+  const current = path.join(folder, 'current');
+  const id = fs.existsSync(current) ? fs.readFileSync(current, 'utf8').trim() : '';
+  if (!/^[a-f0-9]{16}$/.test(id) || !fs.existsSync(path.join(folder, id, 'build.json'))) throw new Error('The Vite interface is missing. Run pnpm interface:build.');
+  const earlier = fs.readdirSync(folder).filter((name) => name !== 'current' && name !== id);
+  for (const name of earlier) fs.rmSync(path.join(folder, name), { recursive: true });
+  return earlier.length;
+}
+
 const CPP_RUNTIME = ['msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'];
 
 /**

@@ -21,9 +21,9 @@ import { IconButton } from '@/components/system/icon-button';
  */
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/navigation';
 import { ArrowLeft, Activity, Hourglass } from 'lucide-react';
-import Link from 'next/link';
+import Link from '@/lib/navigation/link';
 import { useRuns } from '@/hooks/use-triggers';
 
 import type { RunRecord, RunTrigger } from '@/db/types';

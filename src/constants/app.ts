@@ -1,6 +1,9 @@
 export const APP_NAME = 'Ri';
 export const APP_DESCRIPTION = 'Productivity framework for humans <> agents';
 export const APP_SHORT_ID = 'ri';
+/** What a browser is told about every page, whichever interface draws it. */
+export const PAGE_DESCRIPTION = 'Productivity framework for humans and agents combined';
+export const PAGE_THEME_COLOR = '#181a18';
 
 /** Where Ri's user guide (`guide/`) is published. A page's address is this plus its id. */
 export const DOCS_URL = 'https://ri.app/docs';

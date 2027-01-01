@@ -6,7 +6,6 @@ import { TextArea } from '@/components/system/text-area';
 
 import { IconButton } from '@/components/system/icon-button';
 import { useId, useRef, useState, type ClipboardEvent } from 'react';
-import Image from 'next/image';
 import { useMutation } from '@tanstack/react-query';
 import {
   AlertCircle,
@@ -252,8 +251,10 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
                   aria-label={`View ${file.originalName}`}
                 >
                   {file.mimeType.startsWith('image/') ? (
-                    <Image
-                      unoptimized
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      loading="lazy"
+                      decoding="async"
                       width={36}
                       height={36}
                       src={attachmentUrl(file.fileName)}

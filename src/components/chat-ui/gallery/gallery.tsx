@@ -12,7 +12,7 @@ import { SegmentedControl } from '@/components/system/segmented-control';
 
 import { IconButton } from '@/components/system/icon-button';
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/lib/navigation/link';
 import { ArrowLeft, Check, Copy, LayoutTemplate, Monitor, RotateCcw, Search, Smartphone } from 'lucide-react';
 import { Button } from '@/components/system/button';
 
