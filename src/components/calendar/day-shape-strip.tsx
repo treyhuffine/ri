@@ -74,9 +74,9 @@ export function DayShapeStrip({
   if (data.status === 'no_providers') {
     if (!showPairing || inviteDismissed) return null;
     return (
-      <div className={cn('flex items-center gap-2 px-4 py-1.5 border-b border-border/50', className)}>
+      <div className={cn('flex items-center gap-2 px-4 py-1.5 border-b border-border/50 text-[10px]', className)}>
         <CalendarPlus className="size-3 shrink-0 text-muted-foreground/60" />
-        <span className="flex-1 truncate text-[10px] text-muted-foreground">
+        <span className="flex-1 truncate text-muted-foreground">
           Connect your calendar to see your day here
         </span>
         <Button

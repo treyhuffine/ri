@@ -78,6 +78,20 @@ it('signs in from an opened link at once, using it once, and leaves no code in t
   } finally { await page.context().close(); }
 });
 
+it('never takes the box away again once it shows', async () => {
+  const page = await browser({ codes: {}, redeemed: [] });
+  // Whether anything on the page waits, already on screen, to start moving.
+  await page.addInitScript(() => document.addEventListener('animationstart', (event) => {
+    const { animationDelay, animationFillMode } = getComputedStyle(event.target as Element);
+    if (parseFloat(animationDelay) > 0 && !/both|backwards/.test(animationFillMode)) document.documentElement.dataset.blinked = 'yes';
+  }, true));
+  try {
+    await page.goto(`${fixture.url}/pair`);
+    await page.locator('.animate-in', { has: box(page) }).evaluate(async (card) => { await Promise.all(card.getAnimations().map((each) => each.finished)); });
+    expect(await page.locator('html').getAttribute('data-blinked')).toBeNull();
+  } finally { await page.context().close(); }
+});
+
 it('says a link was already used, and takes a new one pasted', async () => {
   const home: Home = { codes: { rg_second: 'ri_live_second' }, redeemed: [] };
   const page = await browser(home);
