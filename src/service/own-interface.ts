@@ -2,14 +2,13 @@
  * Interfaces of the owner's own (docs/vite-interface.md, "Your own version").
  *
  * Each is a folder on the Home's computer, usually a checkout of Ri an agent
- * works in. The owner adds it once on `/interface`. From then on the Home shows
+ * works in. The owner adds it once, in Settings. From then on the Home shows
  * what the folder has: the live server `pnpm interface:dev` runs in it, or else
  * the last build `pnpm interface:build` made there.
  */
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http, { type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import type { Duplex } from 'node:stream';
 import { constants, createGzip } from 'node:zlib';
@@ -19,11 +18,10 @@ import { atomicWriteFile } from '@/lib/config/atomic-write';
 import { getConfigDir } from '@/lib/config/paths';
 import { interfaceFolder, readInterfaceBuild, type InterfaceBuild } from './interface-build';
 
-const ownSchema = z.object({ id: z.string(), name: z.string(), folder: z.string(), addedAt: z.string() });
+const ownSchema = z.object({ id: z.string(), folder: z.string() });
 export type OwnInterface = z.infer<typeof ownSchema>;
 
 export const OWN_ID = /^own-[a-f0-9]{12}$/;
-export const MAX_NAME = 40;
 
 /** From the folder alone, so `scripts/dev-interface.mjs` works out the same one without asking the Home. */
 export const ownId = (folder: string) => `own-${createHash('sha256').update(folder).digest('hex').slice(0, 12)}`;
@@ -34,26 +32,18 @@ const listFile = () => path.join(/* turbopackIgnore: true */ getConfigDir(), 'in
 
 /** Newest first. */
 export function listOwn(): OwnInterface[] {
-  let text: string;
-  try { text = fs.readFileSync(/* turbopackIgnore: true */ listFile(), 'utf8'); } catch { return []; }
-  try { return z.array(ownSchema).parse(JSON.parse(text)); } catch { return []; }
+  try { return z.array(ownSchema).parse(JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ listFile(), 'utf8'))); } catch { return []; }
 }
 
 export const findOwn = (id: string) => listOwn().find(own => own.id === id) ?? null;
 
-/** Adds a folder, or renames one that's there already. A string says why it can't. */
-export function addOwn(typed: string, name: string): OwnInterface | string {
-  const asked = typed.trim().replace(/^~(?=$|[\\/])/, os.homedir());
-  if (!path.isAbsolute(asked)) return 'Enter the whole path of the folder, starting with / or ~.';
+/** Adds a folder, and does nothing for one that's there already. A string says why it can't. */
+export function addOwn(asked: string): OwnInterface | string {
   let folder: string;
-  try {
-    folder = fs.realpathSync.native(/* turbopackIgnore: true */ asked);
-    if (!fs.statSync(/* turbopackIgnore: true */ folder).isDirectory()) return 'That’s a file. Enter the folder it’s in.';
-  } catch { return 'There’s no folder there on this Ri’s computer.'; }
-  if (!fs.existsSync(path.join(/* turbopackIgnore: true */ folder, 'src/interface')) && !fs.existsSync(interfaceFolder(folder))) return 'That folder has no Ri interface in it.';
-  const id = ownId(folder);
-  const own = { id, name: name.trim().slice(0, MAX_NAME) || path.basename(folder), folder, addedAt: new Date().toISOString() };
-  save([own, ...listOwn().filter(other => other.id !== id)]);
+  try { folder = fs.realpathSync.native(/* turbopackIgnore: true */ asked); } catch { return 'That folder isn’t on this Ri’s computer.'; }
+  if (!fs.existsSync(path.join(/* turbopackIgnore: true */ folder, 'src/interface')) && !fs.existsSync(interfaceFolder(folder))) return 'That folder has no copy of Ri’s code in it.';
+  const own = { id: ownId(folder), folder };
+  if (!findOwn(own.id)) save([own, ...listOwn()]);
   return own;
 }
 
@@ -64,11 +54,24 @@ export function removeOwn(id: string) {
 
 const save = (list: OwnInterface[]) => atomicWriteFile(listFile(), `${JSON.stringify(list, null, 2)}\n`);
 
+export const nameOf = ({ folder }: OwnInterface) => path.basename(folder);
+
 /** What a folder has to show right now, or why it has nothing. */
 export type OwnState =
   | { shows: 'live'; port: number; head: string }
   | { shows: 'build'; build: InterfaceBuild & { id: string } }
   | { shows: 'nothing'; why: string };
+
+/** One line of the list, in Settings and on `/interface`. */
+export interface InterfaceChoice { id: string; name: string; folder: string; about: string }
+
+export const describeOwn = () => Promise.all(listOwn().map(async (own): Promise<InterfaceChoice> => {
+  const state = await readOwn(own);
+  return {
+    id: own.id, name: nameOf(own), folder: own.folder,
+    about: state.shows === 'live' ? 'Live. Changes show as they’re saved.' : state.shows === 'build' ? 'Shows its last build.' : state.why,
+  };
+}));
 
 const liveSchema = z.object({ id: z.string(), contract: z.number(), head: z.string() });
 const nothing = (why: string): OwnState => ({ shows: 'nothing', why });

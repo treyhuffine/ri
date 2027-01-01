@@ -78,8 +78,7 @@ const invoked = (() => {
 })();
 if (invoked) {
   serveInterface().then(({ folder, port, close }) => {
-    const link = `/interface?${new URLSearchParams({ folder, name: path.basename(folder) })}`;
-    console.info(`Live editing is running for ${folder} (port ${port}).\n\nTo use it, open this address on your Ri and add the folder. Once is enough:\n  ${link}\n`);
+    console.info(`Live editing is running for ${folder} (port ${port}).\n\nTo use it, open this address on your Ri, or add the folder in Settings, General, Interface:\n  /interface?${new URLSearchParams({ folder })}\n`);
     let closing = false;
     for (const signal of /** @type {const} */ (['SIGINT', 'SIGTERM', 'SIGHUP'])) {
       process.on(signal, () => { if (!closing) { closing = true; void close().finally(() => process.exit(0)); } });

@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/system/button';
+import { chosenInterface } from '@/lib/client/interface-choice';
 import { Component, type ReactNode } from 'react';
 
 /** A render failure stays inside its Home document. Saved drafts remain scoped. */
@@ -12,7 +13,7 @@ export class HomeErrorBoundary extends Component<{ children: ReactNode }, { fail
       onClick={() => this.setState({ failed: false })}
       variant="link"
       size="sm"
-    >Try again</Button></div>;
+    >Try again</Button>{chosenInterface() !== 'standard' && <> or <Button asChild variant="link" size="sm"><a href="/interface">choose another interface</a></Button></>}</div>;
     return this.props.children;
   }
 }

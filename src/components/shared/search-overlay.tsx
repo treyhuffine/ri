@@ -2,6 +2,7 @@
 
 
 import { RecentSearchItems } from './recent-search-items';
+import { INTERFACE_ANCHOR } from '@/lib/client/interface-choice';
 import { filterHasDates, keepsRecord, listsNewest, searchNarrowing, usePaletteQuery } from '@/lib/client/search-query';
 
 import { SearchPalette } from './search-palette';
@@ -177,9 +178,8 @@ export function SearchOverlay() {
         setOpen(false);
         break;
       case 'choose-interface':
-        // The Home's own page, outside either interface.
         setOpen(false);
-        window.location.assign('/interface');
+        openSettings('general', { anchor: INTERFACE_ANCHOR });
         break;
       case 'voice-chat':
         setOpen(false);

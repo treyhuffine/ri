@@ -56,6 +56,7 @@ import { feedbackRouter } from '@/lib/feedback/router';
 import { searchIndexRouter } from '@/lib/embeddings/router';
 import { browserViewRouter } from '@/lib/browser/viewer-router';
 import { voiceRouter } from '@/lib/voice/router';
+import { interfacesRouter } from '@/service/interfaces-router';
 
 /** A run of days for the work view (docs/work-view.md). */
 const workRangeInput = z.object({
@@ -103,6 +104,7 @@ export const appRouter = router({
   searchIndex: searchIndexRouter,
   browserView: browserViewRouter,
   voice: voiceRouter,
+  interfaces: interfacesRouter,
   filePreviews: filePreviewsRouter,
   artifacts: artifactsRouter,
   // A chat's queue of messages waiting for their turn (docs/message-queue.md).

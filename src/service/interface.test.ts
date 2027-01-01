@@ -14,7 +14,7 @@ vi.mock('@/lib/auth/page-key', () => ({ pageViewerKey: (headers: Pick<Headers, '
 vi.mock('@/lib/config/paths', () => ({ getConfigDir: () => home.config }));
 import { INTERFACE_CONTRACT } from '@/interface/contract';
 import { createInterfaceHandler } from './interface';
-import { livePath, ownId } from './own-interface';
+import { addOwn, describeOwn, listOwn, livePath, ownId, removeOwn } from './own-interface';
 
 const BUILD = '0123456789abcdef';
 const CHOSE_VITE = { cookie: 'theme=dark; ri_interface=vite' };
@@ -204,18 +204,17 @@ describe('a build’s files', () => {
 describe('choosing', () => {
   const pick = (use: string, headers: Record<string, string>) => ({ method: 'POST', body: `use=${use}`, headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers } });
 
-  it('turns the trial on and off for this browser, from a page with no script', async () => {
+  it('turns the trial on and off for this browser', async () => {
     writeBuild();
     const { ask, origin } = await serve();
     const before = await ask('/interface');
-    expect(before.body).not.toContain('<script');
-    expect(before.body).toMatch(/Standard[\s\S]*In use here[\s\S]*Trial[\s\S]*Use this one/);
+    expect(before.body).toMatch(/Standard[\s\S]*In use[\s\S]*Trial[\s\S]*Use/);
 
     const on = await ask('/interface', pick('vite', { origin }));
     expect([on.status, on.headers.location]).toEqual([303, '/']);
-    expect(on.headers['set-cookie']![0]).toMatch(/^ri_interface=vite; Path=\/; Max-Age=31536000; SameSite=Lax; HttpOnly$/);
+    expect(on.headers['set-cookie']![0]).toMatch(/^ri_interface=vite; Path=\/; Max-Age=31536000; SameSite=Lax$/);
     // It's there in either interface, which is what makes it the way back.
-    expect((await ask('/interface', { headers: CHOSE_VITE })).body).toMatch(/Standard[\s\S]*Use this one[\s\S]*Trial[\s\S]*In use here/);
+    expect((await ask('/interface', { headers: CHOSE_VITE })).body).toMatch(/Standard[\s\S]*>Use<[\s\S]*Trial[\s\S]*In use/);
 
     const off = await ask('/interface', pick('standard', { origin, ...CHOSE_VITE }));
     expect(off.headers['set-cookie']![0]).toMatch(/^ri_interface=; Path=\/; Max-Age=0;/);
@@ -241,7 +240,9 @@ describe('choosing', () => {
   it('has nothing to choose without a build, and every page stays Next’s', async () => {
     const { ask } = await serve();
     expect((await ask('/', { headers: CHOSE_VITE })).body).toBe('Next: /');
-    expect((await ask('/interface', { headers: CHOSE_VITE })).body).toContain('has no trial interface');
+    const choices = (await ask('/interface', { headers: CHOSE_VITE })).body;
+    expect(choices).toMatch(/Standard[\s\S]*In use/);
+    expect(choices).not.toContain('Trial');
     fs.mkdirSync(path.join(repo, 'dist/interface'), { recursive: true });
     fs.writeFileSync(path.join(repo, 'dist/interface/current'), '../../etc');
     expect((await (await serve()).ask('/', { headers: CHOSE_VITE })).body).toBe('Next: /');
@@ -273,7 +274,7 @@ describe('a version of the owner’s own', () => {
 
   async function added() {
     const server = await serve();
-    const answer = await server.ask('/interface', post({ add: folder, name: 'Garden' }, { origin: server.origin, cookie: OWNER }));
+    const answer = await server.ask('/interface', post({ add: folder }, { origin: server.origin, cookie: OWNER }));
     expect([answer.status, answer.headers.location]).toEqual([303, '/']);
     expect(answer.headers['set-cookie']![0]).toMatch(new RegExp(`^ri_interface=${id}; Path=/; Max-Age=31536000;`));
     return server;
@@ -297,43 +298,38 @@ describe('a version of the owner’s own', () => {
     return asked;
   }
 
-  it('is added once, from a link that names the folder, and says what it can do first', async () => {
+  it('is added from a link that names the folder, and only when someone says so', async () => {
     const { ask } = await serve();
-    const page = await ask(`/interface?${new URLSearchParams({ folder, name: 'Garden "<b>' })}`, { headers: { cookie: OWNER } });
-    expect(page.body).toContain(`value="${folder}"`);
-    expect(page.body).toContain('value="Garden &quot;&lt;b&gt;"');
-    expect(page.body).toContain('It can do everything you can do in Ri');
-    // Nothing is added by opening the link, and no page can frame this one to have the button pressed.
-    expect(fs.existsSync(path.join(home.config, 'interfaces.json'))).toBe(false);
-    expect(page.headers['content-security-policy']).toContain("frame-ancestors 'none'");
+    const link = `/interface?${new URLSearchParams({ folder })}`;
+    expect((await ask(link, { headers: { cookie: OWNER } })).body).toContain(`name="add" value="${folder}"`);
+    expect(listOwn()).toEqual([]);
     await added();
-    expect(JSON.parse(fs.readFileSync(path.join(home.config, 'interfaces.json'), 'utf8'))).toMatchObject([{ id, name: 'Garden', folder }]);
+    await added();
+    expect(listOwn()).toEqual([{ id, folder }]);
+    // Opened again, it's a choice like the others.
+    expect((await ask(link, { headers: { cookie: OWNER } })).body).not.toContain('name="add"');
   });
 
-  it('is only the owner’s to add, choose, remove or load', async () => {
+  it('takes the owner’s sign-in to add, see or load, and nothing from another site', async () => {
     writeBuild(folder, OWN_BUILD);
     const { ask, origin } = await added();
-    for (const body of [{ add: folder }, { remove: id }, { use: id }] as Record<string, string>[]) {
-      const refused = await ask('/interface', post(body, { origin }));
-      expect([refused.status, refused.headers.location, refused.headers['set-cookie']]).toEqual([303, '/interface', undefined]);
-      expect((await ask('/interface', post(body, { origin: 'http://localhost:5173', cookie: OWNER }))).status).toBe(403);
-    }
+    removeOwn(id);
+    expect((await ask('/interface', post({ add: folder }, { origin }))).headers['set-cookie']).toBeUndefined();
+    expect((await ask('/interface', post({ add: folder }, { origin: 'http://localhost:5173', cookie: OWNER }))).status).toBe(403);
+    expect(listOwn()).toEqual([]);
+    addOwn(folder);
     expect((await ask('/interface')).body).not.toContain(folder);
-    expect((await ask(`/interface?folder=${folder}`)).body).toContain('sign in with this browser first');
-    const signedOut = await ask('/', { headers: { cookie: `ri_interface=${id}` } });
-    expect(signedOut.body).toContain(`/_interface/${BUILD}/main-a1.js`);
-    expect(signedOut.body).not.toContain('Garden');
+    expect((await ask('/', { headers: { cookie: `ri_interface=${id}` } })).body).toBe('Next: /');
     expect((await ask(`/_interface/${id}/${OWN_BUILD}/main-a1.js`)).status).toBe(404);
     expect((await ask(`/_interface/${id}/${OWN_BUILD}/main-a1.js`, { headers: chose })).body).toBe('console.log("main")');
   });
 
-  it('shows its last build, by name, and a new one on the next page', async () => {
+  it('shows its last build, and a new one on the next page', async () => {
     writeBuild(folder, OWN_BUILD);
     const { ask } = await added();
     const page = await ask('/', { headers: chose });
     expect(page.body).toContain(`<script type="module" src="/_interface/${id}/${OWN_BUILD}/main-a1.js"></script>`);
     expect(page.body).toContain('Loading frame');
-    expect(page.body).toMatch(/<a href="\/interface" aria-label="This is Garden, your own version of Ri[^>]*>Garden<\/a>/);
     writeBuild(folder, '1111111111111111');
     expect((await ask('/', { headers: chose })).body).toContain(`/_interface/${id}/1111111111111111/main-a1.js`);
     const script = await ask(`/_interface/${id}/${OWN_BUILD}/main-a1.js`, { headers: chose });
@@ -349,9 +345,8 @@ describe('a version of the owner’s own', () => {
     const { ask, connectTo, origin } = await added();
     const page = await ask('/', { headers: chose });
     expect(page.body).toContain('<script type="module" src="/live-main.tsx"></script>');
-    expect(page.body).toContain('>Garden</a>');
     expect(page.body).not.toContain(OWN_BUILD);
-    expect((await ask('/interface', { headers: chose })).body).toMatch(/Garden[\s\S]*Live\.[\s\S]*In use here/);
+    expect((await ask('/interface', { headers: chose })).body).toMatch(/garden[\s\S]*Live\.[\s\S]*In use/);
 
     const file = await ask(`${livePath(id)}src/main.tsx?v=1`, { headers: { ...chose, authorization: 'Bearer key', 'if-none-match': 'W/"1"' } });
     expect([file.body, file.headers.etag, file.headers['set-cookie']]).toEqual(['live code', 'W/"1"', undefined]);
@@ -381,47 +376,45 @@ describe('a version of the owner’s own', () => {
     ['is gone', () => fs.rmSync(folder, { recursive: true }), 'Its folder isn’t on this computer any more.'],
     ['is too old', () => writeBuild(folder, OWN_BUILD, INTERFACE_CONTRACT - 1), 'made for an earlier Ri'],
     ['is too new', () => writeBuild(folder, OWN_BUILD, INTERFACE_CONTRACT + 1), 'made for a newer Ri'],
-    ['left the list', () => fs.rmSync(path.join(home.config, 'interfaces.json')), 'isn’t on this Ri’s list'],
   ])('opens Ri’s own and says why when it %s', async (_name, change, why) => {
     const { ask } = await added();
     change();
     const page = await ask('/', { headers: chose });
     expect(page.body).toContain(`/_interface/${BUILD}/main-a1.js`);
-    expect(page.body).toContain('This is Ri’s built-in interface.');
-    expect(page.body).toContain(why);
+    const { notice } = JSON.parse(/<script id="ri-page" type="application\/json">(.*?)<\/script>/.exec(page.body)![1]) as { notice: string };
+    expect(notice).toContain('“garden” can’t open. ');
+    expect(notice).toContain(why);
+    expect((await describeOwn())[0].about).toContain(why);
   });
 
-  it('never draws a team’s pages, in its own Home or in a space here', async () => {
+  it('draws a team’s space in the owner’s own Ri, and nothing on a team’s server', async () => {
     writeBuild(folder, OWN_BUILD);
     const { ask } = await added();
-    const space = await ask(`/space/${TEAM}`, { headers: chose });
-    expect(space.body).toContain(`/_interface/${BUILD}/main-a1.js`);
-    expect(space.body).not.toContain('Garden</a>');
+    expect((await ask(`/space/${TEAM}`, { headers: chose })).body).toContain(`/_interface/${id}/${OWN_BUILD}/main-a1.js`);
     home.team.mockReturnValue(true);
-    expect((await ask('/', { headers: chose })).body).toContain(`/_interface/${BUILD}/main-a1.js`);
-    expect((await ask('/interface', { headers: chose })).body).not.toContain('version of your own');
+    expect((await ask('/', { headers: chose })).body).toBe('Next: /');
+    expect((await ask(`/interface?folder=${folder}`, { headers: chose })).body).not.toContain('garden');
   });
 
-  it('says what’s wrong with a folder it can’t add, and keeps what was typed', async () => {
+  it('says what’s wrong with a folder it can’t add', async () => {
     const { ask, origin } = await serve();
-    fs.writeFileSync(path.join(repo, 'a-file'), '');
     fs.mkdirSync(path.join(repo, 'empty'));
-    for (const [typed, problem] of [
-      ['garden', 'Enter the whole path'], [path.join(repo, 'nowhere'), 'There’s no folder there'],
-      [path.join(repo, 'a-file'), 'That’s a file'], [path.join(repo, 'empty'), 'has no Ri interface in it'],
-    ]) {
-      const answer = await ask('/interface', post({ add: typed, name: 'Mine' }, { origin, cookie: OWNER }));
+    for (const [asked, problem] of [[path.join(repo, 'nowhere'), 'isn’t on this Ri’s computer'], [path.join(repo, 'empty'), 'has no copy of Ri’s code']]) {
+      const answer = await ask('/interface', post({ add: asked }, { origin, cookie: OWNER }));
       expect(answer.headers['set-cookie']).toBeUndefined();
       expect(answer.body).toContain(problem);
-      expect(answer.body).toContain(`value="${typed}"`);
+      expect(addOwn(asked)).toContain(problem);
     }
+    expect(listOwn()).toEqual([]);
   });
 
-  it('leaves the list and nothing else when it’s removed', async () => {
+  it('leaves the list and nothing else when it’s removed, and its browsers go back to the standard interface', async () => {
     writeBuild(folder, OWN_BUILD);
-    const { ask, origin } = await added();
-    expect((await ask('/interface', post({ remove: id }, { origin, ...chose }))).headers.location).toBe('/interface');
-    expect((await ask('/interface', { headers: chose })).body).not.toContain('Garden');
+    const { ask } = await added();
+    removeOwn(id);
+    expect(listOwn()).toEqual([]);
+    expect((await ask('/', { headers: chose })).body).toBe('Next: /');
+    expect((await ask('/interface', { headers: chose })).body).toMatch(/Standard[\s\S]*In use/);
     expect(fs.existsSync(path.join(folder, 'dist/interface', OWN_BUILD))).toBe(true);
   });
 });
