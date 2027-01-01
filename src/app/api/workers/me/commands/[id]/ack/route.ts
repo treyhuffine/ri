@@ -12,7 +12,6 @@
  * execution.
  */
 
-import type { NextRequest } from 'next/server';
 import { z } from 'zod';
 import {
   ackWorkerCommand,
@@ -84,7 +83,7 @@ function recordSetupScript(command: WorkerCommandRecord): void {
   }
 }
 
-export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const read = await readWorkerBody(request);
   if (read instanceof Response) return read;

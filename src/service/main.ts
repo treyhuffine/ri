@@ -16,7 +16,7 @@ import { canonical, servicePaths } from '@/lib/service/paths';
 import type { ServiceStatus } from '@/lib/service/client';
 import { atomicWriteFile } from '@/lib/config/atomic-file';
 import { ensureGeneratedTls } from '@/lib/config/tls';
-import { startNextServer } from '@/cli/lib/server';
+import { startServer } from '@/cli/lib/server';
 import { startHttp2Gateway, type Http2GatewayHandle } from '@/cli/http2-gateway';
 import { readLiveServerRuntime, publishServerRuntime, clearServerRuntimeIfOwned, newRunId, PUBLIC_BASE_URL_ENV, isProcessAlive } from '@/lib/server-runtime/record';
 import { pendingMigrations, snapshotsInUse, UpdateCoordinator, type RuntimeTarget } from '@/lib/service/update';
@@ -24,7 +24,7 @@ import { assertNoLegacyWriters, ownedProcessIds } from '@/lib/service/processes'
 import { HANG_LIMIT_MS, HangDetector, memoryAction, PROBE_INTERVAL_MS, PROBE_TIMEOUT_MS, RestartTracker, serverMissing, type Memory } from '@/lib/service/supervisor';
 import { readStopped } from '@/lib/service/stopped';
 import { hasLoginSupervision } from '@/lib/service/install';
-import { installedRuntime, writeRuntimeLauncher } from '@/lib/service/runtime';
+import { EARLIER_RELEASE_ENV, installedRuntime, writeRuntimeLauncher } from '@/lib/service/runtime';
 import { emptyTrash, pruneReleases, writeHomeRecord } from '@/lib/service/store';
 import { activationPending, clearActivation, readActivation } from '@/lib/service/activation';
 import { isHomeSnapshot, pruneSnapshots } from '@/lib/service/snapshot';
@@ -134,7 +134,7 @@ async function startBackend(target?: RuntimeTarget, validating?: string, deadlin
   const secrets = [token, validating ?? '', ...Object.entries(environment).filter(([name]) => /KEY|TOKEN|SECRET|PASSWORD|COOKIE|AUTHORIZATION/i.test(name)).map(([, value]) => value ?? '')];
   startupDiagnostics = new StartupDiagnostics(secrets);
   const diagnostics = startupDiagnostics;
-  next = startNextServer({ port: privatePort, repo, node, dev: process.env.RI_DESKTOP_MODE === 'development', hostname: backendHost, supervised: true,
+  next = startServer({ port: privatePort, repo, node, dev: process.env.RI_DESKTOP_MODE === 'development', hostname: backendHost, supervised: true,
     env: { ...environment, NODE_ENV: process.env.RI_DESKTOP_MODE === 'development' ? 'development' : 'production', RI_SERVICE_VALIDATING: validating ? '1' : '', RI_MAINTENANCE_TOKEN: validating ?? '' } });
   const child = next;
   if (child.pid) atomicWriteFile(childRecord, JSON.stringify({ pid: child.pid, runId: status.runId }));
@@ -154,7 +154,7 @@ async function startBackend(target?: RuntimeTarget, validating?: string, deadlin
   const deadline = Date.now() + deadlineMs;
   while (Date.now() < deadline) {
     if (stopping) throw new Error('The service is stopping');
-    if (launchError) throw diagnostics.failure('The local Next.js process could not start');
+    if (launchError) throw diagnostics.failure('The server process could not start');
     if (child.exitCode !== null || child.signalCode !== null) throw diagnostics.failure(`Backend exited during startup (${child.signalCode ?? `exit ${child.exitCode}`})`);
     try {
       const ready = await backendRequest<{ ready: boolean; repo: string; validation: boolean }>('/__ri_ready');
@@ -165,7 +165,7 @@ async function startBackend(target?: RuntimeTarget, validating?: string, deadlin
         status.release = runtimePeerRelease(repo);
         return;
       }
-    } catch { /* retry while Next initializes */ }
+    } catch { /* not listening yet */ }
     await new Promise(resolve => setTimeout(resolve, 200));
   }
   throw diagnostics.failure(`Backend did not become ready within ${Math.round(deadlineMs / 60_000)} minutes`);
@@ -577,7 +577,7 @@ async function start() {
     await handOver();
     return;
   }
-  if (installed) { repo = installed.repo; node = installed.node; process.env.RI_RUNTIME_REPO = repo; process.env.NEXT_DIST_DIR = '.next-desktop'; process.chdir(repo); }
+  if (installed) { repo = installed.repo; node = installed.node; process.env.RI_RUNTIME_REPO = repo; Object.assign(process.env, EARLIER_RELEASE_ENV); process.chdir(repo); }
   await refreshRole();
   starting = false;
   startTimers();

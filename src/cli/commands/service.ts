@@ -5,7 +5,7 @@ import { APP_ROOT_ENV, resolveDevAppRoot } from '@/lib/config/paths';
 import { ensureServiceStatus, serviceRequest, serviceStatus, stopService } from '@/lib/service/client';
 import { readAwakePreferences } from '@/lib/service/awake';
 import { servicePaths } from '@/lib/service/paths';
-import { createRuntimeManifest, installedRuntime, stageRuntime, verifyRuntime } from '@/lib/service/runtime';
+import { createRuntimeManifest, EARLIER_RELEASE_ENV, installedRuntime, stageRuntime, verifyRuntime } from '@/lib/service/runtime';
 import { beginActivity } from '@/lib/service/maintenance';
 import { saveEnvironment, environmentStatus } from '@/lib/service/environment';
 import { installService, uninstallService } from '@/lib/service/install';
@@ -28,7 +28,7 @@ export async function startBackgroundService(options: { dev?: boolean; home?: bo
     await serviceRequest('/role/refresh', 'POST', 200_000);
   }
   return ensureServiceStatus({ repo, node: installed?.node ?? process.execPath,
-    env: { ...process.env, ...(installed ? { NEXT_DIST_DIR: '.next-desktop', RI_DESKTOP: '1' } : {}), RI_DESKTOP_MODE: options.dev ? 'development' : 'production' } });
+    env: { ...process.env, ...(installed ? { ...EARLIER_RELEASE_ENV, RI_DESKTOP: '1' } : {}), RI_DESKTOP_MODE: options.dev ? 'development' : 'production' } });
 }
 
 export function registerServiceCommand(program: Command) {

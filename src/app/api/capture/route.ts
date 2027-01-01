@@ -30,7 +30,6 @@
  * Auth: Bearer token from `ri pair`.
  */
 
-import { NextRequest } from 'next/server';
 import { unlink } from 'node:fs/promises';
 import { createStream, getStream, getUserState, streamRawTextIsPlaceholder, updateStream } from '@/lib/db/queries';
 import { saveAttachment, attachmentPath } from '@/lib/attachments/save';
@@ -73,7 +72,7 @@ function fillCapture(id: string, rawText: string): StreamRecord | null {
   return updateStream(id, { rawText });
 }
 
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
   try {
     const contentType = request.headers.get('content-type') ?? '';
 

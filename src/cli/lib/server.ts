@@ -1,8 +1,8 @@
 /**
- * Spawn the Next server as a child process and wait for it to be ready.
+ * Start the server as a child process and wait for it to be ready.
  *
- * Uses the shared HTTP/WebSocket host. Pass `dev: true` for Next development
- * mode. The router lives in Next's instrumentation runtime in both modes.
+ * It runs the built server (`dist/service/http-server.cjs`). With `dev: true`
+ * it runs the checkout's source instead, live (`scripts/serve.ts dev`).
  */
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
@@ -16,8 +16,8 @@ export interface StartServerOptions {
    *  reachable at `<name>.localhost`. Caller is responsible for verifying
    *  portless is installed (see `isPortlessInstalled`). */
   portlessName?: string;
-  /** Bind address for Next (`next -H <hostname>`). Used by the HTTP/2 gateway
-   *  to keep the Next upstream loopback-only on a private port. */
+  /** The address the server listens on. The HTTP/2 gateway keeps the server
+   *  behind it on loopback and a private port. */
   hostname?: string;
   supervised?: boolean;
   node?: string;
@@ -25,30 +25,33 @@ export interface StartServerOptions {
   env?: NodeJS.ProcessEnv;
 }
 
-export function startNextServer(opts: StartServerOptions): ChildProcess {
+export function startServer(opts: StartServerOptions): ChildProcess {
   const repo = opts.repo ?? runtimeRepository();
-  const serverFile = path.join(repo, 'dist/service/http-server.cjs');
+  // tsx is loaded into the process, not run as one, so this child is the one
+  // that gets our signals and messages.
+  const server = opts.dev
+    ? ['--import', 'tsx', path.join(repo, 'scripts/serve.ts'), 'dev']
+    : [path.join(repo, 'dist/service/http-server.cjs')];
   const env: NodeJS.ProcessEnv = { ...process.env, ...opts.env, RI_DESKTOP_MODE: opts.dev ? 'development' : 'production', NODE_ENV: opts.dev ? 'development' : 'production' };
 
   // Under portless: portless picks a random port (4000-4999) and injects it
-  // via $PORT to the child. We must NOT override PORT or pass `-p` here, or
-  // Next will bind to a port portless isn't proxying to → 502 at the static
-  // hostname. Without portless: we own the port (allocated by start.ts) and
-  // pass it explicitly so behavior matches `next dev --port 4224` directly.
+  // via $PORT to the child. We must NOT override PORT here, or the server will
+  // bind to a port portless isn't proxying to → 502 at the static hostname.
+  // Without portless: we own the port (allocated by start.ts) and pass it.
   if (opts.portlessName) {
     return spawn(
       'portless',
-      [opts.portlessName, opts.node ?? process.execPath, serverFile],
+      [opts.portlessName, opts.node ?? process.execPath, ...server],
       { cwd: repo, stdio: ['ignore', 'inherit', 'inherit'], env: { ...env, RI_HTTP_HOST: opts.hostname ?? '0.0.0.0' } },
     );
   }
 
   if (opts.supervised) {
-    return spawn(opts.node ?? process.execPath, [serverFile], {
+    return spawn(opts.node ?? process.execPath, server, {
       cwd: repo, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], env: { ...env, PORT: String(opts.port), RI_HTTP_HOST: opts.hostname ?? '127.0.0.1' },
     });
   }
-  return spawn(opts.node ?? process.execPath, [serverFile], {
+  return spawn(opts.node ?? process.execPath, server, {
     cwd: repo,
     stdio: ['ignore', 'inherit', 'inherit'],
     env: { ...env, PORT: String(opts.port), RI_HTTP_HOST: opts.hostname ?? '0.0.0.0' },
@@ -102,8 +105,8 @@ export type HealthProbe =
  * (portless.sh, caddy, etc.) and the underlying port is allocated by the
  * proxy rather than known to us.
  *
- * Timeout is generous (10s) because the Next dev server compiles routes
- * lazily — a cold first hit to `/api/health` often takes several seconds.
+ * Timeout is generous (10s) because a computer busy with a build can take
+ * several seconds to answer.
  * `/api/health` is unauthenticated, so no token is required.
  */
 export async function probeHealth(baseUrl: string): Promise<HealthProbe> {

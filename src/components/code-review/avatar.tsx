@@ -12,7 +12,6 @@ export function Avatar({ login, url, className }: { login: string; url?: string 
   const [failed, setFailed] = useState(false);
   const box = cn('inline-flex size-4 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-[9px] font-semibold uppercase leading-none text-muted-foreground', className);
   if (url && !failed) {
-    // eslint-disable-next-line @next/next/no-img-element
     return <img src={url} alt="" aria-hidden loading="lazy" decoding="async" referrerPolicy="no-referrer" className={box}
       onError={() => setFailed(true)} />;
   }

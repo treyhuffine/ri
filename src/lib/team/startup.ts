@@ -1,6 +1,6 @@
 /**
  * What a team space starts with its server (docs/homes-spec.md §9.1, §9.2,
- * §9.9, P6.3, P8.5). The personal boot in `instrumentation.ts` stops before
+ * §9.9, P6.3, P8.5). The personal boot in `src/service/startup.ts` stops before
  * any of its own work for a team, so this is the whole list:
  *
  * - The reachable address, when its host chose to keep one open: teammates

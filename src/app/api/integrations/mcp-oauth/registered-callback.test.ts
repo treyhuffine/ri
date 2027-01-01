@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 import type { OAuthClientProvider } from '@modelcontextprotocol/client';
 import { getHostedMcpProvider, HOSTED_MCP_PROVIDERS } from '@integrations/engine/providers';
 import { APP_ROOT_ENV } from '@/lib/config/paths';
@@ -118,7 +117,7 @@ async function finish(providerId: string, state: string, extra?: Record<string, 
   callback.searchParams.set('state', state);
   callback.searchParams.set('code', `code:${state}`);
   for (const [key, value] of Object.entries(extra ?? {})) callback.searchParams.set(key, value);
-  return GET(new NextRequest(callback), { params: Promise.resolve({ sid }) });
+  return GET(new Request(callback), { params: Promise.resolve({ sid }) });
 }
 
 const result = (response: Response) => new URL(response.headers.get('location')!, origin).searchParams;

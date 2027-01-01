@@ -8,7 +8,7 @@ import { createTeamExecutionFixture } from '@/test/fixtures/team-execution';
 import { preloadTeamRoutes, serveTeam } from '@/test/fixtures/team-home';
 import * as q from '@/lib/db/queries';
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push() {}, replace() {} }), usePathname: () => '/results', useSearchParams: () => new URLSearchParams() }));
+vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push() {}, replace() {} }), usePathname: () => '/results', useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/lib/harness/runtime', async original => {
   const { fakeHarnessRuntime, fakeHarnessAuth } = await import('@/test/fixtures/harness-runtime');
   return { ...await original<typeof import('@/lib/harness/runtime')>(), getHarnessRuntime: fakeHarnessRuntime, resolveHarnessAuth: fakeHarnessAuth };
@@ -40,7 +40,7 @@ it('completes a Team task from the real Results layout while the real Team bound
   const { HomeBoundary } = await import('./home-context');
   const { TeamContext } = await import('@/components/team/team-context');
   const { TeamWorkBoundary } = await import('./team-work-boundary');
-  const ResultsLayout = (await import('@/app/results/layout')).default;
+  const { ResultsLayout } = await import('@/components/results/results-layout');
   const { useLifecycleGuard } = await import('@/components/tasks/lifecycle-guard');
   const { trpcClient } = await import('@/lib/trpc/client');
   const { useSessionTree } = await import('@/hooks/use-execution');

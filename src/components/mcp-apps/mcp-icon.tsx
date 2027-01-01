@@ -15,7 +15,6 @@ export function McpIconImage({ icons, size = 14, className, fallback = null }: {
   const [failed, setFailed] = useState<string | null>(null);
   if (!icon || failed === icon.src) return <>{fallback}</>;
   return (
-    // eslint-disable-next-line @next/next/no-img-element -- a server-supplied data or https URL, not a static asset
     <img src={icon.src} alt="" aria-hidden width={size} height={size} referrerPolicy="no-referrer" loading="lazy" decoding="async"
       onError={() => setFailed(icon.src)} className={cn('shrink-0 object-contain', className)} style={{ width: size, height: size }} />
   );

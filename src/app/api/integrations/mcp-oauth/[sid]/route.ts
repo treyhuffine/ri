@@ -1,4 +1,3 @@
-import { NextRequest } from 'next/server';
 import { withCompression } from '@/lib/api/compression';
 import {
   getMcpServerStore, getMcpOAuthRedirectUrl,
@@ -21,7 +20,7 @@ import { timingSafeEqual } from 'node:crypto';
 // non-JSON response passes through untouched. See lib/api/compression.ts.
 export const GET = withCompression(handleGET);
 
-async function handleGET(request: NextRequest, { params }: { params: Promise<{ sid: string }> }) {
+async function handleGET(request: Request, { params }: { params: Promise<{ sid: string }> }) {
   const { sid } = await params;
   const url = new URL(request.url);
   const error = url.searchParams.get('error');

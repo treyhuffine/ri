@@ -6,7 +6,6 @@
  * worker with a new key; this key gains nothing.
  */
 
-import type { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { getRequestKey } from '@/lib/auth/request-key';
 import { createDeviceGrant, getDevice, getDeviceForApiKey, GrantError } from '@/lib/db/queries';
@@ -18,7 +17,7 @@ const body = z.object({
   deviceName: z.string().trim().min(1).max(80).optional(),
 });
 
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
   const key = getRequestKey(request.headers);
   if (!key || key.scope !== 'viewer') {
     return Response.json({ error: 'unauthorized' }, { status: 401 });

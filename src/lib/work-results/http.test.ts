@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { NextRequest } from 'next/server';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { API_KEY_SCOPE_HEADER, SESSION_CHAT_HEADER } from '@/lib/auth/request-key';
 import { SESSION_CREDENTIAL_HEADER, sessionCredential } from '@/lib/actions/session-credential';
 import { requestHasSessionAuthority } from '@/lib/actions/mcp-caller';
 import { workResultActorFromRequest } from './http';
+import { forwarded } from '@/test/fixtures/gate';
 
 let home: TestHome;
 beforeEach(async () => {
@@ -57,10 +57,10 @@ describe('result caller identity', () => {
     const { SESSION_CHAT_HEADER, API_KEY_SCOPE_HEADER } = await import('@/lib/auth/request-key');
     const { pairDevice } = await import('@/lib/db/queries');
     const token = pairDevice({ name: 'Viewing device', kind: 'computer' }).token.plaintext;
-    const response = proxy(new NextRequest('http://127.0.0.1/api/results', { headers: {
+    const response = proxy(new Request('http://127.0.0.1/api/results', { headers: {
       authorization: `Bearer ${token}`, [API_KEY_SCOPE_HEADER]: 'session', [SESSION_CHAT_HEADER]: 'forged-chat',
     } }));
-    expect(response.headers.get(`x-middleware-request-${API_KEY_SCOPE_HEADER}`)).toBe('viewer');
-    expect(response.headers.get(`x-middleware-request-${SESSION_CHAT_HEADER}`)).toBeNull();
+    expect(forwarded(response, API_KEY_SCOPE_HEADER)).toBe('viewer');
+    expect(forwarded(response, SESSION_CHAT_HEADER)).toBeNull();
   });
 });

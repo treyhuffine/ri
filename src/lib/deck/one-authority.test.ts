@@ -45,8 +45,7 @@ afterEach(async () => {
 
 async function openDeck(): Promise<{ id: string; origin: string }> {
   const { GET } = await import('@/app/api/deck/route');
-  const { NextRequest } = await import('next/server');
-  const res = await GET(new NextRequest('http://127.0.0.1/api/deck'));
+  const res = await GET(new Request('http://127.0.0.1/api/deck'));
   return res.json();
 }
 

@@ -11,7 +11,6 @@ export function requestLabel(method: string | undefined, pathname: string): stri
   // tRPC names its procedure in the path, `/api/trpc/tasks.list`, or several
   // comma-separated for a batch from an older client.
   if (pathname.startsWith('/api/trpc/')) return `trpc:${safeDecode(pathname.slice('/api/trpc/'.length))}`;
-  if (pathname.startsWith('/_next/')) return `http:${verb} /_next/*`;
   if (pathname.startsWith('/_interface/')) return `http:${verb} /_interface/*`;
   const route = pathname
     .split('/')

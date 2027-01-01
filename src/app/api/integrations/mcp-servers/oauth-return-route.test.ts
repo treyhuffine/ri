@@ -1,5 +1,4 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 import { POST as add } from './route';
 import { POST as reconnect } from './[id]/route';
 
@@ -13,7 +12,7 @@ beforeEach(() => {
   vi.resetAllMocks(); mocks.create.mockResolvedValue(entry); mocks.get.mockReturnValue(entry);
   mocks.begin.mockResolvedValue({ requiresAuth: true, authUrl: 'https://auth.example.test' });
 });
-const request = (body: unknown) => new NextRequest('https://ri.example.test/api/integrations/mcp-servers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const request = (body: unknown) => new Request('https://ri.example.test/api/integrations/mcp-servers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
 it.each([['/apps?filter=connectors', '/apps?filter=connectors'], [undefined, undefined], ['https://other.example.test', undefined], ['//other.example.test', undefined]])('returns new MCP sign-ins to an in-app destination only: %s', async (returnTo, expected) => {
   const response = await add(request({ name: 'Test', url: entry.url, auth: entry.auth, returnTo }));

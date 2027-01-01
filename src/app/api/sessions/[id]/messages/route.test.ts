@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import type { NextRequest } from 'next/server';
 
 /**
  * Verifies the messages route's pre-flight behavior.
@@ -142,12 +141,12 @@ const SESSION_ID = 'sess-1';
 const EXECUTION_ID = 'exec-1';
 const CLIENT_ID = '019e6754-fbfb-7ec3-9d2e-1234567890ab';
 
-function makeRequest(body: Record<string, unknown>): NextRequest {
+function makeRequest(body: Record<string, unknown>): Request {
   return new Request('http://localhost/api/sessions/sess-1/messages', {
     method: 'POST',
     body: JSON.stringify(body),
     headers: { 'content-type': 'application/json' },
-  }) as unknown as NextRequest;
+  }) as unknown as Request;
 }
 
 function makeParams() {
@@ -474,7 +473,7 @@ describe('POST /api/sessions/[id]/messages — pre-flight behavior', () => {
 describe('POST /api/sessions/[id]/messages — sender provenance', () => {
   const AGENT_CHAT = 'agent-chat-1';
 
-  function requestFrom(credential: string | null, body: Record<string, unknown>): NextRequest {
+  function requestFrom(credential: string | null, body: Record<string, unknown>): Request {
     return new Request('http://localhost/api/sessions/sess-1/messages', {
       method: 'POST',
       body: JSON.stringify(body),
@@ -482,7 +481,7 @@ describe('POST /api/sessions/[id]/messages — sender provenance', () => {
         'content-type': 'application/json',
         ...(credential ? { 'x-ri-session': credential } : {}),
       },
-    }) as unknown as NextRequest;
+    }) as unknown as Request;
   }
 
   beforeEach(() => {
@@ -555,7 +554,7 @@ describe('POST /api/sessions/[id]/messages — connected app context', () => {
   const VIEW_ID = '01900333-3333-7333-8333-333333333333';
   const asViewer = (body: Record<string, unknown>, headers: Record<string, string> = { 'x-ri-api-key-id': 'viewer-key' }) => new Request('http://localhost/api/sessions/sess-1/messages', {
     method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers },
-  }) as unknown as NextRequest;
+  }) as unknown as Request;
   beforeEach(() => {
     getChatEventById.mockReturnValue(null);
     insertChatEvent.mockImplementation((input: Record<string, unknown>) => ({ ...input, id: CLIENT_ID, senderSessionId: null }));

@@ -1,4 +1,3 @@
-import type { NextRequest } from 'next/server';
 import { transitionTaskForViewer } from '@/lib/tasks/viewer-lifecycle';
 import { type RuntimeChoice } from '@/lib/sessions/workstream';
 import { isTaskLifecycleError, isTransitionCommand, LIFECYCLE_ERROR_HTTP_STATUS } from '@/lib/tasks/lifecycle';
@@ -14,7 +13,7 @@ import { isTaskLifecycleError, isTransitionCommand, LIFECYCLE_ERROR_HTTP_STATUS 
  * `runtimeChoice` returns 409 with the running workstreams so the caller can
  * choose keep_running or stop_running_agent.
  */
-export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
     const body = await request.json().catch(() => ({}));

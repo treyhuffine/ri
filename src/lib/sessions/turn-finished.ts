@@ -1,9 +1,8 @@
 /**
  * Work that waits for a chat's turn to finish, without `executor/apply.ts` importing it. apply.ts
  * calls `turnFinished` as each turn's result lands. A module that cares registers here when it
- * loads, and the home's startup loads it (instrumentation.ts), so apply.ts's imports never lead back
- * to it. A loop back to apply.ts, loaded as its own chunk, makes Turbopack's Windows build panic
- * (see message-queue-state.ts).
+ * loads, and the home's startup loads it (src/service/startup.ts), so apply.ts's imports never lead back
+ * to it.
  */
 import { processState } from '@/lib/process-state';
 

@@ -1,10 +1,10 @@
 /**
- * `pnpm dev`: Next development mode on the dev home (`~/ri-dev`, or `RI_ROOT`), as that
+ * `pnpm dev`: the server from source, live (`serve.ts dev`), on the dev home (`~/ri-dev`, or `RI_ROOT`), as that
  * home's one owner. The desktop app in development (`pnpm desktop:dev`) and
  * `ri start --dev` open the same home and take the same lock
  * (`src/lib/service/owner.ts`), so two servers never run one database, its
  * scheduler, heartbeat and deck, twice. Whichever starts second says so and
- * stops. Extra arguments select the port, hostname or bundler.
+ * stops. Extra arguments select the port or hostname.
  *
  * It never opens the production home: a development server applies draft
  * migrations as soon as they're generated. An inherited RI_ROOT naming
@@ -61,13 +61,8 @@ async function main() {
     process.exit(1);
   }
 
-  try {
-    await buildChatUiGallery();
-  } catch (error) {
-    release();
-    console.error(error instanceof Error ? error.message : 'The chat interface gallery could not be built');
-    process.exit(1);
-  }
+  // A developer's page of examples. It takes a while, and nothing waits for it.
+  void buildChatUiGallery().catch(error => console.error('[dev] The chat interface gallery could not be built:', error));
 
   /** The port serve.ts will bind: the last --port/-p argument, else PORT, else the dev default. */
   function effectivePort(args: string[]): number {

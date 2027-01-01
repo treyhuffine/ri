@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import { afterEach, expect, it } from 'vitest';
-import { NextRequest } from 'next/server';
 import { ensureAttachmentsDir } from '@/lib/config/paths';
 import path from 'node:path';
 import { GET } from './[fileName]/route';
@@ -13,7 +12,7 @@ it('isolates an uploaded active SVG while retaining image delivery', async () =>
   const file = path.join(ensureAttachmentsDir(), fileName);
   fs.writeFileSync(file, '<svg xmlns="http://www.w3.org/2000/svg"><script>fetch("/api/user-state")</script></svg>');
   files.push(file);
-  const response = await GET(new NextRequest(`http://localhost/api/attachments/${fileName}`), { params: Promise.resolve({ fileName }) });
+  const response = await GET(new Request(`http://localhost/api/attachments/${fileName}`), { params: Promise.resolve({ fileName }) });
   expect(response.status).toBe(200);
   expect(response.headers.get('content-type')).toBe('image/svg+xml');
   expect(response.headers.get('content-security-policy')).toMatch(/^sandbox;/);
@@ -26,14 +25,14 @@ it('takes a zip upload under either mime a browser sends, and serves it back as 
   for (const type of ['application/zip', 'application/x-zip-compressed']) {
     const form = new FormData();
     form.append('file', new File([new Uint8Array(bytes)], 'backup.zip', { type }));
-    const uploaded = await POST(new NextRequest('http://localhost/api/attachments', { method: 'POST', body: form }));
+    const uploaded = await POST(new Request('http://localhost/api/attachments', { method: 'POST', body: form }));
     expect(uploaded.status).toBe(201);
     const attachment = await uploaded.json();
     expect(attachment).toMatchObject({ originalName: 'backup.zip', mimeType: 'application/zip', size: bytes.byteLength });
     expect(attachment.fileName).toMatch(/^[A-Za-z0-9_-]+\.zip$/);
     files.push(path.join(ensureAttachmentsDir(), attachment.fileName));
 
-    const served = await GET(new NextRequest(`http://localhost/api/attachments/${attachment.fileName}`), { params: Promise.resolve({ fileName: attachment.fileName }) });
+    const served = await GET(new Request(`http://localhost/api/attachments/${attachment.fileName}`), { params: Promise.resolve({ fileName: attachment.fileName }) });
     expect(served.status).toBe(200);
     expect(served.headers.get('content-type')).toBe('application/zip');
     expect(Buffer.from(await served.arrayBuffer()).equals(bytes)).toBe(true);
@@ -43,7 +42,7 @@ it('takes a zip upload under either mime a browser sends, and serves it back as 
 const upload = async (name: string, type: string, bytes = new Uint8Array([1, 2, 3])) => {
   const form = new FormData();
   form.append('file', new File([bytes], name, { type }));
-  return POST(new NextRequest('http://localhost/api/attachments', { method: 'POST', body: form }));
+  return POST(new Request('http://localhost/api/attachments', { method: 'POST', body: form }));
 };
 const stored = async (name: string, type: string) => {
   const uploaded = await upload(name, type);
@@ -53,7 +52,7 @@ const stored = async (name: string, type: string) => {
   return attachment;
 };
 const serve = (fileName: string, query = '') =>
-  GET(new NextRequest(`http://localhost/api/attachments/${fileName}${query}`), { params: Promise.resolve({ fileName }) });
+  GET(new Request(`http://localhost/api/attachments/${fileName}${query}`), { params: Promise.resolve({ fileName }) });
 
 it('takes a file of any type, keeps its name, and serves it back only as a download', async () => {
   for (const [name, type, ext] of [
@@ -103,7 +102,7 @@ it('serves an uploaded PDF for the browser viewer, as a download under its name,
   fs.writeFileSync(file, pdf);
   files.push(file);
   const get = (query = '', headers: Record<string, string> = {}) =>
-    GET(new NextRequest(`http://localhost/api/attachments/${fileName}${query}`, { headers }), { params: Promise.resolve({ fileName }) });
+    GET(new Request(`http://localhost/api/attachments/${fileName}${query}`, { headers }), { params: Promise.resolve({ fileName }) });
 
   const inline = await get('?name=Friday%20agenda.pdf');
   expect(inline.status).toBe(200);

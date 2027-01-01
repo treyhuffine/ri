@@ -12,7 +12,7 @@ beforeAll(async () => {
     import{DeckAddBar}from'@/components/deck/deck-add-bar';
     import{ReferenceFolderDialog}from'@/components/workspaces/reference-folder-dialog';
     import{SettingsNavigation}from'@/components/settings/settings-nav';import{Search}from'lucide-react';
-    import{FeedbackPanel}from'@/components/feedback/feedback-panel';import PairPage from'@/app/pair/page';
+    import{FeedbackPanel}from'@/components/feedback/feedback-panel';import PairPage from'@/interface/pages/pair';
     const params=new URLSearchParams(location.search);document.documentElement.classList.toggle('dark',params.get('theme')==='dark');
     window.events=[];window.drafts=[];window.submitted=[];
     function App(){const[query,setQuery]=useState(''),[open,setOpen]=useState(true);const surface=params.get('surface');
@@ -36,7 +36,7 @@ beforeAll(async () => {
             "@/hooks/use-workspaces": `export const useWorkspaces=()=>({data:[{id:'current',name:'Current agent'},{id:'other',name:'Other agent'}]});`,
             "./folder-picker-dialog": `export const FolderPickerDialog=()=>null;`,
             "@/components/auth/qr-scanner-modal": `export const QrScannerModal=({open,onDecoded})=>open?<button onClick={()=>onDecoded('not a code')}>Read invalid code</button>:null;`,
-            "next/navigation": `export const useRouter=()=>({replace:()=>{}});`,
+            "@/lib/navigation": `export const useRouter=()=>({replace:()=>{}});`,
             "@/contexts/dashboard-context": `export const useOptionalDashboard=()=>null;export const useDashboard=()=>({});`,
             "@/components/home/home-context": `export const useOptionalHomeContext=()=>null;export const useHomeDocumentScope=()=>undefined;`,
             "@tanstack/react-query": `export const useMutation=()=>({mutateAsync:async()=>({}),isPending:false});`,

@@ -93,7 +93,7 @@ beforeAll(async () => {
     define: { 'process.env.NODE_ENV': '"development"', 'process.env': '{}' },
     plugins: [{ name: 'fixture-data', setup(api) {
       api.onResolve({filter:/\/team-context$/},()=>({path:'data',namespace:'fixture'}));
-      api.onResolve({ filter: /^(@\/contexts\/dashboard-context|next\/navigation|@\/hooks\/use-workspaces|@\/hooks\/use-inactivity|@\/components\/entities\/record-share|@\/components\/spaces\/team-label|@\/components\/team\/team-context|@\/components\/home\/home-context)$/ }, () => ({ path: 'data', namespace: 'fixture' }));
+      api.onResolve({ filter: /^(@\/contexts\/dashboard-context|@\/lib\/navigation|@\/hooks\/use-workspaces|@\/hooks\/use-inactivity|@\/components\/entities\/record-share|@\/components\/spaces\/team-label|@\/components\/team\/team-context|@\/components\/home\/home-context)$/ }, () => ({ path: 'data', namespace: 'fixture' }));
       api.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: fixture, loader: 'js', resolveDir: process.cwd() }));
     } }],
   });

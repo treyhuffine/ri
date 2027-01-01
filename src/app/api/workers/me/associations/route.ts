@@ -5,11 +5,10 @@
  * `/api/devices/associate`. The code works once, within 2 minutes.
  */
 
-import type { NextRequest } from 'next/server';
 import { createDeviceGrant } from '@/lib/db/queries';
 import { requireWorker } from '@/lib/workers/route-auth';
 
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
   const worker = requireWorker(request.headers);
   if (worker instanceof Response) return worker;
   const { grant, secret } = createDeviceGrant({

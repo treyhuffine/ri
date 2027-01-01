@@ -17,7 +17,6 @@ import { runTeamSessionAction } from '@/lib/team/session-actions';
  * trusted local CLI refuse them the way they refuse MCP.
  */
 
-import type { NextRequest } from 'next/server';
 import { runAction } from '@/lib/actions/dispatch';
 import { actorFromSessionCredential, sessionCredentialFromHeaders } from '@/lib/actions/session-credential';
 import { getRequestKey, isOnHomeMachine } from '@/lib/auth/request-key';
@@ -26,7 +25,7 @@ export const runtime = 'nodejs';
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 
-export async function POST(request: NextRequest, { params }: { params: Promise<{ name: string }> }) {
+export async function POST(request: Request, { params }: { params: Promise<{ name: string }> }) {
   const { name } = await params;
   const key = getRequestKey(request.headers);
 

@@ -63,7 +63,6 @@ function NativeImage({ src, alt, className, zoomable, fallback, onErrorChange }:
   const onLoad = () => onErrorChange?.(undefined);
   const onError = () => { setFailed(true); onErrorChange?.(reason); };
   if (zoomable) return <ZoomableImage src={src} alt={alt} onLoad={onLoad} onError={onError} />;
-  // eslint-disable-next-line @next/next/no-img-element
   return <img src={src} alt={alt} className={className} loading="lazy" decoding="async" onLoad={onLoad} onError={onError} />;
 }
 

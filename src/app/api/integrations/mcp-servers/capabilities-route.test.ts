@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fileLock } from '@integrations/engine';
 import { aesGcmSecretBox, generateSecretKey } from '@integrations/engine/crypto';
@@ -22,7 +21,7 @@ beforeEach(() => {
   mocks.store = mcpServerStore({ dir, secretBox: aesGcmSecretBox({ key: generateSecretKey() }), lock: fileLock({ dir: path.join(dir, 'locks') }) });
 });
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
-const patch = (id: string, body: unknown) => PATCH(new NextRequest(`https://app.example/api/integrations/mcp-servers/${id}`, {
+const patch = (id: string, body: unknown) => PATCH(new Request(`https://app.example/api/integrations/mcp-servers/${id}`, {
   method: 'PATCH', body: JSON.stringify(body), headers: { 'content-type': 'application/json' },
 }), { params: Promise.resolve({ id }) });
 async function changed() {

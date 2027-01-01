@@ -27,7 +27,6 @@ import { INTEGRATION_LABELS } from '@/constants/integrations';
 import { isMcpTransport, mcpNotFound, riMcpHandler, type RiMcpServer } from '@/lib/mcp/http-server';
 import { serveMcp } from '@integrations/engine/mcp';
 import type { AccountChoice, ActionOutcome } from '@integrations/engine';
-import type { NextRequest } from 'next/server';
 import { serveAccountChat } from '@/lib/server/operations/plugins/account-chat';
 import { APP_NAME } from '@/constants/app';
 import {
@@ -181,7 +180,7 @@ function buildHandler(workspaceId: string | null, sessionId: string | null, sign
  * Which chat is calling. A session on another computer is the chat its token names, as the proxy
  * verified it (P2.7). A session at home is the chat its signed credential names. Neither: none.
  */
-function callingChat(req: NextRequest): string | null {
+function callingChat(req: Request): string | null {
   const key = getRequestKey(req.headers);
   if (key?.scope === 'session') return key.sessionChatId;
   return actorFromSessionCredential(sessionCredentialFromHeaders(req.headers))?.sessionId ?? null;
@@ -201,7 +200,7 @@ function hubHandler(appId: string, signal: AbortSignal) {
   }, { name: `${APP_NAME.toLowerCase()}-hub`, version: '0.1.0', instructions: `The person's accounts and ${APP_NAME}'s own services, as they allowed for this app. Writes that reach outside ask the person: an approval_required answer means try the identical call again after they decide.` });
 }
 
-function handle(req: NextRequest): Promise<Response> {
+function handle(req: Request): Promise<Response> {
   if (!isMcpTransport(new URL(req.url).pathname.split('/').pop())) return Promise.resolve(mcpNotFound());
   const caller = getRequestKey(req.headers);
   if (caller?.scope === 'hub_app') return caller.hubAppId ? hubHandler(caller.hubAppId, req.signal)(req) : Promise.resolve(mcpNotFound());

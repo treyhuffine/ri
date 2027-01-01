@@ -83,8 +83,6 @@ async function main() {
       env: {
         ...process.env,
         [APP_ROOT_ENV]: TEST_ROOT,
-        // Isolate Next's build/dev state so we don't fight the main dev server's lock.
-        NEXT_DIST_DIR: '.next-smoke',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     },
@@ -153,21 +151,9 @@ async function main() {
     child.kill('SIGTERM');
     await sleep(300);
     if (!child.killed) child.kill('SIGKILL');
-    removeSmokeRouteTypes(repoRoot);
   }
   // The in-process DB handle and stray timers would otherwise hold the process open.
   process.exit(process.exitCode ?? 0);
-}
-
-/**
- * Next writes route types into `.next-smoke/dev/types`, and tsconfig includes
- * them. Left behind, they go stale at the next route rename and break
- * `pnpm ts` and `pnpm build` in this checkout.
- */
-function removeSmokeRouteTypes(repoRoot: string) {
-  for (const dir of [['types'], ['dev', 'types']]) {
-    fs.rmSync(path.join(repoRoot, '.next-smoke', ...dir), { recursive: true, force: true });
-  }
 }
 
 /** The token lives in `<app-root>/.config/config.json`, found through the app's own helper. */

@@ -1,11 +1,10 @@
-import { NextRequest } from 'next/server';
 import { beforeEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ owner: vi.fn(), request: vi.fn() }));
 vi.mock('@/lib/service/owner-auth', () => ({ isInstallationOwner: mocks.owner }));
 vi.mock('@/lib/service/client', () => ({ serviceRequest: mocks.request }));
 import { PATCH } from './route';
 beforeEach(() => { vi.clearAllMocks(); mocks.owner.mockReturnValue(true); mocks.request.mockResolvedValue({ policy: { channel: 'stable', auto: true, metered: true } }); });
-const request = (body: unknown) => new NextRequest('https://localhost/api/service/update/policy', { method: 'PATCH', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
+const request = (body: unknown) => new Request('https://localhost/api/service/update/policy', { method: 'PATCH', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
 
 it('refuses paired-device and other non-owner requests before contacting the controller', async () => {
   mocks.owner.mockReturnValue(false);

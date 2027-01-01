@@ -20,11 +20,10 @@ beforeEach(() => {
   root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'ri-interface-live-'));
   fs.symlinkSync(path.resolve('node_modules'), path.join(root, 'node_modules'));
   write('src/interface/contract.ts', 'export const INTERFACE_CONTRACT = 7;');
-  write('src/interface/main.tsx', `import {here} from '@/lib/navigation';import {Card} from './card';document.title=here;Object.assign(window,{start:()=><Card/>});void import('./pages/dashboard');`);
+  write('src/interface/main.tsx', `import {here} from '@/lib/here';import {Card} from './card';document.title=here;Object.assign(window,{start:()=><Card/>});void import('./pages/dashboard');`);
   write('src/interface/card.tsx', `export function Card(){return <p>Before</p>;}`);
   write('src/interface/pages/dashboard.tsx', 'export default function Dashboard(){return null;}');
-  write('src/lib/navigation/browser.tsx', `export const here='the browser’s own';`);
-  write('src/lib/navigation/index.ts', `export {useRouter as here} from 'next/navigation';`);
+  write('src/lib/here.ts', `export const here='the page';`);
 });
 afterEach(async () => {
   await live?.close();
@@ -47,9 +46,9 @@ it('tells the Home where it runs, whose it is, and what to put in the page', asy
   expect(livePort(root)).toBeNull();
 }, 60_000);
 
-it('serves the source as it is now, with the browser’s side of the navigation', async () => {
+it('serves the source as it is now', async () => {
   live = await serveInterface(root);
-  expect(await read('src/interface/main.tsx')).toContain(`${livePath(live.id)}src/lib/navigation/browser.tsx`);
+  expect(await read('src/interface/main.tsx')).toContain(`${livePath(live.id)}src/lib/here.ts`);
   expect(await read('src/interface/card.tsx')).toContain('Before');
   write('src/interface/card.tsx', `export function Card(){return <p>After</p>;}`);
   await expect.poll(() => read('src/interface/card.tsx'), { timeout: 10_000 }).toContain('After');

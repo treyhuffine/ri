@@ -151,7 +151,6 @@ describe('starting an execution on a connected device', () => {
   it("shows the laptop's worktree through the home's own routes, and says when the laptop is gone", async () => {
     const { dispatchExecutionSession } = await import('@/lib/sessions/dispatch');
     const q = await import('@/lib/db/queries');
-    const { NextRequest } = await import('next/server');
     const session = await dispatchExecutionSession({ workspaceId, deviceId, label: 'Look around' });
     await until(() => !!q.getOpenPlacement(session.executionId!)?.worktreePath, 'the worktree');
     const worktree = q.getOpenPlacement(session.executionId!)!.worktreePath!;
@@ -159,9 +158,9 @@ describe('starting an execution on a connected device', () => {
 
     const call = async (route: string, query = '') => {
       const { GET } = (await import(`@/app/api/sessions/[id]/${route}/route`)) as {
-        GET: (req: InstanceType<typeof NextRequest>, ctx: { params: Promise<{ id: string }> }) => Promise<Response>;
+        GET: (req: InstanceType<typeof Request>, ctx: { params: Promise<{ id: string }> }) => Promise<Response>;
       };
-      const res = await GET(new NextRequest(`http://127.0.0.1/api/sessions/${session.id}/${route}${query}`), {
+      const res = await GET(new Request(`http://127.0.0.1/api/sessions/${session.id}/${route}${query}`), {
         params: Promise.resolve({ id: session.id }),
       });
       return { status: res.status, body: (await res.json()) as Record<string, unknown> };
@@ -187,15 +186,14 @@ describe('starting an execution on a connected device', () => {
   it("changes the laptop's worktree through the home's own routes, never a folder at home (P3.5)", async () => {
     const { dispatchExecutionSession } = await import('@/lib/sessions/dispatch');
     const q = await import('@/lib/db/queries');
-    const { NextRequest } = await import('next/server');
     const session = await dispatchExecutionSession({ workspaceId, deviceId, label: 'Edit there' });
     await until(() => !!q.getOpenPlacement(session.executionId!)?.worktreePath, 'the worktree');
     const worktree = q.getOpenPlacement(session.executionId!)!.worktreePath!;
     const ctx = { params: Promise.resolve({ id: session.id }) };
-    type Handler = (req: InstanceType<typeof NextRequest>, c: typeof ctx) => Promise<Response>;
+    type Handler = (req: InstanceType<typeof Request>, c: typeof ctx) => Promise<Response>;
     const call = async (route: string, method: 'PUT' | 'POST' | 'DELETE', query = '', body?: unknown) => {
       const mod = (await import(`@/app/api/sessions/[id]/${route}/route`)) as Record<string, Handler>;
-      const req = new NextRequest(`http://127.0.0.1/api/sessions/${session.id}/${route}${query}`, {
+      const req = new Request(`http://127.0.0.1/api/sessions/${session.id}/${route}${query}`, {
         method,
         ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
       });
@@ -213,7 +211,7 @@ describe('starting an execution on a connected device', () => {
     const form = new FormData();
     form.append('path', 'uploads/image.bin');
     form.append('file', new Blob([uploadedBytes]), 'image.bin');
-    expect((await upload(new NextRequest(`http://127.0.0.1/api/sessions/${session.id}/file/upload`, { method: 'POST', body: form }), ctx)).status).toBe(200);
+    expect((await upload(new Request(`http://127.0.0.1/api/sessions/${session.id}/file/upload`, { method: 'POST', body: form }), ctx)).status).toBe(200);
     expect(fs.readFileSync(there('uploads/image.bin'))).toEqual(Buffer.from(uploadedBytes));
     expect(await call('dir', 'POST', '', { path: 'docs/guides' })).toMatchObject({ status: 200 });
     expect(fs.statSync(there('docs/guides')).isDirectory()).toBe(true);

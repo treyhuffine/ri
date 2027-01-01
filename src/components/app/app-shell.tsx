@@ -19,8 +19,7 @@ import type { SpacePage } from '@/lib/spaces/page';
 import { QueryProvider } from '@/providers/query-provider';
 
 /**
- * Everything around a page, in Next's interface (`src/app/layout.tsx`) and in
- * Vite's (`src/interface/interface.tsx`). One tree, so the two can't drift.
+ * Everything around a page.
  *
  * A team space is the same app with a different shell: no pairing, service
  * controls, capture or personal banners, which all reach personal routes

@@ -1741,7 +1741,7 @@ Eon is **model-agnostic**. Users bring their own API keys (direct provider keys 
 
 ### Stack
 
-- **Framework:** Next.js (App Router) with TypeScript
+- **Framework:** React and TypeScript, with Vite for the screens and Hono for the API
 - **Styling:** Tailwind CSS + shadcn/ui
 - **Database:** SQLite via better-sqlite3 (local file, no server). FTS5 for full-text keyword search. `sqlite-vec` extension for vector similarity search. The storage backend is abstracted behind repository interfaces — the app never touches SQL directly. This makes it straightforward to experiment with markdown files, Postgres, or a hybrid (SQLite for indexes/queries/embeddings, markdown for human-readable content) without changing application code.
 - **Embeddings:** `sqlite-vec` stores embeddings alongside entities in the same SQLite file. Embedding models accessed via the same provider abstraction (OpenAI `text-embedding-3-small`, Voyage, or local via Ollama `nomic-embed-text`). Embeddings power semantic search, duplicate detection, and clustering. Generated on stream promotion and updated on significant edits.
@@ -2057,7 +2057,7 @@ When tasks are delegated to AI (Stage 2), a separate **executor agent** handles 
 ### File Structure
 
 ```
-/app                              -- Next.js routes
+/app                              -- API routes
   /page.tsx                       -- Today view (deck + plan + chat)
   /projects/page.tsx              -- Projects view (filtered lens on tasks with children)
   /notes/page.tsx                 -- Notes view (browse/search all notes)

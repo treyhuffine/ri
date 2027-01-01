@@ -1,4 +1,3 @@
-import type { NextRequest } from 'next/server';
 import { reorderTaskInLane } from '@/lib/db/queries';
 import { isTaskLifecycleError, LIFECYCLE_ERROR_HTTP_STATUS } from '@/lib/tasks/lifecycle';
 
@@ -8,7 +7,7 @@ import { isTaskLifecycleError, LIFECYCLE_ERROR_HTTP_STATUS } from '@/lib/tasks/l
  * visible cards the task was dropped between (null = lane boundary). Returns the
  * new sortKey.
  */
-export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
     const body = await request.json().catch(() => ({}));

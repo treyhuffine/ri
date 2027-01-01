@@ -21,7 +21,7 @@ const ADDRESS = `
   export const useRouter = () => ({ push() {}, replace() {} });
 `;
 const STUBS: Record<string, string> = {
-  'next/navigation': ADDRESS,
+  '@/lib/navigation': ADDRESS,
   '@/components/home/home-context': `export const useHomeContext = () => ({ home: { kind: 'personal' }, capabilities: {}, viewer: {} }); export const useOptionalHomeContext = useHomeContext; export const useHomeStorageScope = () => null; export const useHomeDocumentScope = () => null;`,
   '@/components/tasks/task-surface': `export const TaskSurface = () => <p>Your tasks</p>;`,
   '@/components/notes/note-list': `export const NoteList = () => <p>Your notes</p>;`,

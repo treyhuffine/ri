@@ -12,7 +12,6 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { NextRequest } from 'next/server';
 import { getAttachmentsDir } from '@/lib/config/paths';
 import { resolveMime } from '@/lib/attachments/mime';
 import { withCompression } from '@/lib/api/compression';
@@ -29,7 +28,7 @@ const SAFE_FILENAME_RE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9]+$/;
 export const GET = withCompression(handleGET);
 
 async function handleGET(
-  request: NextRequest,
+  request: Request,
   { params }: { params: Promise<{ fileName: string }> },
 ) {
   try {
@@ -51,7 +50,7 @@ async function handleGET(
 
     // Only an HTML upload saved on this handoff can opt into the same
     // isolated document viewer as a chat artifact. Raw uploads stay inert.
-    const query = request.nextUrl.searchParams;
+    const query = new URL(request.url).searchParams;
     const handoff = query.get('handoff');
     if (handoff !== null && query.get('download') !== '1') {
       const { workResultActorFromRequest, workResultErrorResponse } = await import('@/lib/work-results/http');
@@ -68,18 +67,18 @@ async function handleGET(
       } catch (error) { return workResultErrorResponse(error); }
     }
 
-    const mime = /\.webm$/i.test(fileName) && request.nextUrl.searchParams.get('media') === 'video' ? 'video/webm' : resolveMime(null, fileName);
+    const mime = /\.webm$/i.test(fileName) && new URL(request.url).searchParams.get('media') === 'video' ? 'video/webm' : resolveMime(null, fileName);
     // A PDF opens in the browser's viewer, downloads, or draws as page
     // images, with byte ranges (src/lib/attachments/pdf-delivery.ts).
     if (mime === 'application/pdf') {
-      const name = path.basename(request.nextUrl.searchParams.get('name') || fileName).replace(/[\x00-\x1f\x7f]/g, '');
+      const name = path.basename(new URL(request.url).searchParams.get('name') || fileName).replace(/[\x00-\x1f\x7f]/g, '');
       return await pdfResponse(request, absolute, name || fileName);
     }
-    if (request.nextUrl.searchParams.get('download') === '1' || /^(audio|video)\//.test(mime)) {
-      const name = path.basename(request.nextUrl.searchParams.get('name') || fileName);
-      return await fileBytes(request, absolute, name, request.nextUrl.searchParams.get('download') === '1' ? 'application/octet-stream' : mime, request.nextUrl.searchParams.get('download') === '1');
+    if (new URL(request.url).searchParams.get('download') === '1' || /^(audio|video)\//.test(mime)) {
+      const name = path.basename(new URL(request.url).searchParams.get('name') || fileName);
+      return await fileBytes(request, absolute, name, new URL(request.url).searchParams.get('download') === '1' ? 'application/octet-stream' : mime, new URL(request.url).searchParams.get('download') === '1');
     }
-    const thumbnail = mime.startsWith('image/') && request.nextUrl.searchParams.get('thumbnail') === '1';
+    const thumbnail = mime.startsWith('image/') && new URL(request.url).searchParams.get('thumbnail') === '1';
     let bytes: Buffer;
     try {
       bytes = thumbnail ? await imageThumbnail(absolute, await imageVersion(absolute, true)) : await fs.readFile(absolute);

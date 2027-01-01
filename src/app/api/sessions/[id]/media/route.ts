@@ -1,12 +1,11 @@
-import { NextRequest } from 'next/server';
 import { previewFile } from '@/lib/files/source';
 import { fileBytes } from '@/lib/files/byte-delivery';
 import { filePreviewMime } from '@/lib/files/preview-types';
 import { isOperationError } from '@/lib/server/operation';
 
-export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const path = request.nextUrl.searchParams.get('path');
+    const path = new URL(request.url).searchParams.get('path');
     if (!path) return Response.json({ error: 'Missing path parameter' }, { status: 400 });
     const { id: sessionId } = await params;
     const file = await previewFile({ kind: 'session', sessionId, path });

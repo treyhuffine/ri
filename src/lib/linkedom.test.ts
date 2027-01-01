@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { parseHTML } from './linkedom';
 
 const ROOT = path.resolve(__dirname, '../..');
-const SOURCES = ['src', 'instrumentation.ts'];
+const SOURCES = ['src'];
 const LOADER = 'src/lib/linkedom.ts';
 /** A static import or re-export (type-only ones are erased) or a dynamic import(). */
 const IMPORT = /(?:^|\n)\s*(?:import|export)(?!\s+type\b)[^;]*?\bfrom\s*['"]linkedom(?:\/[^'"]*)?['"]|(?<!typeof\s*)\bimport\s*\(\s*['"]linkedom(?:\/[^'"]*)?['"]/;

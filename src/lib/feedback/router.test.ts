@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { startTeamProcess, type TeamProcess } from '@/test/fixtures/team-process';
@@ -84,7 +83,7 @@ it('prepares Team feedback and relays its uploads inside My Ri without copying p
   form.append('file', new File(['relayed screenshot'], 'screen.txt', { type: 'text/plain' }));
   const headers = { 'x-ri-api-key-id': 'fixture', 'x-ri-api-key-scope': 'viewer' };
   const upload = await relay(
-    new NextRequest(`http://personal.test/api/space/${connection.id}/attachments`, {
+    new Request(`http://personal.test/api/space/${connection.id}/attachments`, {
       method: 'POST',
       headers,
       body: form,
@@ -94,7 +93,7 @@ it('prepares Team feedback and relays its uploads inside My Ri without copying p
   expect(upload.status).toBe(201);
   const attachment = await upload.json();
   const response = await relay(
-    new NextRequest(
+    new Request(
       `http://personal.test/api/space/${connection.id}/trpc/feedback.preparePublicIssue`,
       {
         method: 'POST',

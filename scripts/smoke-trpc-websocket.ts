@@ -26,8 +26,7 @@ async function main() {
     websocketOnly: true, getMode: () => mode, WebSocket: WebSocket as unknown as typeof globalThis.WebSocket });
   const capabilities = await client.transport.capabilities.query(undefined, { context: { httpOnly: true } });
   assert(capabilities.websocket, 'The running Home must use the shared WebSocket server');
-  // The HTTP route has published its bundle's router. Auth failures from the
-  // instrumentation bundle must keep their structured status across that boundary.
+  // A refused connection says why, in the same shape a request's error has.
   const refused = new WebSocket(`${origin.origin.replace(/^http/, 'ws')}/api/trpc/ws?connectionParams=1`);
   try {
     const error = await new Promise<{ data: { httpStatus: number; body: unknown } }>((resolve, reject) => {

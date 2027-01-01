@@ -13,7 +13,6 @@
  */
 
 import path from 'node:path';
-import { NextRequest } from 'next/server';
 import { getChatSessionWithExecution } from '@/lib/db/queries';
 import { readAnswerOnOwner } from '@/lib/executor/owner-files';
 import {
@@ -27,14 +26,14 @@ import { sessionFileTarget } from '@/lib/sessions/session-file-target';
 import { sanitizeRelPath } from '@/lib/workspaces/read-file';
 import { agentFolderAnswer } from '@/lib/workspaces/agent-folder-operations';
 
-export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const theme = htmlPreviewTheme(request.nextUrl.searchParams.get('theme'));
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const theme = htmlPreviewTheme(new URL(request.url).searchParams.get('theme'));
   // `download=1`: the file as written, under its own name, instead of the preview.
-  const requestedPath = request.nextUrl.searchParams.get('path');
-  const download = request.nextUrl.searchParams.get('download') === '1' && requestedPath ? path.basename(requestedPath) : undefined;
+  const requestedPath = new URL(request.url).searchParams.get('path');
+  const download = new URL(request.url).searchParams.get('download') === '1' && requestedPath ? path.basename(requestedPath) : undefined;
   try {
     const { id } = await params;
-    const requested = request.nextUrl.searchParams.get('path');
+    const requested = new URL(request.url).searchParams.get('path');
     if (!requested) return htmlPreviewErrorResponse(400, 'This preview needs a file path.', theme);
     if (!HTML_FILE.test(requested)) return htmlPreviewErrorResponse(415, 'Only HTML files open in this preview.', theme);
 

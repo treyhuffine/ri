@@ -1,9 +1,9 @@
-/** The interface itself: today's components around the page its address shows, drawn without Next. */
+/** The interface itself: the app's shell around the page its address shows. */
 import { Suspense, useCallback, useEffect, type ComponentType } from 'react';
 import { toast } from 'sonner';
 import { AppShell } from '@/components/app/app-shell';
 import { HomeLoading } from '@/components/home/home-loading';
-import { NavigationProvider } from '@/lib/navigation/browser';
+import { NavigationProvider } from '@/lib/navigation';
 import { FAILED_ATTRIBUTE, START_HELP_ID, STARTED_ATTRIBUTE, type PageContext } from './page-context';
 import { routeFor, type PageModule } from './routes';
 
@@ -23,6 +23,8 @@ export const PAGES: Record<PageModule, () => Promise<{ default: ComponentType }>
   trigger: () => import('./pages/trigger'),
   pair: () => import('./pages/pair'),
   join: () => import('./pages/join'),
+  connect: () => import('./pages/connect'),
+  authorize: () => import('./pages/authorize'),
   gallery: () => import('./pages/gallery'),
   playground: () => import('./pages/playground'),
   'integrations-test': () => import('./pages/integrations-test'),

@@ -44,7 +44,7 @@ afterEach(async () => {
   await stopTeamAiWork({}, 'Fixture ended.'); await settledTeamAi(); setTeamAiRunnerForTests(null);
   await fixture.cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs();
 });
-const send = (client = member, text = 'Shared request', clientSendId = crypto.randomUUID()) => client.team.ai.send.mutate({ chatId: chat.id, clientSendId, text });
+const send = (client = member, text = 'Shared request', clientSendId: string = crypto.randomUUID()) => client.team.ai.send.mutate({ chatId: chat.id, clientSendId, text });
 const waitFor = async (count: number) => vi.waitFor(() => expect(calls).toHaveLength(count));
 const finish = (id: string, outcome: TeamTurnOutcome = { status: 'done' }) => gates.get(id)!(outcome);
 

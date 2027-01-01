@@ -1,9 +1,6 @@
-'use client';
 /**
- * The Vite interface's side of `@/lib/navigation`: the address, its history
- * and links, on the browser's own History API.
- *
- * It keeps what Next's router does wherever the interface relies on it:
+ * The address, its history and links, on the browser's own History API.
+ * What the screens rely on:
  *
  *   - `router.push`, `router.replace` and `<Link>` change the address and the page.
  *   - `history.pushState(null, '', url)` changes the address `usePathname` and
@@ -102,7 +99,7 @@ const router: Router = {
   replace: (href: string, options?: { scroll?: boolean }) => navigate(href, 'replace', options?.scroll),
   back: () => window.history.back(),
   forward: () => window.history.forward(),
-  /** Pages hold nothing the server rendered, so there's only the document itself to read again. */
+  /** The screens keep their own data current, so there's only the document itself to read again. */
   refresh: () => window.location.reload(),
   /** Every page is on the Home already. */
   prefetch: () => {},
@@ -159,7 +156,7 @@ export interface LinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>,
   href: string;
   replace?: boolean;
   scroll?: boolean;
-  /** Next loads the page ahead of a click. Here there is nothing to load ahead. */
+  /** Nothing to load ahead: every page is on the Home already. */
   prefetch?: boolean | null;
   /** Called when a click changes the page here, and not for one that opens a tab, a file or another site. */
   onNavigate?: (event: { preventDefault: () => void }) => void;

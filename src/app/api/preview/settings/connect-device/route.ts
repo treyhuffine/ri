@@ -17,7 +17,6 @@
  * `unsupported`, so the UI degrades to the API-key form with no breakage.
  */
 
-import type { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { beamdLoginDevice, beamdCheck, beamdLogout, BeamdCliError } from '@/lib/preview/beamd/cli';
 
@@ -28,7 +27,7 @@ const bodySchema = z.object({
   insecure: z.boolean().optional(),
 });
 
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
   const body = bodySchema.safeParse(await request.json().catch(() => ({})));
   const { server, insecure } = body.success ? body.data : {};
 

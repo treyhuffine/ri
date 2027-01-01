@@ -73,10 +73,10 @@ beforeAll(async () => {
       draw('chat-b');
     };
   `, [{ name: 'next-framework', setup(build) {
-    build.onResolve({ filter: /^next\/(navigation|link)$/ }, args => ({ path: args.path, namespace: 'next-framework' }));
-    build.onLoad({ filter: /.*/, namespace: 'next-framework' }, args => ({
+    build.onResolve({ filter: /^@\/lib\/navigation(\/link)?$/ }, args => ({ path: args.path, namespace: 'navigation' }));
+    build.onLoad({ filter: /.*/, namespace: 'navigation' }, args => ({
       resolveDir: process.cwd(),
-      contents: args.path === 'next/link'
+      contents: args.path === '@/lib/navigation/link'
         ? 'import {createElement} from "react";export default function Link({prefetch,replace,scroll,...props}){return createElement("a",props)}'
         : 'export const useRouter=()=>({push(){},replace(){},refresh(){}});export const useSearchParams=()=>new URLSearchParams();export const usePathname=()=>"/";',
     }));

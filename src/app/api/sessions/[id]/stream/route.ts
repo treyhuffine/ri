@@ -1,4 +1,3 @@
-import type { NextRequest } from 'next/server';
 import { openSessionFeed } from '@/lib/realtime/session-feed';
 
 export const runtime = 'nodejs';
@@ -46,7 +45,7 @@ function sse(event: string, data: unknown, id?: string): Uint8Array {
  * harmless duplicate frame that's immediately discarded.
  */
 export async function GET(
-  request: NextRequest,
+  request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id: sessionId } = await params;

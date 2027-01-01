@@ -2,7 +2,6 @@ import { ensureHostedMcpServer } from '@/lib/integrations/hosted-mcp';
 import { mcpServerStore, type McpServerStore } from '@/lib/integrations/mcp-servers';
 import { AuthConfigRequiredError, IntegrationError, fileLock, type Connection, type ConnectionStore, type ResolvedAuthConfig, type StoredConnection } from '@integrations/engine';
 import { getHostedMcpProvider, HOSTED_MCP_PROVIDERS } from '@integrations/engine/providers';
-import { NextRequest } from 'next/server';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -85,7 +84,7 @@ function connection(overrides: Partial<Connection> = {}): Connection {
 }
 
 function request(endpoint: string, body: unknown) {
-  return new NextRequest(`http://localhost:42241/api/integrations/${endpoint}`, {
+  return new Request(`http://localhost:42241/api/integrations/${endpoint}`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
   });
 }

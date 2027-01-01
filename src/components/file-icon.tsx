@@ -14,7 +14,6 @@ interface FolderIconProps extends FileIconProps {
 
 export const FileIcon = memo(function FileIcon({ name, size = 14, className }: FileIconProps) {
   return (
-    // eslint-disable-next-line @next/next/no-img-element
     <img
       src={fileIconUrl(name)}
       alt=""
@@ -32,7 +31,6 @@ export const FolderIcon = memo(function FolderIcon({
   className,
 }: FolderIconProps) {
   return (
-    // eslint-disable-next-line @next/next/no-img-element
     <img
       src={folderIconUrl(name, opened)}
       alt=""

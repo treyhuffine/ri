@@ -7,7 +7,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 
@@ -44,7 +43,7 @@ afterEach(async () => {
 
 async function tree(): Promise<{ status: number; paths: string[]; entries: { path: string; status?: string }[] }> {
   const { GET } = await import('./route');
-  const res = await GET(new NextRequest(`http://ri.local/api/sessions/${chatId}/tree`), { params: Promise.resolve({ id: chatId }) });
+  const res = await GET(new Request(`http://ri.local/api/sessions/${chatId}/tree`), { params: Promise.resolve({ id: chatId }) });
   const body = (await res.json()) as { entries: { path: string; status?: string }[] };
   return { status: res.status, entries: body.entries, paths: body.entries.map((e) => e.path).sort() };
 }
@@ -75,12 +74,12 @@ it('lists a folder that became a repository after the agent was added, with its 
 it('opens and saves a file in the folder', async () => {
   const { GET, PUT } = await import('../file/route');
   const url = `http://ri.local/api/sessions/${chatId}/file?path=src/main.ts`;
-  const read = await GET(new NextRequest(url), { params: Promise.resolve({ id: chatId }) });
+  const read = await GET(new Request(url), { params: Promise.resolve({ id: chatId }) });
   expect(read.status).toBe(200);
   expect(((await read.json()) as { content: string }).content).toBe('export {};\n');
 
   const saved = await PUT(
-    new NextRequest(url, { method: 'PUT', body: JSON.stringify({ content: 'export const ready = true;\n' }), headers: { 'content-type': 'application/json' } }),
+    new Request(url, { method: 'PUT', body: JSON.stringify({ content: 'export const ready = true;\n' }), headers: { 'content-type': 'application/json' } }),
     { params: Promise.resolve({ id: chatId }) },
   );
   expect(saved.status).toBe(200);

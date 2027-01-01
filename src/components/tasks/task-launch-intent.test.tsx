@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 import type { StartWithAgentButton } from './start-with-agent-button';
 const mocks = vi.hoisted(() => ({ prepare: vi.fn(), discard: vi.fn(), replace: vi.fn(), taskId: 'remote-task', button: null as ComponentProps<typeof StartWithAgentButton> | null }));
-vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams({ workTeam: 'team', workTask: mocks.taskId }), useRouter: () => ({ replace: mocks.replace }) }));
+vi.mock('@/lib/navigation', () => ({ useSearchParams: () => new URLSearchParams({ workTeam: 'team', workTask: mocks.taskId }), useRouter: () => ({ replace: mocks.replace }) }));
 vi.mock('@/hooks/use-tasks', () => ({ useTask: () => ({}) }));
 vi.mock('@/lib/spaces/my-ri-client', () => ({ myRiClient: { spaces: { prepareAgentTask: { mutate: mocks.prepare }, discardPreparedAgentTask: { mutate: mocks.discard } } } }));
 vi.mock('./start-with-agent-button', () => ({ StartWithAgentButton: (props: ComponentProps<typeof StartWithAgentButton>) => { mocks.button = props; return createElement('span', null, props.task.id); } }));

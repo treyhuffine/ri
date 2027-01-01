@@ -6,7 +6,6 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { NextRequest } from 'next/server';
 import { afterEach, expect, it } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { MAX_PREVIEW_BYTES } from '@/lib/workspaces/read-file';
@@ -46,7 +45,7 @@ async function setup() {
     url.searchParams.set('path', requested);
     if (opts.theme) url.searchParams.set('theme', opts.theme);
     if (opts.download) url.searchParams.set('download', '1');
-    const response = await GET(new NextRequest(url), { params: Promise.resolve({ id: opts.id ?? session.id }) });
+    const response = await GET(new Request(url), { params: Promise.resolve({ id: opts.id ?? session.id }) });
     return { status: response.status, headers: response.headers, body: Buffer.from(await response.arrayBuffer()).toString('utf8') };
   };
   return { q, folder, outside, execution, session, reply, get };

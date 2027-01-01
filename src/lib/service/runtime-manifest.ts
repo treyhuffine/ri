@@ -43,7 +43,7 @@ function inventory(root: string): RuntimeFile[] {
   const files: RuntimeFile[] = [];
   const physicalRoot = fs.realpathSync.native(root);
   function walk(relative: string) {
-    // Next's image/data cache is writable state, kept outside release files.
+    // A release from before Ri left Next: its cache is writable state, kept outside release files.
     if (relative === 'server/.next-desktop/cache') return;
     const absolute = path.join(/* turbopackIgnore: true */ root, relative);
     const stat = fs.lstatSync(/* turbopackIgnore: true */ absolute);

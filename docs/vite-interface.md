@@ -1,21 +1,19 @@
-# The Vite interface
+# Ri's screens
 
-Ri's screens are built twice for now: by Vite, which every browser gets, and by Next.js, which drew them before and is a choice away. Both draw the same React components from `src/components`. It takes four steps to leave Next.js:
+Vite builds Ri's screens from the React components in `src/components`, and the Home's own server sends them (`src/service`). Ri left Next.js in four steps, which are done:
 
-1. Done: the Vite interface beside Next's, off by default.
-2. Done: the owner of a Home can use an interface of their own ("Your own version" below).
-3. Done: Vite is the standard interface, and Next's is the previous one.
-4. Next.js goes, and with it the second build.
+1. The Vite interface beside Next's, off by default.
+2. The owner of a Home can use an interface of their own ("Your own version" below).
+3. Vite became the standard interface.
+4. Next.js went, and Hono took over the API (`src/service/api.ts`, "The server" below).
 
 The API, the database, agents and the desktop app don't change with the interface.
 
 ## Choosing it
 
-`/interface` lists the interfaces and says which one this browser shows. Choosing sets one cookie, `ri_interface`, for that browser and loads the page again. It's a plain page the Home's server writes. It needs no build, so it works when an interface draws nothing, and the message a broken page shows leads there.
+There's the standard interface, and any versions of the owner's own. `/interface` lists them and says which one this browser shows. Choosing sets one cookie, `ri_interface`, for that browser and loads the page again. It's a plain page the Home's server writes. It needs no build, so it works when an interface draws nothing, and the message a broken page shows leads there.
 
-**Settings**, **General**, **Interface** offers the standard interface and the person's own versions, and the command **Choose interface** (⌘K, Commands) leads there. The previous one is for when something is wrong with the standard one, so it's chosen on `/interface` and Settings lists it only where it's in use.
-
-The server answers a page request with the Vite document, unless the cookie says `next`. Everything else is still Next's: `/api`, `/_next`, public files, `/connect`, `/oauth/authorize`, and any address that isn't a page. A checkout with no Vite build answers every page with Next, whatever the cookie says. A release can't be packaged without one (`desktop/package-files.mjs`).
+**Settings**, **General**, **Interface** offers the same list, and the command **Choose interface** (⌘K, Commands) leads there.
 
 ## Your own version
 
@@ -58,13 +56,13 @@ The app asks each page whether anything is unsaved before it closes or leaves it
 | --- | --- |
 | `src/interface/routes.ts` | Which page an address shows. The server and the browser both read it. |
 | `src/interface/main.tsx` | Starts the app in a browser. |
-| `src/interface/interface.tsx` | The app: the same `AppShell` as Next's layout, around the page. |
+| `src/interface/interface.tsx` | The app: `AppShell` around the page. |
 | `src/interface/outlines.ts` | Which outline a page shows first, and the address each is drawn from. |
 | `src/interface/draw-outlines.tsx` | Draws them. Only the build runs it. |
 | `src/interface/pages/` | One small module per page, so each is its own download. |
-| `src/lib/navigation/` | Links and the address. `index.ts` and `link.ts` are Next's. The Vite build swaps both for `browser.tsx`, which does the same on the browser's History API. |
-| `src/lib/home/document-context.ts` | What the Home already knows when it answers a page: whose data it is and who is looking. Both interfaces get it from here. |
-| `src/service/interface.ts` | Serves `/interface`, the build's files and the page documents, in front of Next. |
+| `src/lib/navigation/` | Links and the address, on the browser's History API. |
+| `src/lib/home/document-context.ts` | What the Home already knows when it answers a page: whose data it is and who is looking. |
+| `src/service/interface.ts` | Serves `/interface`, the build's files and the page documents. |
 | `src/service/interface-page.ts` | What the Home draws itself: `/interface`, and the message when a page can't start. |
 | `src/service/interfaces-router.ts` | The list for Settings (`src/components/settings/interface-setting.tsx`). |
 | `src/service/own-interface.ts` | The owner's own versions: the list, what each has to show, and the way through to a live server. |
@@ -72,25 +70,25 @@ The app asks each page whether anything is unsaved before it closes or leaves it
 | `scripts/build-interface.mjs` | The build. |
 | `scripts/dev-interface.mjs` | The live server. |
 
-## Writing components for both
+## Adding a page
 
-- Import `useRouter`, `usePathname`, `useSearchParams` and `useParams` from `@/lib/navigation`, and `Link` from `@/lib/navigation/link`. Load a component later with `lazyComponent` (`@/lib/lazy-component`). Lint rejects Next's own.
-- A new page in `src/app` needs a row in `INTERFACE_PAGES` and a module in `src/interface/pages`. `routes.test.ts` fails without them.
-- A component that imports server code fails the Vite build, which names the import.
+A page is a row in `INTERFACE_PAGES` (`src/interface/routes.ts`) and a module in `src/interface/pages`. `routes.test.ts` checks that they match. A component that imports server code fails the build, which names the import. Load a component later with `lazyComponent` (`@/lib/lazy-component`).
 
 ## Building it
 
-`pnpm interface:build` takes a few seconds. `pnpm build` and `pnpm desktop:build` run it too, so every release has it. A build goes in `dist/interface/<hash of its files>/`, and `dist/interface/current` names the newest. The server reads that once when it starts, as Next reads its own build, so restart it to serve a new one. Two earlier builds stay in a checkout for tabs still open on them. A release ships only the current one.
+`pnpm interface:build` takes a few seconds. `pnpm build` and `pnpm desktop:build` run it too. A release can't be packaged without it (`desktop/package-files.mjs`), and a server without one says to build it. A build goes in `dist/interface/<hash of its files>/`, and `dist/interface/current` names the newest. The server reads that once when it starts, so restart it to serve a new one. Two earlier builds stay in a checkout for tabs still open on them. A release ships only the current one.
 
-`pnpm dev` still runs Next's dev server, and its pages are Next's so an edit shows as it's saved. To edit the Vite interface live, add the checkout as a version of your own and run `pnpm interface:dev` in it.
+Each page is its own download. The chat isn't split from the first one, because that made opening a chat slower.
+
+`pnpm dev` builds nothing. It runs the live server above for the checkout's own screens, so an edit shows as it's saved, and starts the Home's server again when a file it has loaded changes (`scripts/serve.ts`).
 
 ## The first half second
 
-A page shows its outline before its scripts have loaded: the rail, the headings and the buttons, with their real labels and gray lines where the content will be. Next draws that on the server for every request. The Vite interface draws it once, when it's built, with the same components (`draw-outlines.tsx`), and the server puts it in the document. It's the same for everyone, so it has nobody's data in it, and it costs a page load nothing.
+A page shows its outline before its scripts have loaded: the rail, the headings and the buttons, with their real labels and gray lines where the content will be. The build draws it once, with the same components (`draw-outlines.tsx`), and the server puts it in the document. It's the same for everyone, so it has nobody's data in it, and it costs a page load nothing.
 
 - Each outline is an HTML file in the build, named in `outlines.ts` with the address it's drawn from. `outlineFor` picks one from the address asked for. A view that looks different while it loads gets a line in both.
 - Someone the Home doesn't know gets the plain gray frame where the page waits to hear who is looking.
-- An outline can't say anything from the day of the build. The form for a new schedule shows the next dates it would run, so it starts empty. So do a team's own pages, as they do in Next.
+- An outline can't say anything from the day of the build. The form for a new schedule shows the next dates it would run, so it starts empty. So do a team's own pages.
 - The page replaces the outline when its own file has loaded, all at once, so nothing moves. `main.tsx` loads the first page before it draws for that reason.
 - A page whose outline can't be drawn starts empty and works as usual. The build says which, and `outlines.test.ts` fails.
 - A live server's pages start empty, since nothing is built.
@@ -98,3 +96,29 @@ A page shows its outline before its scripts have loaded: the rail, the headings 
 ## When it can't start
 
 If a script or stylesheet doesn't load, or nothing has drawn after 20 seconds, the document itself offers to try again or go to `/interface`. That message is outside React, so it also shows when React stops.
+
+## The server
+
+One Node server answers everything. `src/service/http-server.ts` decides whether a request gets in (an update in progress, the app's WebSocket), and `site.ts` answers it:
+
+| Address | Answered by |
+| --- | --- |
+| `/api/…` and `/.well-known/…` | `api.ts`. Hono takes the request to the file that answers its address, past the sign-in rules in `src/proxy.ts`. |
+| `/interface`, `/_interface/…` and pages | `interface.ts` |
+| A file in `public/` | `site.ts` |
+
+An API file is `src/app/<address>/route.ts`, with a part of the address in brackets when it varies. It exports a function for each method it takes, which gets the request and those parts:
+
+```ts
+// src/app/api/tasks/[id]/route.ts
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  return Response.json(getTask(id));
+}
+```
+
+`src/service/api-routes.ts` lists those files. `pnpm dev` keeps it up to date, and `pnpm api:routes` writes it once. A test fails while it's stale. Cookies go through `src/lib/auth/cookies.ts`.
+
+What the Home does as its server starts is in `startup.ts`.
+
+A release from before Ri left Next.js still works on the same Home, so going back to one does too. Ri tells it where its own build is (`EARLIER_RELEASE_ENV` in `src/lib/service/runtime.ts`).

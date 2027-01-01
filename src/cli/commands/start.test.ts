@@ -41,7 +41,7 @@ vi.mock('@/lib/service/keep-running', async (original) => ({
 }));
 vi.mock('../lib/server', () => ({
   isOurServerRunning: mocks.isServerRunning,
-  startNextServer: mocks.startServer,
+  startServer: mocks.startServer,
   waitForServer: async () => {},
 }));
 vi.mock('get-port', () => ({ default: async () => 43123 }));

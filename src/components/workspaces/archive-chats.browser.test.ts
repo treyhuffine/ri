@@ -116,7 +116,7 @@ beforeAll(async () => {
     plugins: [{ name: 'fixture', setup(api) {
       api.onResolve({ filter: /^@\/contexts\/dashboard-context$/ }, () => ({ path: 'dashboard', namespace: 'fixture' }));
       api.onResolve({ filter: /^@\/lib\/api\/sessions$/ }, () => ({ path: 'sessions', namespace: 'fixture' }));
-      api.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'fixture' }));
+      api.onResolve({ filter: /^@\/lib\/navigation$/ }, () => ({ path: 'navigation', namespace: 'fixture' }));
       api.onLoad({ filter: /.*/, namespace: 'fixture' }, (args) => ({ loader: 'tsx', resolveDir: process.cwd(), contents: args.path === 'dashboard' ? `
         import {useSyncExternalStore} from 'react';
         const listeners=new Set();

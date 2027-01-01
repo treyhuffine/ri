@@ -1,5 +1,5 @@
-/** Exercise the actual Next development server behind the desktop controller.
- * Separate from packaged acceptance: a remote dev viewer never boots Next dev.
+/** Exercise the live development server (scripts/serve.ts dev) behind the desktop controller.
+ * Separate from packaged acceptance: a remote dev viewer never starts one.
  * All Home, credentials and installation state live in a disposable directory.
  */
 import assert from 'node:assert/strict';
@@ -25,7 +25,7 @@ assert(fixtureModes.length <= 1 && fixtureModes.every(mode => ['--retired-create
   'Use no arguments, --retired-create-only, or --retired-create-drop');
 const retiredMode = fixtureModes[0];
 const temporary = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ri-desktop-dev-')));
-const env: NodeJS.ProcessEnv = { ...fixtureEnvironment(process.env, { temporary }), NODE_ENV: 'development', RI_DESKTOP_MODE: 'development', NEXT_DIST_DIR: '.next-desktop-dev' };
+const env: NodeJS.ProcessEnv = { ...fixtureEnvironment(process.env, { temporary }), NODE_ENV: 'development', RI_DESKTOP_MODE: 'development' };
 // Prevent source .env files from restoring account credentials in this fixture.
 for (const name of ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GROQ_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CODEX_API_KEY', 'BEAMD_API_KEY']) env[name] = '';
 for (const name of Object.keys(process.env)) delete process.env[name];
@@ -137,7 +137,7 @@ async function main() {
     assert(/;\s*HttpOnly(?:;|$)/i.test(cookie) && /;\s*Secure(?:;|$)/i.test(cookie), 'The session cookie must be HttpOnly and Secure');
     console.info('Passed: real POST /api/session accepts the desktop credential and returns a secure session cookie');
     assert.equal((await request('/api/version')).status, 200);
-    console.info('Passed: development proxy and authenticated API compile and respond');
+    console.info('Passed: the development server and its authenticated API respond');
     // A new home opens straight on the dashboard: no setup wizard in front of
     // it (docs/main-chat-onboarding.md). The old route still lands home.
     const page = await request('/');
@@ -146,7 +146,7 @@ async function main() {
     const legacy = await request('/welcome');
     assert.equal(legacy.status, 307);
     assert.equal(legacy.location, '/');
-    console.info('Passed: the actual Next development UI compiles and renders');
+    console.info('Passed: the development screens are served');
   } catch (error) {
     console.error(`Development service log: ${log}`);
     if (fs.existsSync(log)) console.error(redactServiceLine(fs.readFileSync(log, 'utf8').slice(-16_384), sessionToken ? [sessionToken] : [])
