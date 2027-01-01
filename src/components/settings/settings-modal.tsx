@@ -9,6 +9,7 @@ import {
   openSettings,
   closeSettings,
   setSettingsSection,
+  settingsInAddress,
   consumeAutoLand,
 } from './settings-store';
 import { getSection, DEFAULT_SECTION, type SectionId, sectionFromParam } from './settings-sections';
@@ -129,14 +130,7 @@ export function SettingsModal() {
   // holds `settings` or `plugin` (`active-view.ts`), so a link or reload that
   // opens Settings over an app doesn't hand them to the app.
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (open) params.set('settings', section);
-    else params.delete('settings');
-    if (open && section === 'plugins' && anchor) params.set('plugin', anchor);
-    else params.delete('plugin');
-    const qs = params.toString();
-    const url = window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash;
-    window.history.replaceState(window.history.state, '', url);
+    settingsInAddress(open ? { section, anchor } : null);
   }, [open, section, anchor]);
 
   return (

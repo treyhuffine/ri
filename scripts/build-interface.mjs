@@ -4,7 +4,7 @@
  * its own, so a tab opened on one keeps loading its own files after the next.
  * `dist/interface/current` names the one a Home that starts now serves.
  *
- *   node scripts/build-interface.mjs      (pnpm interface:build)
+ *   node scripts/build-interface.mjs [checkout]      (pnpm interface:build)
  *
  * Plain Node runs it, not tsx: Vite copies some of its own functions into the
  * interface, and tsx rewrites them into ones that fail in a browser.
@@ -196,7 +196,9 @@ const invoked = (() => {
   try { return import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1] ?? '')).href; } catch { return false; }
 })();
 if (invoked) {
-  buildInterface().then(
+  // Vite believes this over the mode it's given, and the live server and an agent's shell can have another value.
+  process.env.NODE_ENV = 'production';
+  buildInterface(process.argv[2]).then(
     ({ id, files }) => console.info(`Vite interface ${id} built: ${files} files.`),
     error => { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; },
   );

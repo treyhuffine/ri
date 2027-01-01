@@ -11,20 +11,20 @@ The API, the database, agents and the desktop app don't change with the interfac
 
 ## Choosing it
 
-**Settings**, **General**, **Interface** lists the interfaces and says which one this browser shows. The command **Choose interface** (⌘K, Commands) leads there. Choosing sets one cookie, `ri_interface`, for that browser and loads the same page again.
+`/interface` lists the interfaces and says which one this browser shows. Choosing sets one cookie, `ri_interface`, for that browser and loads the page again. It's a plain page the Home's server writes. It needs no build, so it works when an interface draws nothing, and the message a broken page shows leads there.
 
-`/interface` offers the same choice on a plain page the Home's server writes. It needs no build, so it works when an interface draws nothing, and the message a broken page shows leads there.
+**Settings**, **General**, **Interface** offers the standard interface and the person's own versions, and the command **Choose interface** (⌘K, Commands) leads there. The trial is for testing, so it's chosen on `/interface` and Settings lists it only where it's in use.
 
 With the cookie set, the server answers a page request with the Vite document. Everything else is still Next's: `/api`, `/_next`, public files, `/connect`, `/oauth/authorize`, and any address that isn't a page. A Home with no Vite build answers every page with Next, whatever the cookie says.
 
 ## Your own version
 
-The owner of a Home can use an interface from another folder on the Home's computer, usually a checkout of Ri that an agent works in. They add the folder once, and it's listed under its own name in every browser signed in as them. The cookie then holds that version's id instead of `vite`.
+The owner of a Home can use an interface from another folder on the Home's computer, usually a checkout of Ri that an agent works in. **Make your own version** in Settings puts a request for one in the main chat's message box, for the person to finish and send. They add the folder once, and it's listed under its own name in every browser signed in as them. The cookie then holds that version's id instead of `vite`.
 
 The Home still writes every page, checks every sign-in and answers every request. The folder only supplies the scripts and styles. It shows, in this order:
 
 1. **The live server**, while `pnpm interface:dev` runs in the folder. A save shows at once, with the page's state kept.
-2. **The folder's last build**, from `pnpm interface:build`. A new build shows on the next page load.
+2. **The folder's last build.** The live server makes one each time edits pause, and `pnpm interface:build` makes one on its own. A new build shows on the next page load.
 3. **Neither.** The Home opens its own Vite build, with a message that says why. An installation with no Vite build opens the standard interface.
 
 A version that was removed from the list, or a browser that isn't signed in as the owner, gets the standard interface.
@@ -35,6 +35,7 @@ A version that was removed from the list, or a browser that isn't signed in as t
 
 - The id comes from the folder's path. `ownId` in `own-interface.ts` and in `dev-interface.mjs` have to agree, and `dev-interface.test.ts` checks that.
 - Vite sends source files as they are, about 75 MB for the first page. The Home compresses them to about 24 MB. Later loads ask only for what changed.
+- It builds the folder 3 seconds after the last edit and once more as it stops, so a version outlives it. A build that fails leaves the last one, and the error is in the server's log.
 - Vite's full-screen error page is off, because someone is using Ri while the code changes. A file that doesn't compile leaves the screen as it was, and the error is in the server's log.
 
 ### Whose it is
