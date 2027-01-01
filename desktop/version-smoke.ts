@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { Request, WebSocketRoute } from 'playwright-core';
 import { acceptance, api, bounded, eventually, hydrated, type AcceptanceFixture } from './acceptance-fixture';
 import { API_PROTOCOL, apiCompatibilityIssue } from '../src/lib/releases/api-contract';
-import { noteTitleField, openNoteChat } from './renderer-locators';
+import { openedNoteTitle, openNoteChat } from './renderer-locators';
 
 async function openCapture(fixture: AcceptanceFixture) {
   await bounded(fixture.app!.evaluate(({ Menu, BrowserWindow }) => {
@@ -75,11 +75,7 @@ void acceptance('version-smoke', async fixture => {
     else await route.continue();
   });
   await fixture.navigate(`/note/${note.id}`);
-  const title = noteTitleField(page);
-  await title.waitFor();
-  // Tiptap focuses the body after mount. Do not race that deferred autofocus
-  // while Playwright is inserting into the separate title textarea.
-  await page.waitForFunction(() => document.activeElement?.classList.contains('rich-editor-body'));
+  const title = await openedNoteTitle(page);
   const composer = await openNoteChat(page);
   const retainedTitle = 'An edit retained across an incompatible Home update';
   assert(sockets.size > 0, 'The note view opened no Home WebSocket to drop');

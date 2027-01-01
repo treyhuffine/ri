@@ -18,7 +18,7 @@ import { viewerExit } from './viewer-exit';
 import { installTerminalCommand, removeTerminalCommand } from './cli-install';
 import { isProcessAlive, readServerRuntime } from '../src/lib/server-runtime/record';
 import { stopService } from '../src/lib/service/client';
-import { noteTitleField } from './renderer-locators';
+import { noteTitleField, openedNoteTitle } from './renderer-locators';
 
 const repo = path.resolve(__dirname, '..');
 const artifacts = path.join(repo, '.electron-demo');
@@ -218,8 +218,7 @@ try {
     const editor = page.getByRole('button', { name: /document|editor/i });
     if (await editor.count()) await editor.first().click();
   }
-  await title.waitFor();
-  await title.fill('Last keystrokes survive immediate quit');
+  await (await openedNoteTitle(page)).fill('Last keystrokes survive immediate quit');
   const runtime = readServerRuntime();
   assert(runtime, 'The demo did not publish its managed server record');
   console.info('[smoke] Quitting immediately after an edit');
