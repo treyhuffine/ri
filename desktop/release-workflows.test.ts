@@ -288,10 +288,11 @@ describe('alpha.yml', () => {
     expect(workflow.on.schedule).toEqual([{ cron: '47 3 * * *' }]);
     expect(workflow.concurrency).toEqual({ group: 'alpha-${{ github.ref }}', 'cancel-in-progress': false });
     const planner = steps(alpha, 'targets').find(step => step.id === 'select')!;
-    expect(planner).toMatchObject({ run: 'node desktop/alpha-plan.mjs', env: { GH_TOKEN: '${{ github.token }}' } });
+    expect(planner).toMatchObject({ run: 'node desktop/alpha-plan.mjs', env: { GH_TOKEN: '${{ github.token }}', NIGHTLY: "${{ github.event_name == 'schedule' || inputs.nightly }}" } });
+    expect(alpha.on.workflow_dispatch!.inputs.nightly).toMatchObject({ type: 'boolean', default: false });
     expect(alpha.jobs.build.if).toBe("needs.targets.outputs.needed == 'true'");
     expect(alpha.jobs.publish.needs).toEqual(['targets', 'build']);
-    expect(alpha.jobs.publish.if).toContain("github.event_name == 'schedule' && needs.build.result == 'success'");
+    expect(alpha.jobs.publish.if).toContain("needs.targets.outputs.nightly_version != '' && needs.build.result == 'success'");
     expect(alpha.jobs.publish.if).toContain("needs.targets.outputs.needed == 'true'");
     expect(alpha.jobs.publish.if).toContain("github.ref == 'refs/heads/main'");
     expect(alpha.jobs.build['timeout-minutes']).toBe("${{ needs.targets.outputs.installer_checks == 'true' && 240 || 150 }}");

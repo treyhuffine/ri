@@ -145,7 +145,7 @@ else if(args[0]==='release'&&args[2]==='nightly'){
   const run = (env: Record<string, string> = {}, failed?: string) => {
     const result = spawnSync(process.execPath, [path.resolve(__dirname, 'alpha-release.mjs'), root], {
       encoding: 'utf8', env: { ...process.env, PATH: `${path.join(root, 'bin')}${path.delimiter}${process.env.PATH}`, GH_TOKEN: 'test',
-        GITHUB_REPOSITORY: 'example/ri', GITHUB_SERVER_URL: 'https://github.com', GITHUB_SHA: NEW, GITHUB_RUN_ID: '9', GITHUB_RUN_NUMBER: '9', GITHUB_EVENT_NAME: 'schedule', GITHUB_REF: 'refs/heads/main', RI_NIGHTLY_VERSION: VERSION,
+        GITHUB_REPOSITORY: 'example/ri', GITHUB_SERVER_URL: 'https://github.com', GITHUB_SHA: NEW, GITHUB_RUN_ID: '9', GITHUB_RUN_NUMBER: '9', GITHUB_REF: 'refs/heads/main', RI_NIGHTLY_VERSION: VERSION,
         GITHUB_OUTPUT: path.join(root, 'output'), RI_ALPHA_INSTALLER_CHECKS: 'true', MOCK_RELEASE: path.join(root, 'release.json'), API_LOG: path.join(root, 'api'),
         MOCK_CHECKS: JSON.stringify({ workflow_runs: [{ head_sha: NEW, head_branch: 'main', event: 'push', status: 'completed', conclusion: 'success' }] }),
         MOCK_JOBS: JSON.stringify({ jobs: PLATFORMS.map(({ target }) => ({ name: `Nightly ${target}`, conclusion: target === failed ? 'failure' : 'success' })) }), ...env },
@@ -171,11 +171,11 @@ else if(args[0]==='release'&&args[2]==='nightly'){
     expect(result.release.body).toContain('replaces your normal Ri and uses your real data');
   });
 
-  it.each(['failed installer', 'disabled checks', 'wrong commit', 'wrong version', 'manual run', 'branch', 'unpassed Checks'])('leaves the existing release untouched for a nightly with %s', failure => {
+  it.each(['failed installer', 'disabled checks', 'wrong commit', 'wrong version', 'no nightly version', 'branch', 'unpassed Checks'])('leaves the existing release untouched for a nightly with %s', failure => {
     if (failure === 'wrong commit') fs.writeFileSync(path.join(root, PLATFORMS[0].artifact, 'build.json'), JSON.stringify({ commit: OLD, builtAt: '2026-11-19T10:00:00Z' }));
     if (failure === 'wrong version') fs.writeFileSync(path.join(root, PLATFORMS[0].artifact, 'build.json'), JSON.stringify({ commit: NEW, version: '0.1.11' }));
     const overrides: Record<string, Record<string, string>> = {
-      'disabled checks': { RI_ALPHA_INSTALLER_CHECKS: 'false' }, 'manual run': { GITHUB_EVENT_NAME: 'workflow_dispatch' },
+      'disabled checks': { RI_ALPHA_INSTALLER_CHECKS: 'false' }, 'no nightly version': { RI_NIGHTLY_VERSION: '' },
       branch: { GITHUB_REF: 'refs/heads/feature' }, 'unpassed Checks': { MOCK_CHECKS: JSON.stringify({ workflow_runs: [] }) },
     };
     const result = run(overrides[failure] ?? {}, failure === 'failed installer' ? 'windows-x64' : undefined);
