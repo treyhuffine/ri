@@ -24,16 +24,21 @@ the list the website reads (docs/publishing.md, "Downloads for the website").
 
 **Ri Nightly** runs every day at **03:47 UTC**, away from the top of
 an hour and ahead of the separate 07:23 UTC packaged desktop check. GitHub may
-delay scheduled runs. The schedule takes effect only after this workflow is
+delay scheduled runs, by many hours on this repository. The schedule takes effect only after this workflow is
 on the default branch.
+
+To publish one without waiting, start it by hand:
+`gh workflow run alpha.yml -f nightly=true`. It runs from `main` and is held to
+everything below, exactly as a scheduled one is. If it publishes, that day's
+scheduled run finds nothing new to build, unless `main` has moved.
 
 The planner requires a successful **Checks** push run for the exact `main`
 commit. It skips native runners when every published installer for that
 commit already passed lifecycle checks, its files are present, and its publishing
 run completed successfully. Missing, older, and unchecked files
-are tried again on the next night. A manual run can still rebuild a commit.
+are tried again on the next night. A manual run without `nightly` can still rebuild a commit.
 
-Every scheduled run builds all five targets and enables the real installer
+Every nightly builds all five targets and enables the real installer
 checks below. It publishes only if all five jobs pass. If an installer job fails or is
 cancelled, publishing does not start and the previous preview stays in place. The release stays a GitHub
 pre-release, is never marked latest, and adds no Nightly update feed.
@@ -66,8 +71,8 @@ runtime payload, not an always-on headless installation. The installer is under
 `desktop/`. GitHub requires sign-in to download Actions artifacts, even from a
 public repository. Artifacts expire after 14 days.
 
-This workflow always uses `--share`: unsigned Linux and Windows installers. Only scheduled Mac and Linux nightlies
-include the normal trusted release feed. Manual builds carry no feed. On macOS it signs with the Developer ID and notarizes once the
+This workflow always uses `--share`: unsigned Linux and Windows installers. Only Mac and Linux nightlies
+include the normal trusted release feed. Other manual builds carry no feed. On macOS it signs with the Developer ID and notarizes once the
 Apple secrets exist (docs/publishing.md, "The first release", step 3), then
 checks the result with `codesign --verify --deep --strict`, `spctl --assess`
 and `xcrun stapler validate` before uploading (`desktop/mac-signing.sh`).
@@ -96,11 +101,11 @@ A stuck run can be looked up with `xcrun notarytool info <id>`.
 
 ## Versions and installation
 
-Only scheduled builds set a nightly version. With source version `0.1.11`, a
+Only nightlies, scheduled or started by hand, set a nightly version. With source version `0.1.11`, a
 nightly is `0.1.12-nightly.<UTC date>.<workflow run number>`, for example
 `0.1.12-nightly.20270101.9`. The planner chooses one version for every target.
 The shell, runtime, build record, release notes, and download manifest carry it.
-It sorts above `0.1.11` and below `0.1.12`. Manual builds and normal releases
+It sorts above `0.1.11` and below `0.1.12`. Other manual builds and normal releases
 keep their source version. Nightly filenames leave the version out.
 
 Ri Nightly has the same app identity, service, and Home as normal Ri. Installing
@@ -115,11 +120,11 @@ as normal releases, defaulting to Stable. Windows keeps manual updates.
 
 ## The rolling Nightly release
 
-Only a scheduled run from `main` ends with **Publish Ri Nightly**
+Only a nightly from `main`, scheduled or started with `nightly`, ends with **Publish Ri Nightly**
 (`desktop/alpha-release.mjs`). Before any public write, the publisher requires
 all five successful installer jobs, enabled lifecycle checks, a passed Checks
 push run for the exact commit, and matching versions and commits in build.json.
-Manual runs, including main, retests, and signing checks publish nothing.
+Other manual runs, including main, retests, and signing checks publish nothing.
 
 Publishing moves the `nightly` tag to the built commit and replaces all seven
 installers under the fixed names above. It writes SHA256SUMS and downloads.json,

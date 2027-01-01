@@ -117,7 +117,7 @@ export function releaseNotes({ builds, commit, server, repo, tag }) {
     '',
     '**Linux.** Make the AppImage executable with `chmod +x Ri-Nightly-linux-x64.AppImage`, then open it. On Ubuntu or Debian you can install the package instead with `sudo apt install ./Ri-Nightly-linux-x64.deb`. ARM computers use the arm64 files.',
     '',
-    'Scheduled previews are published only after Checks and installer tests pass on all five targets. The commit, date, and run above identify the exact build.',
+    'Nightlies are published only after Checks and installer tests pass on all five targets. The commit, date, and run above identify the exact build.',
     '',
     '**Back up before installing.** Ri Nightly replaces your normal Ri and uses your real data, including chats, agents, and sign-ins. An older version may not open data a newer one has changed. See [Backups](https://ri.app/docs/guides/backups).',
     '',
@@ -175,7 +175,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(proces
   if (!repo || !commit || !run || !number) throw new Error('Run this in the alpha workflow, which sets GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_RUN_ID and GITHUB_RUN_NUMBER');
   const { jobs } = JSON.parse(gh('api', `repos/${repo}/actions/runs/${run}/jobs?filter=latest&per_page=100`));
   const passed = passedPlatforms(jobs);
-  if (process.env.GITHUB_EVENT_NAME !== 'schedule' || process.env.GITHUB_REF !== 'refs/heads/main' || passed.length !== PLATFORMS.length || process.env.RI_ALPHA_INSTALLER_CHECKS !== 'true') {
+  if (process.env.GITHUB_REF !== 'refs/heads/main' || passed.length !== PLATFORMS.length || process.env.RI_ALPHA_INSTALLER_CHECKS !== 'true') {
     throw new Error('Nightly previews require all five installer jobs to pass with lifecycle checks enabled');
   }
   if (!passed.length) {
