@@ -40,7 +40,7 @@ function github(endpoint, optional = false) {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
-  const nightly = process.env.GITHUB_EVENT_NAME === 'schedule';
+  const nightly = process.env.NIGHTLY === 'true';
   const commit = process.env.GITHUB_SHA;
   let builds = {}, assets = /** @type {{ name: string, size: number, digest?: string | null }[]} */ ([]), checksPassed = false, publicationPassed = false;
   if (nightly) {
