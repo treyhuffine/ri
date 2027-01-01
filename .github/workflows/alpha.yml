@@ -106,9 +106,8 @@ jobs:
         run: pnpm exec playwright-core install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
       - name: Check desktop contracts
         if: runner.os != 'Windows'
-        # As in desktop-target.yml: these runners are slower than the ones Checks uses, and the
-        # Intel Mac can take over 5 seconds to draw the first page.
-        run: pnpm desktop:test --retry=2 --testTimeout=30000
+        # Retries as in desktop-target.yml. The time limits are in desktop/vitest.config.ts.
+        run: pnpm desktop:test --retry=2
       - name: Check native Windows contracts
         if: runner.os == 'Windows'
         run: |
