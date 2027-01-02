@@ -61,9 +61,7 @@ export function selectCommit(checkout: string, options: { fetch?: boolean } = {}
 
 export interface Run { (command: string, args: string[], options: { cwd: string; env?: Record<string, string>; log: number }): Promise<void> }
 
-/** Lower CPU and disk priority, so the Homes keep their share while it runs.
- * It reserves no memory: a build that needs more slows the computer, and
- * `scripts/next-build.mjs` stops only a true runaway. */
+/** Lower CPU and disk priority, so the Homes keep their share while it runs. */
 export function background(command: string, args: string[]): [string, string[]] {
   if (process.platform === 'darwin') return ['/usr/sbin/taskpolicy', ['-c', 'utility', command, ...args]];
   return ['nice', ['-n', '10', command, ...args]];

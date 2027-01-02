@@ -9,8 +9,7 @@ import { acceptance } from './acceptance-fixture';
 type GuardDiagnostics = typeof globalThis & { spaceGuardDialogs: string[] };
 void acceptance('desktop-space-navigation', async fixture => {
   const page = await fixture.launch();
-  // Compile this route before timing the native navigation. A cold Next dev
-  // build can take longer than the viewer guard's navigation test deadline.
+  // The page is there before the native navigation is timed.
   await page.evaluate(async () => {
     const response = await fetch('/space/disconnected-team');
     if (!response.ok) throw new Error(`Space page returned ${response.status}`);

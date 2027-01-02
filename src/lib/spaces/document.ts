@@ -11,9 +11,6 @@
  * Client and server safe: no imports.
  */
 
-/** `<html data-ri-space>`: the team a space document shows. */
-export const SPACE_HEADER = 'x-ri-space';
-
 /** A team's id as it appears in a space address. */
 export const SPACE_ID_PATTERN = /^[A-Za-z0-9_-]{8,80}$/;
 

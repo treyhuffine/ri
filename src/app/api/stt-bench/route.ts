@@ -1,11 +1,10 @@
-import { NextRequest } from 'next/server';
 
 const LOCAL_STT_URL = process.env.LOCAL_SPEECH_TO_TEXT_URL ?? 'http://localhost:5092';
 
 // 2 min timeout — loading a new model variant can take 30s+ on first run
 const TIMEOUT_MS = 120_000;
 
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
   try {
     const formData = await request.formData();
     const file = formData.get('file') as Blob | null;

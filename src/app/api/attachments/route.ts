@@ -17,12 +17,11 @@
 
 import { getRequestKey } from '@/lib/auth/request-key';
 import { apiErrorStatus } from '@/lib/api/error-status';
-import { NextRequest } from 'next/server';
 import { saveAttachment } from '@/lib/attachments/save';
 import { uploadMime } from '@/lib/attachments/mime';
 import { readLimitedFormData, RequestBodyTooLargeError } from '@/lib/api/limited-body';
 
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
   try {
     const contentType = request.headers.get('content-type') ?? '';
     if (!contentType.toLowerCase().includes('multipart/form-data')) {

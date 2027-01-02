@@ -1,5 +1,5 @@
 /**
- * Startup entry point. Called from instrumentation.ts on server boot.
+ * Startup entry point. Called from src/service/startup.ts on server boot.
  *
  * - Ensures mirror directories exist
  * - Writes the README if missing

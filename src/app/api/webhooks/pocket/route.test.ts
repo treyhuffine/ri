@@ -1,5 +1,4 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 
 const mocks = vi.hoisted(() => ({
   createExternalStream: vi.fn(),
@@ -24,8 +23,8 @@ const PREVIOUS_SECRET = process.env.POCKET_WEBHOOK_SECRET;
 function pocketRequest(
   payload: unknown,
   options: { secret?: string; userAgent?: string } = {},
-): NextRequest {
-  return new NextRequest(
+): Request {
+  return new Request(
     `http://localhost/api/webhooks/pocket?secret=${encodeURIComponent(options.secret ?? SECRET)}`,
     {
       method: 'POST',

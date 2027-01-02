@@ -53,7 +53,7 @@ You don't lose Ruby's documentation. When you type a Ruby lookup like `ri Array#
 
 **Search only finds exact words.** Search by meaning may still be getting ready. **Settings**, under **Search**, says whether the model is downloading, couldn't download, or can't run on this computer, and **Try again** retries. See [Search](/docs/guides/search).
 
-**A screen is blank or looks wrong in the trial interface.** Ri's screens have a second build you can try. Add `/interface` to your Ri's address and choose **Trial**. It draws the same screens and changes only the browser or app you choose it in. To go back, open the same address and choose **Standard**. That page works even when the rest of Ri won't open.
+**A screen is blank or looks wrong after an update.** Load the page again first. If it's still wrong, go back to the version you had: in **Settings**, under **Updates**, open **Advanced** and press **Go back to the previous version…**. If Settings won't open either, run `ri update --rollback` in a terminal. Both show what you'd lose before anything changes. Then search Ri for **Feedback & bugs** and tell us what looked wrong.
 
 **Your own version of Ri doesn't open, or looks broken.** Add `/interface` to your Ri's address and choose **Standard**. When your version can't open, Ri shows its own screens and says why. See [Your own version](/docs/guides/your-own-version).
 

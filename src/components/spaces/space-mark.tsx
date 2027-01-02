@@ -52,7 +52,6 @@ export function SpaceGlyph({ name, imageUrl, size, ink }: MarkProps & { size: nu
   if (imageUrl) {
     // Inside a circle, so no corner of the logo is cut off.
     const side = Math.round(size * 0.76);
-    // eslint-disable-next-line @next/next/no-img-element
     return <img src={imageUrl} alt="" aria-hidden className="shrink-0 object-contain" style={{ width: side, height: side, borderRadius: Math.max(2, Math.round(size * 0.12)) }} />;
   }
   if (!name) {

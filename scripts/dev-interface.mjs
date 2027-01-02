@@ -2,7 +2,8 @@
  * Live editing for a version of the interface of your own (docs/vite-interface.md):
  * a save in this checkout shows at once in every browser and app that chose it.
  *
- *   node scripts/dev-interface.mjs      (pnpm interface:dev)
+ *   node scripts/dev-interface.mjs             (pnpm interface:dev)
+ *   node scripts/dev-interface.mjs --screens   (under pnpm dev)
  *
  * It also builds the folder each time edits pause, so the version is still
  * there when this stops: after an update of Ri, or a restart of the computer.
@@ -119,8 +120,11 @@ const invoked = (() => {
 if (invoked) {
   serveInterface().then(live => {
     const { folder, port } = live;
-    const finishBuild = keepBuilt(live);
-    console.info(`Live editing is running for ${folder} (port ${port}). Each time edits pause, it also builds the folder, which Ri shows once this stops.\n\nTo use it, open this address on your Ri, or add the folder in Settings, General, Interface:\n  /interface?${new URLSearchParams({ folder })}\n`);
+    // Under `pnpm dev` they're this checkout's own Home's, which has no need of a build.
+    const screensOnly = process.argv.includes('--screens');
+    const finishBuild = screensOnly ? async () => {} : keepBuilt(live);
+    process.send?.('ready');
+    if (!screensOnly) console.info(`Live editing is running for ${folder} (port ${port}). Each time edits pause, it also builds the folder, which Ri shows once this stops.\n\nTo use it, open this address on your Ri, or add the folder in Settings, General, Interface:\n  /interface?${new URLSearchParams({ folder })}\n`);
     let closing = false;
     for (const signal of /** @type {const} */ (['SIGINT', 'SIGTERM', 'SIGHUP'])) {
       process.on(signal, () => { if (!closing) { closing = true; void Promise.allSettled([live.close(), finishBuild()]).then(() => process.exit(0)); } });

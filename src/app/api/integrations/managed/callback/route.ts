@@ -1,4 +1,3 @@
-import { NextRequest } from 'next/server';
 import { oauthReturnRedirect } from '@/lib/integrations/oauth-return';
 import { getAttempt } from '@/lib/integrations/sources/attempts';
 import { completeManagedAttempt, SourceError } from '@/lib/integrations/sources/service';
@@ -11,7 +10,7 @@ import { completeManagedAttempt, SourceError } from '@/lib/integrations/sources/
  * and an unknown, expired, mismatched or replayed attempt creates nothing. The browser then
  * returns to the page that started it, with `?connected=` or `?error=`.
  */
-export async function GET(request: NextRequest) {
+export async function GET(request: Request) {
   const url = new URL(request.url);
   const attemptId = url.searchParams.get('attempt') ?? '';
   const attempt = /^att_[a-f0-9]{32}$/.test(attemptId) ? getAttempt(attemptId) : null;

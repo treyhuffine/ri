@@ -4,8 +4,7 @@ import path from 'node:path';
 import { createRequire, isBuiltin } from 'node:module';
 import ts from 'typescript';
 
-/** Nothing runs with source maps (no --enable-source-maps, and Next reads none in
- * production), and they were a third of what a release downloaded. */
+/** Nothing runs with source maps (no --enable-source-maps), and they were a third of what a release downloaded. */
 export function pruneDependencySourceMaps(directory) {
   let removed = 0;
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
@@ -157,19 +156,9 @@ export function removeUnusedPackageCopy(server) {
   return true;
 }
 
-/** sqlite-vec finds its extension in a sibling package using __dirname.
- * Windows materializes Next's junctions, so preserve that sibling layout. */
-export function copyNextVectorExtension(server) {
-  if (process.platform !== 'win32') return;
-  const modules = path.join(server, '.next-desktop/node_modules');
-  if (!fs.existsSync(modules) || !fs.readdirSync(modules).some(name => /^sqlite-vec-[a-f0-9]+$/.test(name))) return;
-  const native = 'sqlite-vec-windows-x64';
-  fs.cpSync(path.join(server, 'node_modules', native), path.join(modules, native), { recursive: true });
-}
-
 /** Node's default copy resolves symlinks to the staging directory. Rebase them
  * before removing staging, then reject every link escaping the shipped tree. */
-export function rebaseResourceLinks(root, sourceRoot, server) {
+export function rebaseResourceLinks(root, sourceRoot) {
   const sourceRoots = [...new Set([path.resolve(sourceRoot), fs.realpathSync(sourceRoot)])];
   const links = [];
   const inside = (parent, child) => child === parent || child.startsWith(`${parent}${path.sep}`);
@@ -184,20 +173,12 @@ export function rebaseResourceLinks(root, sourceRoot, server) {
   for (const link of links) {
     const target = path.resolve(path.dirname(link), fs.readlinkSync(link));
     const source = sourceRoots.find((candidate) => inside(candidate, target));
-    let mapped = source ? path.join(root, path.relative(source, target)) : target;
-    // Windows Next externals are absolute junctions into the build checkout.
-    // Resolve those against the deployed graph, which is hoisted on Windows.
-    if (process.platform === 'win32' && server && !inside(root, mapped) && inside(path.join(server, '.next-desktop/node_modules'), link)) {
-      const original = JSON.parse(fs.readFileSync(path.join(target, 'package.json'), 'utf8'));
-      mapped = path.join(server, 'node_modules', original.name);
-      const deployed = JSON.parse(fs.readFileSync(path.join(mapped, 'package.json'), 'utf8'));
-      if (original.name !== deployed.name || original.version !== deployed.version) throw new Error(`Next external does not match the deployed package: ${original.name}`);
-    }
+    const mapped = source ? path.join(root, path.relative(source, target)) : target;
     if (!inside(root, mapped)) throw new Error(`Packaged symlink escapes resources: ${path.relative(root, link)}`);
     fs.unlinkSync(link);
     // Windows junctions carry absolute targets and NSIS cannot install them
-    // portably. The Windows deployment is hoisted, so only build asset links
-    // remain and can be shipped as ordinary files/directories.
+    // portably. The Windows deployment is hoisted, so the few links left can be
+    // shipped as ordinary files and directories.
     if (process.platform === 'win32') fs.cpSync(mapped, link, { recursive: true, dereference: true });
     else fs.symlinkSync(path.relative(path.dirname(link), mapped), link);
   }
@@ -214,6 +195,9 @@ export function rebaseResourceLinks(root, sourceRoot, server) {
  * audio decoder with its license and source (src/lib/stt/managed/decoder.ts),
  * and the built CLI and service. */
 export const SERVER_FOLDERS = ['public', 'drizzle', 'skills', 'guide', 'assets/audio-decoder', 'dist'];
+/** Source files the server reads while it runs: the theme, for the pages drawn
+ * outside the interface, and the schema `describe_schema` answers with. */
+export const SERVER_SOURCES = ['src/styles/theme.css', 'src/lib/db/schema.ts'];
 export const SHELL_ENTRYPOINTS = ['main.cjs', 'preload.cjs', 'maintenance-preload.cjs', 'companion-preload.cjs', 'local-preload.cjs', 'find-preload.cjs', 'page-preload.cjs', 'team-navigation.cjs'];
 export const MAC_SIGN_IGNORE = ['Contents/Resources/server(?:/|$)', 'Contents/Resources/node(?:/|$)'];
 export const MAC_MINIMUM_SYSTEM_VERSION = '13.5';
@@ -247,7 +231,7 @@ export function appPartId(bundles, electronVersion, entries = SHELL_ENTRYPOINTS)
 }
 
 /** New companion releases must contain role setup, supervised worker and the
- * offline appearance assets used before a Home or Next.js can start.
+ * offline appearance assets used before a Home can start.
  * Validate at publication, without rejecting prior Home-only rollback runtimes. */
 export function assertCompanionPackage(server, shell) {
   const serverFiles = ['dist/desktop/connection-setup-entry.cjs', 'dist/service/worker.cjs', 'src/styles/theme.css',

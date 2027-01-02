@@ -5,7 +5,6 @@
  */
 
 import path from 'node:path';
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { API_KEY_ID_HEADER, CALLER_LOCATION_HEADER } from '@/lib/auth/request-key';
@@ -32,7 +31,7 @@ function request(url: string, init: { method?: string; body?: unknown; keyId?: s
     headers[CALLER_LOCATION_HEADER] = 'elsewhere';
   }
   if (init.userAgent) headers['user-agent'] = init.userAgent;
-  return new NextRequest(`http://127.0.0.1${url}`, {
+  return new Request(`http://127.0.0.1${url}`, {
     method: init.method ?? 'GET',
     headers,
     ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),

@@ -11,7 +11,7 @@
  * rest, so both surfaces answer with identical shapes and the terminal panel
  * only swaps its base URL.
  *
- * Deliberately free of `next/server` so the handlers stay plain functions of
+ * Free of the server around them, so the handlers stay plain functions of
  * a `Request`.
  */
 

@@ -1,5 +1,4 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import * as q from '@/lib/db/queries';
 import { proxy } from '@/proxy';
@@ -16,11 +15,9 @@ vi.mock('./server-client', async importOriginal => {
     const { readAuthConfig } = await import('@/lib/auth/config-file');
     const headers = new Headers(init.headers);
     headers.set('authorization', `Bearer ${readAuthConfig()!.localToken}`);
-    const request = new NextRequest(`http://localhost/api${path}`, { ...init, signal: init.signal ?? undefined, headers });
-    const auth = proxy(request);
-    if (auth.headers.get('x-middleware-next') !== '1') throw new Error(`Unexpected auth refusal ${auth.status}`);
-    const forwarded = new Headers(request.headers);
-    for (const [name, value] of auth.headers) if (name.startsWith('x-middleware-request-')) forwarded.set(name.slice('x-middleware-request-'.length), value);
+    const request = new Request(`http://localhost/api${path}`, { ...init, signal: init.signal ?? undefined, headers });
+    const forwarded = proxy(request);
+    if (forwarded instanceof Response) throw new Error(`Unexpected auth refusal ${forwarded.status}`);
     const response = await POST(new Request(request, { headers: forwarded }));
     if (!response.ok) throw new original.ServerResponseError(response.status, await response.text(), 'Email endpoint refused the operation');
     return response.json();

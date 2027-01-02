@@ -8,8 +8,8 @@
 @import '../components/system/field.css';
 @import '../components/system/content.css';
 @import '../components/system/overlay.css';
-@import './dev/execution-chat/diagnostic.css';
-@import './pair/pairing.css';
+@import '../styles/diagnostic.css';
+@import '../styles/pairing.css';
 @import '../components/apps/app-status.css';
 @import '../components/browser/browser.css';
 @import '../components/calendar/calendar-event.css';

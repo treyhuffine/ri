@@ -21,7 +21,7 @@ The mark keeps the original proportions and subtle corner shapes. The square can
 | `assets/brand/icons/icon.ico` | Windows icon with 16, 24, 32, 48, 64, 128 and 256px PNG frames |
 | `assets/brand/icons/icon-*.png` | 16 through 1024px desktop exports, including Linux sizes |
 | `assets/brand/icons/tray-template.svg`, `trayTemplate.png`, `trayTemplate@2x.png` | Monochrome macOS tray template. Set the shell's template-icon option |
-| `src/app/favicon.ico`, `src/app/icon.svg`, `src/app/apple-icon.png` | Integrated Next.js file-based metadata icons |
+| `public/favicon.ico`, `public/icon.svg`, `public/apple-icon.png` | The icons every page names |
 | `assets/brand/preview.svg` and `.png` | Review sheet showing marks, icons, and an illustrative onboarding placement |
 
 Colors: charcoal `#181a18`, warm white `#f5f2ea`. Transparent marks also include pure black and white for flexible use.

@@ -19,7 +19,6 @@
 import { readMaintenance } from '@/lib/service/maintenance';
 import { runtimePeerRelease } from '@/lib/releases/runtime-identity';
 import { checkDeviceFolders, folderSetupsFor } from '@/lib/setups/folders';
-import type { NextRequest } from 'next/server';
 import { uuidv7 } from 'uuidv7';
 import type { WorkerCommandRecord } from '@/db/types';
 import { getAckedEventSeq, getHome, getWorkerDevice, queuedSendsForDevice, staleQueuedCommands, takeCommandsForStream } from '@/lib/db/queries';
@@ -54,11 +53,11 @@ function toWire(command: WorkerCommandRecord): WorkerCommand {
   };
 }
 
-export async function GET(request: NextRequest) {
+export async function GET(request: Request) {
   const worker = requireWorker(request.headers);
   if (worker instanceof Response) return worker;
   const homeId = getHome()?.id ?? '';
-  const after = Math.max(0, Number.parseInt(request.nextUrl.searchParams.get('after') ?? '0', 10) || 0);
+  const after = Math.max(0, Number.parseInt(new URL(request.url).searchParams.get('after') ?? '0', 10) || 0);
 
   let cleanup: (() => void) | null = null;
   const stream = new ReadableStream<Uint8Array>({

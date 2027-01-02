@@ -169,7 +169,7 @@ size before copying vectors.
 
 ## The index
 
-Started by `instrumentation.ts` in a personal Home's server only (a team runs
+Started by `src/service/startup.ts` in a personal Home's server only (a team runs
 no AI). It runs 10 s after start, every 10 minutes, and 1.5 s after a save in
 this process (`scheduleEmbedding`, called by the query layer). Each run:
 

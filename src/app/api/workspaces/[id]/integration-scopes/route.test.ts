@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 
 /**
  * PUT /api/workspaces/:id/integration-scopes (docs/integrations-workspace-scoping-spec.md §6e/§6f): the
@@ -40,7 +39,7 @@ const { PUT } = await import('./route');
 
 function put(id: string, body: unknown) {
   return PUT(
-    new NextRequest(`http://localhost/api/workspaces/${id}/integration-scopes`, { method: 'PUT', body: JSON.stringify(body) }),
+    new Request(`http://localhost/api/workspaces/${id}/integration-scopes`, { method: 'PUT', body: JSON.stringify(body) }),
     { params: Promise.resolve({ id }) },
   );
 }

@@ -1,11 +1,10 @@
-import { NextRequest } from 'next/server';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { GET, PATCH } from './route';
 const mocks = vi.hoisted(() => ({ owner: vi.fn(), request: vi.fn() }));
 vi.mock('@/lib/service/owner-auth', () => ({ isInstallationOwner: mocks.owner }));
 vi.mock('@/lib/service/client', () => ({ serviceRequest: mocks.request }));
 beforeEach(() => { vi.clearAllMocks(); mocks.owner.mockReturnValue(true); mocks.request.mockResolvedValue({ awake: { enabled: false, phase: 'off', power: 'unknown', detail: 'Disabled' } }); });
-const request = (body?: unknown) => new NextRequest('https://localhost/api/service/awake', body === undefined ? {} : { method: 'PATCH', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
+const request = (body?: unknown) => new Request('https://localhost/api/service/awake', body === undefined ? {} : { method: 'PATCH', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
 it('rejects non-owner reads and writes before contacting the service', async () => {
   mocks.owner.mockReturnValue(false);
   expect((await GET(request())).status).toBe(403);

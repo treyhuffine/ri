@@ -7,7 +7,7 @@ import { browserFixture } from './browser-fixture';
  *   ?voice=<voice model id>  &autoSend=0: what the person chose for speaking
  */
 const MODULES: Record<string, string> = {
-  'next/navigation': `export const useRouter=()=>({push:()=>{},replace:()=>{}});export const usePathname=()=>'/';export const useSearchParams=()=>new URLSearchParams();`,
+  '@/lib/navigation': `export const useRouter=()=>({push:()=>{},replace:()=>{}});export const usePathname=()=>'/';export const useSearchParams=()=>new URLSearchParams();`,
   'contexts/dashboard-context': `
     import {useSyncExternalStore} from 'react';
     let open=true;const listeners=new Set();

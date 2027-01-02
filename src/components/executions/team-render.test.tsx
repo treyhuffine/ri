@@ -7,7 +7,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { expect, it, vi } from 'vitest';
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push() {}, replace() {}, back() {} }), useSearchParams: () => new URLSearchParams(), usePathname: () => '/' }));
+vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push() {}, replace() {}, back() {} }), useSearchParams: () => new URLSearchParams(), usePathname: () => '/' }));
 vi.mock('@/lib/file-icons', () => ({ fileIconUrl: () => '', folderIconUrl: () => '', iconForFile: () => '', iconForFolder: () => '' }));
 import { WorkContext } from '@/contexts/work-context';
 import { ConfirmProvider } from '@/components/ui/confirm-dialog';

@@ -65,7 +65,7 @@ function defaultTimezone(): string {
 /**
  * Create the reserved heartbeat row if it's missing. Create-if-absent only: it
  * never flips `enabled` on an existing row, so turning it off survives
- * restarts. Called once per server boot from instrumentation.ts, and lazily by
+ * restarts. Called once per server boot from src/service/startup.ts, and lazily by
  * `getHeartbeatConfig` so a CLI on a fresh database sees it too.
  */
 export async function ensureHeartbeatTrigger(): Promise<TriggerRecord | null> {

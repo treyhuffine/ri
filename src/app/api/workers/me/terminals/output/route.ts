@@ -5,7 +5,6 @@
  * own ring buffer is what a viewer catches up from.
  */
 
-import type { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { deliverTerminalOutput } from '@/lib/terminal/remote';
 import { readWorkerBody, requireWorker } from '@/lib/workers/route-auth';
@@ -15,7 +14,7 @@ const body = z.object({
   exits: z.array(z.object({ terminalId: z.string().min(1).max(100), code: z.number().int().nullable(), signal: z.number().int().nullable() })).max(500),
 });
 
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
   const read = await readWorkerBody(request);
   if (read instanceof Response) return read;
   const worker = requireWorker(request.headers);

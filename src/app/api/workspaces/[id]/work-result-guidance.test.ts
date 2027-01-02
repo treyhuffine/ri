@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,7 +37,7 @@ function create(guidance?: string | null) {
 }
 
 function patch(id: string, body: unknown, credential?: string | null) {
-  return PATCH(new NextRequest(`http://localhost/api/workspaces/${id}`, {
+  return PATCH(new Request(`http://localhost/api/workspaces/${id}`, {
     method: 'PATCH', body: JSON.stringify(body), headers: credential ? { 'x-ri-session': credential } : {},
   }), { params: Promise.resolve({ id }) });
 }
@@ -47,7 +46,7 @@ describe('agent workflow guidance preferences', () => {
   it('cannot create remembered guidance or review policy through a signed session', async () => {
     const before = listWorkspaces();
     for (const preference of [{ workResultGuidance: 'Remember this.' }, { reviewBeforeHandoff: true }, { reviewDefaults: { harness: 'codex' } }]) {
-      const response = await createAgent(new NextRequest('http://localhost/api/workspaces', {
+      const response = await createAgent(new Request('http://localhost/api/workspaces', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'x-ri-session': 'forged.signature' },
         body: JSON.stringify({ name: 'Unauthorized new agent', cwd: root, isGit: false, ...preference }),
       }));

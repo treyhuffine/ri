@@ -12,7 +12,7 @@ beforeAll(async()=>{if(!enabled)return;fixture=await browserFixture(`
  function App(){const [value,setValue]=useState('2026-01-01');if(new URLSearchParams(location.search).has('row'))return <Row/>;if(new URLSearchParams(location.search).has('destinations'))return <TeamTaskAgentAction task={{id:'canonical',title:'Shared task',status:'todo'}}/>;return <main><div onClick={()=>{window.rowClicks+=1;}}><TaskDateField label="Snooze until" value={value} highlightOverdue onChange={date=>{window.changes.push(date);setValue(date);}}/></div><button style={{position:'fixed',top:0,right:0}}>Outside</button><StartWithAgentButton task={{id:'reference',title:'Shared task',status:'todo',sourceTeamId:'team'}}/></main>}
  createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient()}><App/></QueryClientProvider>);
 `,[{name:'task-control-data',setup(b){const modules:Record<string,string>={
- 'next/navigation':`export const useRouter=()=>({push:path=>window.opened.push(path)});`,
+ '@/lib/navigation':`export const useRouter=()=>({push:path=>window.opened.push(path)});`,
  'contexts/work-context':`export const useOptionalWorkNavigation=()=>({openExecution:id=>window.opened.push(id)});`,
  'spaces/space-selector':`export const useConnectedTeams=()=>({data:[{id:'team',name:'Team'}]});`,
  'launcher/launcher-store':`export const openLauncher=seed=>window.launches.push(seed);`,

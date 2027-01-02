@@ -1,9 +1,6 @@
-'use client';
 /**
- * The Vite interface's side of `@/lib/navigation`: the address, its history
- * and links, on the browser's own History API.
- *
- * It keeps what Next's router does wherever the interface relies on it:
+ * The address, its history and links, on the browser's own History API.
+ * What the screens rely on:
  *
  *   - `router.push`, `router.replace` and `<Link>` change the address and the page.
  *   - `history.pushState(null, '', url)` changes the address `usePathname` and
@@ -102,7 +99,7 @@ const router: Router = {
   replace: (href: string, options?: { scroll?: boolean }) => navigate(href, 'replace', options?.scroll),
   back: () => window.history.back(),
   forward: () => window.history.forward(),
-  /** Pages hold nothing the server rendered, so there's only the document itself to read again. */
+  /** The screens keep their own data current, so there's only the document itself to read again. */
   refresh: () => window.location.reload(),
   /** Every page is on the Home already. */
   prefetch: () => {},
@@ -112,12 +109,17 @@ const PathnameContext = createContext('/');
 const SearchContext = createContext(new URLSearchParams());
 const ParamsContext = createContext<Record<string, string | string[]>>({});
 
-/** Gives everything under it the address. `children` draws the page for a path and names its parameters. */
-export function NavigationProvider({ params, children }: {
+/**
+ * Gives everything under it the address. `children` draws the page for a path
+ * and names its parameters. `at` is the address where there's no address bar,
+ * when the build draws a page's outline.
+ */
+export function NavigationProvider({ params, children, at }: {
+  at?: string;
   params: (page: string) => Record<string, string | string[]>;
   children: (page: string) => ReactNode;
 }) {
-  const [shown, setShown] = useState(place);
+  const [shown, setShown] = useState<Place>(() => at ? { href: at, page: new URL(at, 'http://ri').pathname } : place);
   useLayoutEffect(() => {
     const listener = () => startTransition(() => setShown(place));
     listeners.add(listener);
@@ -154,7 +156,7 @@ export interface LinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>,
   href: string;
   replace?: boolean;
   scroll?: boolean;
-  /** Next loads the page ahead of a click. Here there is nothing to load ahead. */
+  /** Nothing to load ahead: every page is on the Home already. */
   prefetch?: boolean | null;
   /** Called when a click changes the page here, and not for one that opens a tab, a file or another site. */
   onNavigate?: (event: { preventDefault: () => void }) => void;

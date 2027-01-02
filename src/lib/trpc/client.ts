@@ -3,13 +3,14 @@ import { getQueryClient } from '@/lib/query/client';
 import { createTRPCClient, httpLink } from '@trpc/client';
 import { createTRPCOptionsProxy } from '@trpc/tanstack-react-query';
 import type { AppRouter } from './router';
+import { outlivesPage } from './leaving';
 import { createTransportLink } from './transport-link';
 import { currentSpaceId, spaceApiBase } from '@/lib/spaces/document';
 import type { TransportMode } from './transport-state';
 
 export function createAppTRPCClient({ url = '/api/trpc', transport = api, getMode, WebSocket, websocketOnly, background }: { url?: string; transport?: ApiClient; getMode?: () => TransportMode; WebSocket?: typeof globalThis.WebSocket; websocketOnly?: boolean; background?: boolean } = {}) {
   const fetch = async (url: RequestInfo | URL, init?: RequestInit) => {
-    const response = await transport.raw(String(url), init as RequestInit);
+    const response = await transport.raw(String(url), outlivesPage(init?.body) ? { ...init, keepalive: true } : init as RequestInit);
     // Auth, protocol and maintenance refusals can happen before the adapter.
     // Preserve their status and recovery message while leaving tRPC envelopes
     // to the link's normal error handling.

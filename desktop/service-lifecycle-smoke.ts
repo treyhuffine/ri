@@ -252,7 +252,7 @@ async function main() {
     // A server past the idle line restarts at the next idle moment, with the
     // reason recorded. The line is lowered under its real heap for this
     // controller run only, which then stops. Squeezing the heap limit instead
-    // makes Next run out of memory while it boots.
+    // makes the server run out of memory while it boots.
     await stopService();
     session = await startWith({ ...environment, RI_SERVICE_MEMORY_IDLE_SHARE: '0.01', RI_SERVICE_MEMORY_GRACE_MS: '0' });
     const memoryBefore = (await serviceStatus())?.restarts?.count ?? 0;

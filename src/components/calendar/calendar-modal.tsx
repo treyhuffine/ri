@@ -115,7 +115,7 @@ export function CalendarModal() {
   }, []);
 
   // Reflect the open state in the URL without a router round-trip, as the
-  // board does. Next fills in the rest of the state, given none of its own.
+  // board does.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (open === params.has(CALENDAR_PARAM)) return;

@@ -1,4 +1,3 @@
-import type { NextRequest } from 'next/server';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -23,8 +22,8 @@ vi.mock('@/lib/db/queries', () => ({
 
 import { GET } from './route';
 
-function req(): NextRequest {
-  return new Request('http://localhost/api') as NextRequest;
+function req(): Request {
+  return new Request('http://localhost/api') as Request;
 }
 
 function params(id: string) {

@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { getProvider } from '@agentex/agent';
-import type { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { setUpAgentOn } from '@/test/fixtures/setups';
@@ -64,7 +63,7 @@ describe('authority at asynchronous boundaries', () => {
     const q = await import('@/lib/db/queries');
     let release!: (body: unknown) => void;
     const json = new Promise((resolve) => { release = resolve; });
-    const pending = POST({ headers: headers(), json: () => json } as unknown as NextRequest);
+    const pending = POST({ headers: headers(), json: () => json } as unknown as Request);
     // The real helper awaits json.catch(...), then the route awaits the helper.
     // Schedule another completed request in the gap between those continuations.
     void json.then(() => queueMicrotask(() => retireWorker(keyId, deviceId, 'concurrent retirement')));

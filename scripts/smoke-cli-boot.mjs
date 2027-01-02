@@ -6,8 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// Exercise the emitted ESM with plain Node. tsx and Next's loader accept imports
-// that the portable runtime cannot resolve, so source-only smoke tests miss them.
+// Exercise the emitted ESM with plain Node. tsx's loader accepts imports that
+// the portable runtime cannot resolve, so source-only smoke tests miss them.
 const repo = fileURLToPath(new URL('../', import.meta.url));
 
 // Running from the checkout can't prove the bundles leave no TypeScript to load:

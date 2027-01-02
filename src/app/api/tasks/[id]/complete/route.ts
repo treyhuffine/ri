@@ -1,10 +1,9 @@
-import type { NextRequest } from 'next/server';
 import { completeTaskForViewer } from '@/lib/tasks/viewer-lifecycle';
 import { type RuntimeChoice } from '@/lib/sessions/workstream';
 import { isTaskLifecycleError, LIFECYCLE_ERROR_HTTP_STATUS } from '@/lib/tasks/lifecycle';
 
 export async function POST(
-  request: NextRequest,
+  request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {

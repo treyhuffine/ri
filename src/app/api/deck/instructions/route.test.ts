@@ -1,6 +1,5 @@
 import { APP_ROOT_ENV } from '@/lib/config/paths';
 import { DECK_INSTRUCTIONS_FILENAME } from '@/lib/deck/instructions';
-import type { NextRequest } from 'next/server';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,8 +21,8 @@ afterEach(() => {
   else process.env[APP_ROOT_ENV] = prevRoot;
 });
 
-function putReq(body: unknown): NextRequest {
-  return new Request('http://localhost/api/deck/instructions', { method: 'PUT', body: JSON.stringify(body) }) as NextRequest;
+function putReq(body: unknown): Request {
+  return new Request('http://localhost/api/deck/instructions', { method: 'PUT', body: JSON.stringify(body) }) as Request;
 }
 
 describe('/api/deck/instructions route', () => {
@@ -54,7 +53,7 @@ describe('/api/deck/instructions route', () => {
   });
 
   it('PUT with a malformed body (no JSON) is a 400, not a crash', async () => {
-    const badReq = new Request('http://localhost/api/deck/instructions', { method: 'PUT', body: 'not json' }) as NextRequest;
+    const badReq = new Request('http://localhost/api/deck/instructions', { method: 'PUT', body: 'not json' }) as Request;
     const res = await PUT(badReq);
     expect(res.status).toBe(400); // body?.content is undefined → not a string → 400
   });

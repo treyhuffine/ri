@@ -329,7 +329,6 @@ function WorkspacePill({
       >
         <span className="w-3 h-3 flex items-center justify-center flex-shrink-0">
           {image ? (
-            // eslint-disable-next-line @next/next/no-img-element
             <img src={image} alt="" className="w-3 h-3 rounded-sm object-cover" />
           ) : emoji ? (
             <span className="text-[10px] leading-none">{emoji}</span>

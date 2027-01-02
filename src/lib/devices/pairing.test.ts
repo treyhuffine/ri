@@ -3,7 +3,6 @@
  * through the real proxy and routes: what the link gives, to whom, and when
  * it stops.
  */
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import type { Pairing, PairingPreview } from './pairing';
@@ -25,7 +24,7 @@ afterEach(async () => {
   delete process.env.RI_MIRROR_DISABLED;
 });
 
-type Handler = (request: NextRequest, context: { params: Promise<Record<string, string>> }) => Promise<Response> | Response;
+type Handler = (request: Request, context: { params: Promise<Record<string, string>> }) => Promise<Response> | Response;
 
 /** Ask as a client does: the proxy decides, and only what it passes on reaches the route, with the headers it set. */
 async function ask(path: string, load: () => Promise<unknown>, init: { method?: string; body?: unknown; key?: string; params?: Record<string, string> } = {}): Promise<Response> {
@@ -34,13 +33,10 @@ async function ask(path: string, load: () => Promise<unknown>, init: { method?: 
   const headers: Record<string, string> = { 'content-type': 'application/json', 'x-ri-api-protocol': '1', ...(init.key ? { authorization: `Bearer ${init.key}` } : {}) };
   const url = `http://127.0.0.1${path}`;
   const body = init.body === undefined ? undefined : JSON.stringify(init.body);
-  const passed = proxy(new NextRequest(url, { method, headers, body }));
-  if (passed.headers.get('x-middleware-next') !== '1') return passed;
-  for (const name of (passed.headers.get('x-middleware-override-headers') ?? '').split(',').filter(Boolean)) {
-    headers[name] = passed.headers.get(`x-middleware-request-${name}`) ?? '';
-  }
+  const passed = proxy(new Request(url, { method, headers, body }));
+  if (passed instanceof Response) return passed;
   const route = (await load()) as Record<string, Handler>;
-  return route[method]!(new NextRequest(url, { method, headers, body }), { params: Promise.resolve(init.params ?? {}) });
+  return route[method]!(new Request(url, { method, headers: passed, body }), { params: Promise.resolve(init.params ?? {}) });
 }
 
 const make = async (body: { name: string; kind?: string }) => {

@@ -4,7 +4,6 @@
  * The owner's Allow is the consent form's POST with the browser's cookie.
  */
 import crypto from 'node:crypto';
-import { NextRequest } from 'next/server';
 import { Client, StreamableHTTPClientTransport, UnauthorizedError, type OAuthClientProvider } from '@modelcontextprotocol/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
@@ -46,27 +45,19 @@ afterEach(async () => {
   await home.cleanup();
 });
 
-function forwarded(auth: Response): Headers {
-  const headers = new Headers();
-  for (const [name, value] of auth.headers) {
-    if (name.startsWith('x-middleware-request-')) headers.set(name.slice('x-middleware-request-'.length), value);
-  }
-  return headers;
-}
-
 /** Ri as one origin: the well-known routes (outside the proxy), then the proxy and the route behind it. */
 async function serve(input: string | URL | Request, init?: RequestInit): Promise<Response> {
-  const request = new NextRequest(input instanceof Request ? input : String(input), { ...init, signal: init?.signal ?? undefined });
-  const path = request.nextUrl.pathname;
+  const request = new Request(input instanceof Request ? input : String(input), { ...init, signal: init?.signal ?? undefined });
+  const path = new URL(request.url).pathname;
   if (path === '/.well-known/oauth-authorization-server') return (await import('@/app/.well-known/oauth-authorization-server/route')).GET(request);
   if (path.startsWith('/.well-known/oauth-protected-resource')) {
     const resource = path.slice('/.well-known/oauth-protected-resource'.length).split('/').filter(Boolean);
     return (await import('@/app/.well-known/oauth-protected-resource/[[...resource]]/route')).GET(request, { params: Promise.resolve({ resource: resource.length ? resource : undefined }) });
   }
   const { proxy } = await import('@/proxy');
-  const auth = proxy(request);
-  if (auth.headers.get('x-middleware-next') !== '1') return auth;
-  const next = new NextRequest(request, { headers: forwarded(auth) });
+  const headers = proxy(request);
+  if (headers instanceof Response) return headers;
+  const next = new Request(request, { headers });
   if (path === HOME_MCP_PATH) return (await import('@/app/api/home/[transport]/route'))[request.method as 'GET' | 'POST' | 'DELETE'](next);
   if (path === '/api/orchestrator/mcp') return (await import('@/app/api/orchestrator/[transport]/route'))[request.method as 'GET' | 'POST' | 'DELETE'](next);
   if (path === '/api/integrations/mcp') return (await import('@/app/api/integrations/[transport]/route'))[request.method as 'GET' | 'POST' | 'DELETE'](next);
@@ -386,13 +377,8 @@ describe('refusals', () => {
     expect(await personalClients()).toHaveLength(1);
   });
 
-  it('keeps the page out of frames and lets its form carry Ri’s origin, which the proxy needs', async () => {
-    const config = (await import('../../../next.config')).default;
-    const rule = (await config.headers!()).find(entry => entry.source === '/oauth/:path*')!;
-    const headers = Object.fromEntries(rule.headers.map(header => [header.key, header.value]));
-    expect(headers).toMatchObject({ 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "frame-ancestors 'none'", 'Cache-Control': 'no-store' });
-    // Under no-referrer a browser posts the form with `Origin: null`, and the proxy refuses it, as it must.
-    expect(headers['Referrer-Policy']).toBe('same-origin');
+  // The page is sent with a referrer policy that keeps Ri's origin on its form (src/service/interface.test.ts).
+  it('refuses a choice whose origin the browser withheld', async () => {
     const { client_id } = await registered();
     const url = new URL(`${BASE}/oauth/authorize?${new URLSearchParams({ response_type: 'code', client_id, redirect_uri: CALLBACK, code_challenge: pkce().challenge, code_challenge_method: 'S256' })}`);
     expect((await decide(url, 'allow', { origin: 'null' })).status).toBe(403);

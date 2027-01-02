@@ -251,7 +251,6 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
                   aria-label={`View ${file.originalName}`}
                 >
                   {file.mimeType.startsWith('image/') ? (
-                    // eslint-disable-next-line @next/next/no-img-element
                     <img
                       loading="lazy"
                       decoding="async"

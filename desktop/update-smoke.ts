@@ -24,7 +24,7 @@ import { fileDigest } from '../src/lib/service/checkpoint';
 import { readSnapshot } from '../src/lib/service/snapshot';
 import type { UpdateRecord } from '../src/lib/service/update';
 import type { ReleasePreferences } from '../src/lib/service/update-settings';
-import { noteTitleField } from './renderer-locators';
+import { noteTitleField, openedNoteTitle } from './renderer-locators';
 import { waitForAcceptance, waitForHttpsReady } from './acceptance-readiness';
 
 const source = path.resolve(process.argv[2] ?? `release/ri-runtime-0.1.0-${process.platform}-${process.arch}`);
@@ -35,7 +35,7 @@ fs.mkdirSync(fixtureHome);
 for (const name of Object.keys(process.env)) {
   if (/^(?:RI_|OPENAI_|ANTHROPIC_|GROQ_|BEAMD_|CLAUDE_|CODEX_|CURSOR_|OPENCODE_)/.test(name)) delete process.env[name];
 }
-Object.assign(process.env, { HOME: fixtureHome, XDG_CONFIG_HOME: path.join(fixtureHome, '.config'), PATH: '/usr/bin:/bin:/usr/sbin:/sbin', RI_ROOT: path.join(temporary, 'home'), RI_INSTALL_ROOT: path.join(temporary, 'installed'), RI_DESKTOP_STATE_DIR: path.join(temporary, 'desktop-state'), RI_DESKTOP: '1', RI_DESKTOP_MODE: 'production', NEXT_DIST_DIR: '.next-desktop' });
+Object.assign(process.env, { HOME: fixtureHome, XDG_CONFIG_HOME: path.join(fixtureHome, '.config'), PATH: '/usr/bin:/bin:/usr/sbin:/sbin', RI_ROOT: path.join(temporary, 'home'), RI_INSTALL_ROOT: path.join(temporary, 'installed'), RI_DESKTOP_STATE_DIR: path.join(temporary, 'desktop-state'), RI_DESKTOP: '1', RI_DESKTOP_MODE: 'production' });
 writeDesktopHomeIntent();
 let server: https.Server | undefined;
 let envelope: object;
@@ -263,8 +263,7 @@ try {
     const page = await gui.firstWindow();
     await exerciseMaintenanceWindow(page);
     await nativeNavigate(page, `${initial.origin}/note/${noteId}`, guiNavigation);
-    const title = noteTitleField(page);
-    await title.waitFor(); await title.fill('An open desktop survives this update');
+    await (await openedNoteTitle(page)).fill('An open desktop survives this update');
     await page.evaluate(() => { (window as unknown as { riUpdateSmokeMarker?: boolean }).riUpdateSmokeMarker = true; });
   }
   console.info('Applying the SQLite migration and handing off the controller');

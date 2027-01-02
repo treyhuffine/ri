@@ -13,6 +13,10 @@ export { createRuntimeManifest, verifyRuntime, validateRuntimeLink, type Runtime
 const LAUNCHER_HEADER = '#!/bin/sh\n# Ri stable runtime launcher\n';
 const COMMAND_HEADER = '#!/bin/sh\n# Ri command launcher\n';
 
+/** A release from before Ri left Next finds its build through this. Everything
+ * that can start a release sets it, since an update can go back to one. */
+export const EARLIER_RELEASE_ENV = { NEXT_DIST_DIR: '.next-desktop' };
+
 function shellQuote(value: string) { return `'${value.replaceAll("'", "'\\''")}'`; }
 
 /** The Home's launcher, the one program its OS job runs. It doesn't come from
@@ -46,7 +50,7 @@ resolve() {
 enter() {
   export RI_RUNTIME_REPO="$runtime/server"
   export RI_DESKTOP_REPO="$runtime/server"
-  export NEXT_DIST_DIR=.next-desktop
+  export NEXT_DIST_DIR=${EARLIER_RELEASE_ENV.NEXT_DIST_DIR}
   unset NODE_OPTIONS ELECTRON_RUN_AS_NODE
   PATH="$runtime/node/bin:$launcher_path"; export PATH
   cd "$runtime/server"
@@ -173,7 +177,7 @@ if [ ! -x "$runtime/node/bin/node" ]; then echo "Ri's newest release is missing 
 export RI_INSTALL_ROOT=${shellQuote(base)}
 export RI_RUNTIME_REPO="$runtime/server"
 export RI_DESKTOP_REPO="$runtime/server"
-export NEXT_DIST_DIR=.next-desktop
+export NEXT_DIST_DIR=${EARLIER_RELEASE_ENV.NEXT_DIST_DIR}
 unset NODE_OPTIONS ELECTRON_RUN_AS_NODE
 exec "$runtime/node/bin/node" "$runtime/server/dist/cli/index.mjs" "$@"
 `;

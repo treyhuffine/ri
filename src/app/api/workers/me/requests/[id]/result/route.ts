@@ -4,7 +4,6 @@
  * and only while the home is still waiting.
  */
 
-import type { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { settleRequest } from '@/lib/workers/hub';
 import { readWorkerBody, requireWorker } from '@/lib/workers/route-auth';
@@ -14,7 +13,7 @@ const body = z.union([
   z.object({ ok: z.literal(false), error: z.string().max(2000), unsupported: z.boolean().optional() }),
 ]);
 
-export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const read = await readWorkerBody(request);
   if (read instanceof Response) return read;

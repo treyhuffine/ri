@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { NextRequest } from 'next/server';
 import { makeMcpOAuthProvider, type McpOAuthState } from '../src/lib/integrations/mcp-oauth';
 import { mcpServerStore, type McpServerStore } from '../src/lib/integrations/mcp-servers';
 import { desktopOAuth } from '../src/lib/integrations/desktop-oauth';
@@ -75,8 +74,8 @@ async function authorize(recordOrigin = true, returnTo?: string) {
   expect(authorization.searchParams.get('redirect_uri')).toBe(`${webOrigin}/api/integrations/mcp-oauth/${entry.id}`);
   const consent = await fetch(authorization, { redirect: 'manual' });
   const callback = new URL(consent.headers.get('location')!);
-  // Next reports its internal address even when the browser reached the callback through HTTPS.
-  const finish = (url: URL) => GET(new NextRequest(`http://localhost:4224${url.pathname}${url.search}`), { params: Promise.resolve({ sid: entry.id }) });
+  // The server sees its internal address even when the browser reached the callback through HTTPS.
+  const finish = (url: URL) => GET(new Request(`http://localhost:4224${url.pathname}${url.search}`), { params: Promise.resolve({ sid: entry.id }) });
   return { entry, callback, finish };
 }
 
@@ -170,7 +169,7 @@ it('rejects desktop MCP state at the web callback without consuming its native a
   expect((await store.getOAuthState(entry.id))?.callbackChannel).toBe('desktop');
   const consent = await fetch(authorization, { redirect: 'manual' });
   const nativeCallback = new URL(consent.headers.get('location')!);
-  const response = await GET(new NextRequest(`http://localhost:4224/api/integrations/mcp-oauth/${entry.id}${nativeCallback.search}`), {
+  const response = await GET(new Request(`http://localhost:4224/api/integrations/mcp-oauth/${entry.id}${nativeCallback.search}`), {
     params: Promise.resolve({ sid: entry.id }),
   });
   expect(response.status).toBe(400);

@@ -10,9 +10,8 @@
 
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { NextRequest } from 'next/server';
 
-type Handler = (request: NextRequest, context: { params: Promise<Record<string, string>> }) => Promise<Response> | Response;
+type Handler = (request: Request, context: { params: Promise<Record<string, string>> }) => Promise<Response> | Response;
 type RouteModule = Partial<Record<'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', Handler>>;
 
 interface RouteEntry {
@@ -123,22 +122,14 @@ async function readBody(req: http.IncomingMessage): Promise<Buffer | null> {
   return chunks.length ? Buffer.concat(chunks) : null;
 }
 
-/** The request the route sees: the headers the proxy set, none it removed. */
-function forwardedRequest(url: string, method: string, proxied: Response, body: Buffer | null, signal: AbortSignal): NextRequest {
-  const headers = new Headers();
-  const names = proxied.headers.get('x-middleware-override-headers')?.split(',') ?? [];
-  for (const name of names) {
-    const value = proxied.headers.get(`x-middleware-request-${name}`);
-    if (value !== null) headers.set(name, value);
-  }
-  return new NextRequest(url, { method, headers, body: body ? new Uint8Array(body) : undefined, signal });
+/** The request the route sees: the headers the gate passed on. */
+function forwardedRequest(url: string, method: string, headers: Headers, body: Buffer | null, signal: AbortSignal): Request {
+  return new Request(url, { method, headers, body: body ? new Uint8Array(body) : undefined, signal });
 }
 
 async function send(res: http.ServerResponse, response: Response): Promise<void> {
   res.statusCode = response.status;
-  response.headers.forEach((value, name) => {
-    if (!name.startsWith('x-middleware-')) res.setHeader(name, value);
-  });
+  response.headers.forEach((value, name) => { res.setHeader(name, value); });
   if (!response.body) {
     res.end();
     return;
@@ -176,8 +167,8 @@ export async function startHomeServer(opts: { port?: number; websocket?: boolean
         if (typeof value === 'string') headers.set(name, value);
         else if (Array.isArray(value)) headers.set(name, value.join(', '));
       }
-      const proxied = proxy(new NextRequest(url, { method, headers, body: body ? new Uint8Array(body) : undefined }));
-      if (proxied.headers.get('x-middleware-next') !== '1') return await send(res, proxied);
+      const proxied = proxy(new Request(url, { method, headers, body: body ? new Uint8Array(body) : undefined }));
+      if (proxied instanceof Response) return await send(res, proxied);
 
       const pathname = new URL(url).pathname;
       const route = ROUTES.find((r) => r.pattern.test(pathname));

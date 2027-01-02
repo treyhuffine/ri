@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 // The address still shows the old search, as it does for a render after a location change.
-vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams('open=gallery') }));
+vi.mock('@/lib/navigation', () => ({ useSearchParams: () => new URLSearchParams('open=gallery') }));
 vi.mock('@/contexts/dashboard-context', () => ({ useDashboard: () => ({ activeView: mocks.activeView, setActiveView: () => {}, goHome: () => {} }) }));
 vi.mock('./app-build-page', () => ({ AppBuildPage: (props: { sourceId: string }) => { mocks.builds.push(props.sourceId); return null; } }));
 vi.mock('./layout-review', () => ({ AppsLibraryScreen: (props: { query: Record<string, string> }) => { mocks.library.push(props.query); return null; } }));

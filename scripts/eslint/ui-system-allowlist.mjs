@@ -41,7 +41,7 @@ export const uiSystemAllowlist = [
   },
   {
     "id": "execution-diagnostics",
-    "file": "src/app/dev/execution-chat/page.tsx",
+    "file": "src/interface/pages/execution-chat.tsx",
     "elements": [
       "button",
       "input",
@@ -54,7 +54,7 @@ export const uiSystemAllowlist = [
   },
   {
     "id": "connector-diagnostics",
-    "file": "src/app/integrations-test/page.tsx",
+    "file": "src/interface/pages/integrations-test.tsx",
     "elements": [
       "button",
       "input",
@@ -85,7 +85,7 @@ export const uiSystemAllowlist = [
   },
   {
     "id": "hub-consent-HubConsent-input-7",
-    "file": "src/app/oauth/authorize/hub-consent.tsx",
+    "file": "src/components/oauth/hub-consent.tsx",
     "owner": "HubConsent",
     "elements": [
       "input"
@@ -99,7 +99,7 @@ export const uiSystemAllowlist = [
   },
   {
     "id": "hub-consent-HubConsent-input-8",
-    "file": "src/app/oauth/authorize/hub-consent.tsx",
+    "file": "src/components/oauth/hub-consent.tsx",
     "owner": "HubConsent",
     "elements": [
       "input"
@@ -113,7 +113,7 @@ export const uiSystemAllowlist = [
   },
   {
     "id": "page-AuthorizePage-input-9",
-    "file": "src/app/oauth/authorize/page.tsx",
+    "file": "src/components/oauth/authorize-page.tsx",
     "owner": "AuthorizePage",
     "elements": [
       "input"

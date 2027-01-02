@@ -26,7 +26,6 @@ export function WorkspaceAvatar({
       )}
     >
       {wsImage ? (
-        // eslint-disable-next-line @next/next/no-img-element
         <img src={wsImage} alt="" className={cn('object-cover', sm ? 'w-4 h-4 rounded-sm' : 'w-5 h-5 rounded')} />
       ) : wsEmoji ? (
         <span className={cn('leading-none', sm ? 'text-[12px]' : 'text-base')}>{wsEmoji}</span>

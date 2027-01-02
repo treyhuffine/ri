@@ -146,6 +146,13 @@ thing that would be lost:
 | `capture` | Quick capture content isn't stored on this device yet. |
 | `request` | A request carrying typed input is in flight and the page holds its only copy. |
 
+As it asks, the guard sends what `documentSaves` still holds. Those saves are
+ordinary requests with `keepalive` (`src/lib/trpc/leaving.ts`), because the live
+connection closes with the page, and a fast Home answers with the next page
+before a message waiting on that connection has gone. Text too long for
+`keepalive` goes as a plain request. A save that doesn't arrive leaves its draft
+on the device, and the document offers it back.
+
 The browser's prompt can't carry custom text, so the guard also shows a toast
 with that reason, visible as soon as the person chooses to stay.
 

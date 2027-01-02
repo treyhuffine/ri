@@ -1,21 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { INTERFACE_PAGES, NEXT_PAGES, PAGE_MODULES, routeFor } from './routes';
+import { PAGE_MODULES, routeFor } from './routes';
 
-/** Every address Next has a page for, as its folders name them. */
-function nextPages(folder = 'src/app', at = ''): string[] {
-  return fs.readdirSync(folder, { withFileTypes: true }).flatMap(entry => {
-    if (entry.isDirectory()) return nextPages(path.join(folder, entry.name), `${at}/${entry.name}`);
-    return entry.name === 'page.tsx' ? [at || '/'] : [];
-  });
-}
-
-describe('the pages of the Vite interface', () => {
-  it('has every page Next has, or leaves it to Next by name', () => {
-    expect([...Object.keys(INTERFACE_PAGES), ...NEXT_PAGES].sort()).toEqual(nextPages().sort());
-  });
-
+describe('the pages of the interface', () => {
   it('has one module for each page it can draw', () => {
     const modules = fs.readdirSync('src/interface/pages').map(name => path.parse(name).name);
     expect(modules.sort()).toEqual([...PAGE_MODULES].sort());
@@ -33,7 +21,7 @@ describe('routeFor', () => {
     // The fixed address, not a schedule called "new".
     ['/triggers/new', 'new-trigger', {}],
     ['/triggers/t-1', 'trigger', { id: 't-1' }],
-    // As it stands in the address, which is how Next hands it over too.
+    // As it stands in the address.
     ['/results/a%20b', 'result', { id: 'a%20b' }],
   ])('draws %s with %s', (address, page, params) => {
     expect(routeFor(address, false)).toEqual({ page, params, space: null });
@@ -52,7 +40,7 @@ describe('routeFor', () => {
     expect(routeFor(`/space/${team}`, false)).toEqual({ page: 'space', params: { teamId: team }, space: team });
     expect(routeFor(`/space/${team}/results/r-1`, false)).toEqual({ page: 'result', params: { teamId: team, id: 'r-1' }, space: team });
     expect(routeFor(`/space/${team}`, true)).toBeNull();
-    // An address no browser can read is Next's to refuse.
+    // An address no browser can read.
     expect(routeFor('/space/%E0%A4%A', false)).toBeNull();
   });
 
@@ -61,7 +49,7 @@ describe('routeFor', () => {
     expect(routeFor('/join', false)).toEqual({ redirect: '/' });
   });
 
-  it.each(['/connect', '/oauth/authorize', '/nothing', '/note', '/note/a/b', '/runs/', '//runs', '/results//r-1', 'runs', ''])(
-    'leaves %s to Next', address => { expect(routeFor(address, false)).toBeNull(); },
+  it.each(['/nothing', '/note', '/note/a/b', '/runs/', '//runs', '/results//r-1', 'runs', ''])(
+    'has no page at %s', address => { expect(routeFor(address, false)).toBeNull(); },
   );
 });

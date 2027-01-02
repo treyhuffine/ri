@@ -1,6 +1,6 @@
 /**
  * Header translation between the public HTTP/2 (or HTTPS/1.1) edge and the
- * private HTTP/1.1 Next upstream (see docs/optional-http2.md §5).
+ * private HTTP/1.1 upstream (see docs/optional-http2.md §5).
  *
  * Rules enforced here:
  *   - Drop HTTP/2 pseudo-headers (`:method` etc.) and HTTP/1.1 hop-by-hop
@@ -165,7 +165,7 @@ export function rewriteLocation(value: string, cfg: HeaderTranslationConfig): st
     return target.toString();
   }
 
-  // A self-referential redirect to the public host but the wrong scheme. Next
+  // A self-referential redirect to the public host but the wrong scheme. The server
   // builds absolute URLs (e.g. OAuth callbacks) from its loopback HTTP
   // connection, so they come back as `http://<publichost>/…`; upgrade the scheme
   // to the canonical public one so the browser stays on-origin instead of being
@@ -180,7 +180,7 @@ export function rewriteLocation(value: string, cfg: HeaderTranslationConfig): st
 
 /**
  * The set of `host:port` authorities that identify the launcher-owned private
- * upstream, so a redirect Next builds from its private listening address is
+ * upstream, so a redirect the server builds from its private listening address is
  * rewritten to the public origin.
  */
 export function privateAuthoritiesFor(upstreamHost: string, upstreamPort: number): Set<string> {

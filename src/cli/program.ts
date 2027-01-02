@@ -11,6 +11,7 @@ import { serviceStatus } from '@/lib/service/client';
 import { readNoticeMark, updateNotice, wantsUpdateNotice, writeNoticeMark } from '@/lib/service/update-notice';
 import { applyServiceEnvironment } from '@/lib/service/environment';
 import { beginActivity } from '@/lib/service/maintenance';
+import { EARLIER_RELEASE_ENV } from '@/lib/service/runtime';
 import { Command } from 'commander';
 import { runtimeRepository } from '@/lib/releases/runtime-identity';
 import { registerAcpCommand } from './commands/acp';
@@ -84,7 +85,7 @@ export function buildProgram(): Command {
     const target = delegationTarget(top.name(), sub);
     if (target) {
       const result = spawnSync(target.node, [target.cli, ...process.argv.slice(2)], { stdio: 'inherit',
-        env: { ...process.env, RI_CLI_DELEGATED: '1', RI_RUNTIME_REPO: target.repo, RI_DESKTOP_REPO: target.repo, NEXT_DIST_DIR: '.next-desktop' } });
+        env: { ...process.env, RI_CLI_DELEGATED: '1', RI_RUNTIME_REPO: target.repo, RI_DESKTOP_REPO: target.repo, ...EARLIER_RELEASE_ENV } });
       process.exit(result.status ?? 1);
     }
     // These commands only read local inputs and call the running server. The
@@ -113,7 +114,7 @@ export function buildProgram(): Command {
     .option('-p, --port <number>', 'port for a new Home (default: 4224, or 42241 with --dev)')
     .option('--no-open', 'do not launch the browser')
     .option('--pair', 'show the link that opens Ri in a browser on this computer')
-    .option('--dev', 'run the server in dev mode (next dev) instead of production')
+    .option('--dev', 'run the server from this checkout\'s source, live, instead of the built one')
     .option('--voice', 'start the voice sidecar (overrides saved preference)')
     .option('--no-voice', 'skip the voice sidecar (overrides saved preference)')
     .option(

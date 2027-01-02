@@ -10,7 +10,6 @@
 
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { NextRequest } from 'next/server';
 import { ApiClient } from '@/lib/api/client';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 
@@ -123,19 +122,15 @@ export async function preloadTeamRoutes(): Promise<void> {
 /** One request through the real proxy and, when it lets it through, the real route. */
 export async function serveTeam(input: string | URL | Request, init?: RequestInit): Promise<Response> {
   const source = input instanceof Request ? input : null;
-  const request = new NextRequest(source ? source.url : String(input), {
+  const request = new Request(source ? source.url : String(input), {
     method: init?.method ?? source?.method,
     headers: init?.headers ?? source?.headers,
     body: init?.body ?? (source && source.method !== 'GET' && source.method !== 'HEAD' ? await source.arrayBuffer() : undefined),
     signal: init?.signal ?? undefined,
   });
   const { proxy } = await import('@/proxy');
-  const auth = proxy(request);
-  if (auth.headers.get('x-middleware-next') !== '1') return auth;
-  const headers = new Headers(request.headers);
-  for (const [name, value] of auth.headers) {
-    if (name.startsWith('x-middleware-request-')) headers.set(name.slice('x-middleware-request-'.length), value);
-  }
+  const headers = proxy(request);
+  if (headers instanceof Response) return headers;
   const path = new URL(request.url).pathname;
   const route = TEAM_ROUTES.find(([pattern]) => pattern.test(path));
   if (!route) return Response.json({ error: 'no route in this test' }, { status: 599 });
@@ -144,7 +139,7 @@ export async function serveTeam(input: string | URL | Request, init?: RequestIni
   if (!handler) return Response.json({ error: 'method' }, { status: 405 });
   const captured = route[0].exec(path)?.[1] ?? '';
   const params = Promise.resolve<Record<string, string>>(path.startsWith('/api/home/actions/') ? { name: captured } : /^\/api\/(workspaces|sessions|tasks|executions)\//.test(path) ? { id: captured, ...(route[0].exec(path)?.[2] ? { [path.includes('/pending-input/') ? 'requestId' : 'terminalId']: route[0].exec(path)![2] } : {}) } : { fileName: captured });
-  return handler(new NextRequest(request, { headers }), { params });
+  return handler(new Request(request, { headers }), { params });
 }
 
 /** The same, over real HTTP on a free port. */

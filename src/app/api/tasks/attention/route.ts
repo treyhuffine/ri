@@ -1,4 +1,3 @@
-import type { NextRequest } from 'next/server';
 import { getTasksAttentionSignals } from '@/lib/db/queries';
 import { listRunningSessions } from '@/lib/executor/status-snapshot';
 
@@ -9,9 +8,9 @@ import { listRunningSessions } from '@/lib/executor/status-snapshot';
  * Runs in the server process, so it passes the live running-session set to make
  * Working/Stalled reflect a genuinely running turn, not just an active row.
  */
-export async function GET(request: NextRequest) {
+export async function GET(request: Request) {
   try {
-    const raw = request.nextUrl.searchParams.get('ids');
+    const raw = new URL(request.url).searchParams.get('ids');
     const ids = raw ? raw.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 200) : [];
     if (ids.length === 0) return Response.json({});
     return Response.json(getTasksAttentionSignals(ids, new Set(listRunningSessions())));

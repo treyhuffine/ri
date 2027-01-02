@@ -6,7 +6,6 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { NextRequest } from 'next/server';
 import { fromJsonSchema } from '@modelcontextprotocol/server';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { startOAuthMcpApp, type OAuthMcpApp } from '@/test/fixtures/oauth-mcp-app';
@@ -65,7 +64,7 @@ async function consent(authUrl: string) {
   expect(answer.status).toBe(302);
   const callback = new URL(answer.headers.get('location')!);
   const { GET } = await import('@/app/api/integrations/mcp-oauth/[sid]/route');
-  const landed = await GET(new NextRequest(callback), { params: Promise.resolve({ sid: callback.pathname.split('/').pop()! }) });
+  const landed = await GET(new Request(callback), { params: Promise.resolve({ sid: callback.pathname.split('/').pop()! }) });
   return new URL(landed.headers.get('location')!, 'http://ri.test');
 }
 

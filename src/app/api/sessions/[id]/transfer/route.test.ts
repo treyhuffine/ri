@@ -4,7 +4,6 @@
  * words: the agent isn't there yet, or that device isn't running Ri.
  */
 
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { setUpAgentOn } from '@/test/fixtures/setups';
@@ -35,7 +34,7 @@ afterEach(async () => {
 async function move(toDeviceId: string) {
   const { POST } = await import('./route');
   const response = await POST(
-    new NextRequest(`http://home/api/sessions/${sessionId}/transfer`, { method: 'POST', body: JSON.stringify({ toDeviceId }) }),
+    new Request(`http://home/api/sessions/${sessionId}/transfer`, { method: 'POST', body: JSON.stringify({ toDeviceId }) }),
     { params: Promise.resolve({ id: sessionId }) },
   );
   return { status: response.status, body: (await response.json()) as { error?: string; message?: string } };

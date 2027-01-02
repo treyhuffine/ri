@@ -141,7 +141,6 @@ function Thumbnail({icon, className}: {icon?: McpIcon; className?: string}) {
   const theme = useDocumentTheme();
   const src = icon && pickMcpIcon([icon], theme)?.src;
   if (!src || failed) return <span aria-hidden className={cn('flex items-center justify-center rounded-md bg-muted text-muted-foreground', className)}><Box size={16} /></span>;
-  // eslint-disable-next-line @next/next/no-img-element -- a server-supplied data or https image, not an app asset
   return <img src={src} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} className={cn('rounded-md bg-muted object-contain', className)} />;
 }
 

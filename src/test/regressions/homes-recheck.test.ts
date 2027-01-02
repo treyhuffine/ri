@@ -11,7 +11,6 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { ensureHomeIdentity, resetHomeIdentityCache } from '@/lib/home/identity';
@@ -87,7 +86,7 @@ describe('setup failure and authority checks beyond the original probes', () => 
     const ws = workspace('App', source);
     await setHomeFolder(ws.id, source);
     const { PATCH } = await import('@/app/api/workspaces/[id]/route');
-    const response = await PATCH(new NextRequest(`http://localhost:42999/api/workspaces/${ws.id}`, {
+    const response = await PATCH(new Request(`http://localhost:42999/api/workspaces/${ws.id}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ cwd: target, purpose: 123 }),
     }), { params: Promise.resolve({ id: ws.id }) });

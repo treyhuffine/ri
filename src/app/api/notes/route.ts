@@ -1,4 +1,3 @@
-import { NextRequest } from 'next/server';
 import { listNotes, createNote, isNoteKindError } from '@/lib/db/queries';
 import type { CreateNoteInput } from '@/db/types';
 import { withCompression } from '@/lib/api/compression';
@@ -8,9 +7,9 @@ import { toNoteListDTOs } from '@/lib/api/dto/entity-list';
 // does not compress route handlers. See lib/api/compression.ts.
 export const GET = withCompression(handleGET);
 
-async function handleGET(request: NextRequest) {
+async function handleGET(request: Request) {
   try {
-    const params = request.nextUrl.searchParams;
+    const params = new URL(request.url).searchParams;
 
     const rows = listNotes({
       areaId: params.get('areaId') ?? undefined,
@@ -33,7 +32,7 @@ async function handleGET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
   try {
     const body: CreateNoteInput = await request.json();
 

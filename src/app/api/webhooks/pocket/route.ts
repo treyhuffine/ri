@@ -16,7 +16,6 @@
  * via `externalSource='pocket'` + `externalId`.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
 import { createExternalStream, findStreamByExternalId } from '@/lib/db/queries';
 import { onStreamCaptured } from '@/lib/stream-triage/triggers';
 
@@ -76,21 +75,21 @@ function formatTranscript(payload: PocketPayload): string {
   return lines.join('\n\n').trim();
 }
 
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
   const secret = process.env.POCKET_WEBHOOK_SECRET;
   if (!secret) {
     console.error('[POST /api/webhooks/pocket] POCKET_WEBHOOK_SECRET not configured');
-    return NextResponse.json({ error: 'webhook not configured' }, { status: 503 });
+    return Response.json({ error: 'webhook not configured' }, { status: 503 });
   }
 
-  const providedSecret = request.nextUrl.searchParams.get('secret');
+  const providedSecret = new URL(request.url).searchParams.get('secret');
   if (providedSecret !== secret) {
-    return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+    return Response.json({ error: 'unauthorized' }, { status: 401 });
   }
 
   if (request.headers.get('user-agent') !== EXPECTED_USER_AGENT) {
     // Not a security boundary — just filters stray probes from noise.
-    return NextResponse.json({ error: 'unexpected user-agent' }, { status: 400 });
+    return Response.json({ error: 'unexpected user-agent' }, { status: 400 });
   }
 
   const bodyText = await request.text();
@@ -98,7 +97,7 @@ export async function POST(request: NextRequest) {
   try {
     payload = JSON.parse(bodyText) as PocketPayload;
   } catch {
-    return NextResponse.json({ error: 'invalid json' }, { status: 400 });
+    return Response.json({ error: 'invalid json' }, { status: 400 });
   }
 
   const event = payload.event;
@@ -108,21 +107,21 @@ export async function POST(request: NextRequest) {
   // Other events (summary, mind map, action items) don't add a new stream
   // item — we ack them so Pocket stops retrying.
   if (event !== 'transcription.completed') {
-    return NextResponse.json({ ok: true, skipped: event ?? 'unknown' });
+    return Response.json({ ok: true, skipped: event ?? 'unknown' });
   }
 
   if (!recordingId) {
-    return NextResponse.json({ error: 'missing recording.id' }, { status: 400 });
+    return Response.json({ error: 'missing recording.id' }, { status: 400 });
   }
 
   const existing = findStreamByExternalId('pocket', recordingId);
   if (existing) {
-    return NextResponse.json({ ok: true, deduped: true, item_id: existing.id });
+    return Response.json({ ok: true, deduped: true, item_id: existing.id });
   }
 
   const transcript = formatTranscript(payload);
   if (!transcript) {
-    return NextResponse.json({ error: 'empty transcript' }, { status: 400 });
+    return Response.json({ error: 'empty transcript' }, { status: 400 });
   }
 
   const inserted = createExternalStream({
@@ -136,7 +135,7 @@ export async function POST(request: NextRequest) {
     status: 'pending',
   });
   if (!inserted.created) {
-    return NextResponse.json({
+    return Response.json({
       ok: true,
       deduped: true,
       item_id: inserted.row.id,
@@ -145,5 +144,5 @@ export async function POST(request: NextRequest) {
 
   onStreamCaptured(inserted.row.id);
 
-  return NextResponse.json({ ok: true, item_id: inserted.row.id }, { status: 201 });
+  return Response.json({ ok: true, item_id: inserted.row.id }, { status: 201 });
 }

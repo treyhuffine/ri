@@ -46,7 +46,7 @@ import { APP_ROOT_ENV, resolveDevAppRoot } from '@/lib/config/paths';
 import {
   isPortlessInstalled,
   isOurServerRunning,
-  startNextServer,
+  startServer,
   waitForServer,
 } from '../lib/server';
 import { openBrowser } from '../lib/browser';
@@ -80,8 +80,8 @@ export interface StartOptions {
   /** `true` when --portless is passed without a value, a string when a custom
    *  name is given, undefined when omitted. Resolved to a name + URL below. */
   portless?: boolean | string;
-  /** Enables the client-side hot-path render/effect tracker. Propagated to the
-   *  Next child as NEXT_PUBLIC_HOT=1 so it's inlined into the client bundle. */
+  /** Enables the client-side hot-path render/effect tracker. Reaches the
+   *  screens as NEXT_PUBLIC_HOT=1, which Vite puts into the page (--dev). */
   hot?: boolean;
   /** `true` from --http2, `false` from --no-http2, undefined otherwise.
    *  Resolved against RI_HTTP2 in `resolveHttp2Enabled`. */
@@ -334,16 +334,14 @@ function openHome(): { info: ReturnType<typeof ensureLocalToken>; team: boolean;
 
 async function startForegroundCommand(opts: StartOptions) {
   // Isolate dev data from prod. When --dev is passed, route this process
-  // (and any child processes we spawn: Next, voice, CLI subcommands) to the
+  // (and any child processes we spawn: the server, voice, CLI subcommands) to the
   // dev data root. Precedence: an explicit non-production root, then the dev
   // root. --dev never means production (resolveDevAppRoot). Set before any
   // path helper runs so downstream callers see the dev root.
   if (opts.dev) process.env[APP_ROOT_ENV] = resolveDevAppRoot();
 
-  // Propagate --hot into the Next child as NEXT_PUBLIC_HOT so the client
-  // bundle gets it at build/compile time. Set before any spawn — Next reads
-  // NEXT_PUBLIC_* once at startup. Console toggle (`window.__HOT__`) still
-  // works as the live override either way.
+  // Set before the server starts, since Vite reads NEXT_PUBLIC_* once, as it
+  // starts. The console toggle (`window.__HOT__`) works either way.
   if (opts.hot) {
     process.env.NEXT_PUBLIC_HOT = '1';
   }
@@ -373,7 +371,7 @@ async function startForegroundCommand(opts: StartOptions) {
     process.exit(1);
   }
   // Mirror the flag into persisted state so out-of-process commands (`pair`,
-  // the Next route at /api/settings/base-url) reconstruct the same URL. Always
+  // the route at /api/settings/base-url) reconstruct the same URL. Always
   // write — clearing when not in portless mode prevents a stale URL from
   // sticking around after a previous portless run.
   setStaticUrl(portless?.url ?? null);
@@ -490,7 +488,7 @@ async function startForegroundCommand(opts: StartOptions) {
 
   if (!team) await firstRunSetup();
 
-  // Voice: start the Parakeet sidecar before Next so transcription is
+  // Voice: start the Parakeet sidecar before the server so transcription is
   // available the moment the UI loads. Voice startup is non-fatal — if
   // Docker is down or the container fails, we warn and proceed.
   const voiceWanted = !team && (opts.voice ?? getVoiceEnabled());
@@ -499,10 +497,8 @@ async function startForegroundCommand(opts: StartOptions) {
     voiceStarted = await bringUpVoice(s);
   }
 
-  // Dev cold-boots are slow and unbounded-ish: Turbopack compiles the whole app
-  // on first run (the "Ready in Xs" line alone can be 35s+), and Next compiles
-  // routes lazily, so the first /api/health hit lands well after "Ready". Give
-  // dev a generous ceiling. Portless adds proxy startup on top of either mode.
+  // A server is usually up in a few seconds, but a migration or a busy computer
+  // can take far longer. Portless adds its own startup on top.
   const readyTimeoutMs = opts.dev ? 120_000 : portless ? 120_000 : 90_000;
 
   const runId = newRunId();
@@ -511,7 +507,7 @@ async function startForegroundCommand(opts: StartOptions) {
   let mode: 'http' | 'https' = 'http';
   let publicBaseUrl: string;
   let publicPort = 0;
-  let privateNextUrl: string;
+  let privateServerUrl: string;
 
   if (http2Enabled) {
     mode = 'https';
@@ -536,14 +532,14 @@ async function startForegroundCommand(opts: StartOptions) {
       );
     }
 
-    // Distinct public (browser-facing) and private (Next) ports. Next binds
-    // loopback-only; the launcher reports the public HTTPS origin via the env
-    // override rather than PORT, which Next overwrites with its private port.
+    // Distinct public (browser-facing) and private (server) ports. The server
+    // binds loopback-only, and learns the public HTTPS origin from the env
+    // override, since PORT is its private port.
     publicPort = await getPort({ port: preferredPort });
     if (publicPort !== preferredPort) log.warn(`Port ${preferredPort} in use, using ${publicPort}`);
     const privatePort = await getPort();
     publicBaseUrl = `https://localhost:${publicPort}`;
-    privateNextUrl = `http://127.0.0.1:${privatePort}`;
+    privateServerUrl = `http://127.0.0.1:${privatePort}`;
 
     // Validate a supplied certificate covers the public host up front and
     // independently of the readiness probe — an untrusted-issuer error can mask
@@ -552,7 +548,7 @@ async function startForegroundCommand(opts: StartOptions) {
     if (tls.source === 'supplied') {
       const host = new URL(publicBaseUrl).hostname;
       if (!certCoversHost(tls.cert, host)) {
-        // Nothing has been spawned yet — fail fast before starting Next/gateway.
+        // Nothing has been spawned yet — fail fast before starting the server or gateway.
         log.error(
           `Supplied --tls-cert does not cover the public host "${host}". ` +
             `The browser would reject it. Provide a certificate valid for ${host}.`,
@@ -565,12 +561,12 @@ async function startForegroundCommand(opts: StartOptions) {
     setRunningPort(publicPort);
 
     s.start('Starting server (HTTP/2)');
-    child = startNextServer({ port: privatePort, dev: opts.dev, hostname: '127.0.0.1' });
+    child = startServer({ port: privatePort, dev: opts.dev, hostname: '127.0.0.1' });
     child.on('error', (err) => {
       log.error(`Server failed to start: ${err.message}`);
       process.exit(1);
     });
-    await waitForServer(privateNextUrl, readyTimeoutMs);
+    await waitForServer(privateServerUrl, readyTimeoutMs);
 
     const { startHttp2Gateway } = await import('../http2-gateway/index');
     try {
@@ -640,7 +636,7 @@ async function startForegroundCommand(opts: StartOptions) {
           ? 'Starting dev server'
           : 'Starting server',
     );
-    child = startNextServer({ port, dev: opts.dev, portlessName: portless?.name });
+    child = startServer({ port, dev: opts.dev, portlessName: portless?.name });
     child.on('error', (err) => {
       log.error(`Server failed to start: ${err.message}`);
       process.exit(1);
@@ -649,7 +645,7 @@ async function startForegroundCommand(opts: StartOptions) {
     s.stop(`Server ready at ${getLocalBaseUrl()}`);
     publicBaseUrl = getLocalBaseUrl();
     publicPort = port;
-    privateNextUrl = portless ? publicBaseUrl : `http://localhost:${port}`;
+    privateServerUrl = portless ? publicBaseUrl : `http://localhost:${port}`;
   }
 
   // Publish the discovery/ownership record after readiness so `stop`, `pair`,
@@ -665,7 +661,7 @@ async function startForegroundCommand(opts: StartOptions) {
       http2: http2Enabled,
       publicBaseUrl,
       publicPort,
-      privateUpstreams: { next: privateNextUrl },
+      privateUpstreams: { next: privateServerUrl },
     });
   }
 
@@ -688,7 +684,7 @@ async function startForegroundCommand(opts: StartOptions) {
     if (shuttingDown) return;
     shuttingDown = true;
     // Clear our discovery record first (only if it is still ours), then drain
-    // the gateway, then Next, then voice.
+    // the gateway, then the server, then voice.
     if (!portless) clearServerRuntimeIfOwned(runId);
     if (gateway) await gateway.close(5000).catch(() => {});
     if (!child.killed) child.kill(signal);

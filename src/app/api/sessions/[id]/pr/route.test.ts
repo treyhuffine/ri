@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NextRequest } from 'next/server';
 
 const mocks = vi.hoisted(() => ({ session: vi.fn(), workspace: vi.fn(), getPR: vi.fn(), listPRs: vi.fn(), status: vi.fn() }));
 vi.mock('@/lib/db/queries', () => ({ getHome: () => null, getChatSessionWithExecution: mocks.session, getWorkspace: mocks.workspace, insertChatEvent: vi.fn() }));
@@ -22,7 +21,7 @@ const sha = 'a'.repeat(40);
 const pr = { number: 17, url: 'https://github.com/team/repo/pull/17', state: 'OPEN',
   isDraft: false, headRefName: 'work', baseRefName: 'main', title: 'Work', updatedAt: 'today' };
 async function read() {
-  const response = await GET(new Request('http://localhost/api/sessions/author/pr') as NextRequest,
+  const response = await GET(new Request('http://localhost/api/sessions/author/pr') as Request,
     { params: Promise.resolve({ id: 'author' }) });
   expect(response.status).toBe(200);
   return response.json();

@@ -1,4 +1,3 @@
-import { NextRequest } from 'next/server';
 import { listAreas, createArea } from '@/lib/db/queries';
 import type { CreateAreaInput } from '@/db/types';
 import { withCompression } from '@/lib/api/compression';
@@ -7,9 +6,9 @@ import { withCompression } from '@/lib/api/compression';
 // non-JSON response passes through untouched. See lib/api/compression.ts.
 export const GET = withCompression(handleGET);
 
-async function handleGET(request: NextRequest) {
+async function handleGET(request: Request) {
   try {
-    const params = request.nextUrl.searchParams;
+    const params = new URL(request.url).searchParams;
     const status = (params.get('status') ?? 'active') as 'active' | 'inactive' | 'archived' | 'all';
 
     const rows = listAreas({ status });
@@ -20,7 +19,7 @@ async function handleGET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
   try {
     const body: CreateAreaInput = await request.json();
 

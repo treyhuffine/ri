@@ -228,16 +228,9 @@ describe('desktop.yml', () => {
     ]);
   });
 
-  it('skips the types in its own build only, beside the job that checks them', () => {
-    expect(steps(target, 'package').find(step => step.env?.RI_SKIP_BUILD_TYPES)!.run).toContain('pnpm desktop:package');
-    expect(runs(target, 'tests')).toContain('pnpm ts');
-    // What people install, and what pull requests wait on, is still built with them.
-    for (const name of ['release.yml', 'alpha.yml', 'checks.yml']) expect(read(name)).not.toContain('RI_SKIP_BUILD_TYPES');
-  });
-
   it('hands the app its walkthroughs every file they open', () => {
     // The companion and recovery walkthroughs also run the checkout's own copy of Ri.
-    expect(runs(target, 'package')).toContain('"${{ inputs.package }}" dist .next-desktop |');
+    expect(runs(target, 'package')).toContain('"${{ inputs.package }}" dist |');
   });
 
   it('asks for a computer again only when GitHub had none, a few times, and never for a release', () => {
@@ -295,10 +288,11 @@ describe('alpha.yml', () => {
     expect(workflow.on.schedule).toEqual([{ cron: '47 3 * * *' }]);
     expect(workflow.concurrency).toEqual({ group: 'alpha-${{ github.ref }}', 'cancel-in-progress': false });
     const planner = steps(alpha, 'targets').find(step => step.id === 'select')!;
-    expect(planner).toMatchObject({ run: 'node desktop/alpha-plan.mjs', env: { GH_TOKEN: '${{ github.token }}' } });
+    expect(planner).toMatchObject({ run: 'node desktop/alpha-plan.mjs', env: { GH_TOKEN: '${{ github.token }}', NIGHTLY: "${{ github.event_name == 'schedule' || inputs.nightly }}" } });
+    expect(alpha.on.workflow_dispatch!.inputs.nightly).toMatchObject({ type: 'boolean', default: false });
     expect(alpha.jobs.build.if).toBe("needs.targets.outputs.needed == 'true'");
     expect(alpha.jobs.publish.needs).toEqual(['targets', 'build']);
-    expect(alpha.jobs.publish.if).toContain("github.event_name == 'schedule' && needs.build.result == 'success'");
+    expect(alpha.jobs.publish.if).toContain("needs.targets.outputs.nightly_version != '' && needs.build.result == 'success'");
     expect(alpha.jobs.publish.if).toContain("needs.targets.outputs.needed == 'true'");
     expect(alpha.jobs.publish.if).toContain("github.ref == 'refs/heads/main'");
     expect(alpha.jobs.build['timeout-minutes']).toBe("${{ needs.targets.outputs.installer_checks == 'true' && 240 || 150 }}");
@@ -330,7 +324,7 @@ describe('alpha.yml', () => {
 
   it('packages Windows through the wrapper that lets Node\'s abort on exit through', () => {
     expect(runs(alpha, 'build')).toContain('if [ "$RUNNER_OS" = Windows ]; then bash desktop/windows-package.sh "${args[@]}"');
-    expect(runs(alpha, 'build')).toContain('args=(--share --skip-build)');
+    expect(runs(alpha, 'build')).toContain('args=(--share)');
   });
 
   it('records each build for the downloads list, and checks out what publishing reads', () => {

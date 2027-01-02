@@ -52,16 +52,12 @@ it('uses the actual packaged identity and inventory-authenticated compatibility 
 
 it('keeps naming the served build while the checkout is rebuilt under the server', () => {
   const repo = temporary();
-  const buildId = path.join(repo, '.next', 'BUILD_ID');
+  const buildId = path.join(repo, 'dist/interface/current');
   fs.mkdirSync(path.dirname(buildId), { recursive: true });
   fs.writeFileSync(buildId, 'served\n');
   vi.stubEnv('RI_RUNTIME_REPO', repo);
-  vi.stubEnv('NEXT_DIST_DIR', '.next');
   expect(runtimeReleaseIdentity().build).toBe('source:served');
   expect(pinServedRelease().release.build).toBe('source:served');
-  // `next build` first clears the dist dir, then writes a new id.
-  fs.rmSync(buildId);
-  expect(runtimeReleaseIdentity().build).toBe('source:served');
   fs.writeFileSync(buildId, 'rebuilt\n');
   expect(runtimeReleaseIdentity().build).toBe('source:served');
   expect(runtimePeerRelease()).toBe(pinServedRelease());

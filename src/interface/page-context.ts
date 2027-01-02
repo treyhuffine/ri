@@ -1,16 +1,15 @@
 import type { HomeContext } from '@/lib/home/context';
 import type { SpacePage } from '@/lib/spaces/page';
 
-/**
- * What the Home writes into the page beside the interface, which Next's layout
- * passes to the same shell as props (`src/lib/home/document-context.ts`).
- */
+/** What the Home writes into the page beside the interface (`src/lib/home/document-context.ts`). */
 export interface PageContext {
   team: boolean;
   space: SpacePage | null;
   initialHomeContext?: HomeContext;
   /** Why the version this browser chose isn't the one on screen. */
   notice?: string;
+  /** What this page alone needs from the Home (`page-data.ts`). */
+  data?: unknown;
 }
 
 /** The script element that holds it, as JSON. */

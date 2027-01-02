@@ -119,7 +119,7 @@ beforeAll(async () => {
       onResolve(options: { filter: RegExp }, callback: () => { path: string; namespace: string }): void;
       onLoad(options: { filter: RegExp; namespace: string }, callback: () => { contents: string; loader: string; resolveDir: string }): void;
     }) {
-      api.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'navigation' }));
+      api.onResolve({ filter: /^@\/lib\/navigation$/ }, () => ({ path: 'navigation', namespace: 'navigation' }));
       api.onLoad({ filter: /.*/, namespace: 'navigation' }, () => ({ loader: 'tsx', resolveDir: process.cwd(), contents: `export const useRouter=()=>({push(){},replace(){}});export const usePathname=()=>location.pathname;export const useSearchParams=()=>new URLSearchParams(location.search);` }));
       api.onResolve({ filter: /^(?:fixture-hooks|@\/contexts\/dashboard-context|@\/hooks\/use-workspaces)$/ },
         () => ({ path: 'fixture-hooks', namespace: 'fixture' }));

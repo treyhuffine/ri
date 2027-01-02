@@ -1,4 +1,3 @@
-import { NextRequest } from 'next/server';
 import { isIntegrationError } from '@integrations/engine';
 import { getIntegrationRuntime } from '@/lib/integrations/runtime';
 import { withCompression } from '@/lib/api/compression';
@@ -17,7 +16,7 @@ import { runAuthCompleted } from '@/lib/integrations/begin-connect';
 // non-JSON response passes through untouched. See lib/api/compression.ts.
 export const GET = withCompression(handleGET);
 
-async function handleGET(request: NextRequest) {
+async function handleGET(request: Request) {
   const url = new URL(request.url);
   const code = url.searchParams.get('code');
   const state = url.searchParams.get('state');

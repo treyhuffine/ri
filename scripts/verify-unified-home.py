@@ -37,7 +37,7 @@ out.mkdir(parents=True)
 (out / 'screenshots').mkdir()
 pnpm = ['pnpm', '--config.verifyDepsBeforeRun=false', '--config.strictDepBuilds=false']
 comparison = '9528aabd'
-changed = sorted(p for p in git('diff', '--name-only', comparison, '--', 'src', 'desktop', 'scripts', 'instrumentation.ts', 'tsup.config.ts').splitlines()
+changed = sorted(p for p in git('diff', '--name-only', comparison, '--', 'src', 'desktop', 'scripts', 'tsup.config.ts').splitlines()
                  if p.endswith(('.ts', '.tsx', '.js', '.mjs', '.cjs')) and (repo / p).is_file())
 browser = [
     'src/components/board/board.browser.test.ts',
@@ -54,7 +54,7 @@ browser = [
     'src/components/settings/agent-skill-access.browser.test.ts', 'src/lib/spaces/forward.test.ts']
 tasks = {
     'build': ['build'], 'desktop-build': ['desktop:build'],
-    'desktop-app-build': ['exec', 'node', 'desktop/launch.mjs', '--build-only'], 'schema': ['db:generate'],
+    'schema': ['db:generate'],
     'schema-check': ['exec', 'drizzle-kit', 'check'],
     'types': ['ts'],
     'full-vitest': ['exec', 'vitest', 'run', '--maxWorkers=4', '--hookTimeout=120000'],

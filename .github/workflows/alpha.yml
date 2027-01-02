@@ -1,7 +1,8 @@
 name: Ri Nightly
-run-name: ${{ github.event_name == 'schedule' && 'Nightly previews' || 'Manual desktop build' }}
+run-name: ${{ (github.event_name == 'schedule' || inputs.nightly) && 'Nightly previews' || 'Manual desktop build' }}
 # Nightly previews and one manual sharing path. Every nightly checks the real installers.
-# Scheduled runs from main replace the files on the rolling `nightly` pre-release (docs/alpha-builds.md).
+# Nightlies from main replace the files on the rolling `nightly` pre-release (docs/alpha-builds.md).
+# The schedule starts one a day, and the nightly input starts one now, held to the same checks.
 # signing_check builds nothing: it only checks the Apple signing secrets (docs/publishing.md).
 on:
   # Off the hour, ahead of desktop.yml, so the Mac jobs do not compete.
@@ -9,6 +10,10 @@ on:
     - cron: '47 3 * * *'
   workflow_dispatch:
     inputs:
+      nightly:
+        description: Publish a nightly from main now, instead of waiting for the schedule (leave the other inputs alone)
+        type: boolean
+        default: false
       target:
         description: Native installer target
         type: choice
@@ -55,6 +60,7 @@ jobs:
       - id: select
         env:
           GH_TOKEN: ${{ github.token }}
+          NIGHTLY: ${{ github.event_name == 'schedule' || inputs.nightly }}
           TARGET: ${{ inputs.target }}
           INSTALLER_RUN: ${{ inputs.installer_run }}
           INSTALLER_CHECKS: ${{ inputs.installer_checks }}
@@ -106,14 +112,13 @@ jobs:
         run: pnpm exec playwright-core install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
       - name: Check desktop contracts
         if: runner.os != 'Windows'
-        # As in desktop-target.yml: these runners are slower than the ones Checks uses, and the
-        # Intel Mac can take over 5 seconds to draw the first page.
-        run: pnpm desktop:test --retry=2 --testTimeout=30000
+        # Retries as in desktop-target.yml. The time limits are in desktop/vitest.config.ts.
+        run: pnpm desktop:test --retry=2
       - name: Check native Windows contracts
         if: runner.os == 'Windows'
         run: |
           pnpm exec vitest run --config desktop/vitest.config.ts desktop/windows-platform.test.ts desktop/package-layout.test.ts desktop/package-preflight.test.ts
-          pnpm exec vitest run --config desktop/vitest.config.ts desktop/package-files.test.ts -t "Windows Next externals"
+          pnpm exec vitest run --config desktop/vitest.config.ts desktop/package-files.test.ts -t "on Windows"
           pnpm exec vitest run src/lib/service/client.test.ts
       - name: Set up the Developer ID, when there is one
         id: apple
@@ -135,17 +140,6 @@ jobs:
           test "$GITHUB_ACTIONS" = true
           test "$RUNNER_ENVIRONMENT" = github-hosted
           sudo mdutil -a -i off || sudo mdutil -i off /System/Volumes/Data
-      - name: Build the production app with a bounded heap
-        if: ${{ !inputs.installer_run }}
-        env:
-          RI_ROOT: ${{ runner.temp }}/ri-alpha-build-home
-          RI_DB_PATH: ''
-          RI_CONFIG_DIR: ''
-          RI_WORK_DIR: ''
-          NEXT_DIST_DIR: .next-desktop
-          NODE_ENV: production
-          RI_BUILD_MEMORY_LIMIT_GB: '16'
-        run: node scripts/next-build.mjs
       - name: Watch which processes use the DMG volume
         if: runner.os == 'macOS' && !inputs.installer_run
         # dmgbuild sometimes can't unmount its volume ("Resource busy"). Record each change in
@@ -194,7 +188,7 @@ jobs:
         shell: bash
         # desktop/windows-package.sh lets through Node's known abort on exit, once packaging is done.
         run: |
-          args=(--share --skip-build)
+          args=(--share)
           if [ -n "$UPGRADE_TEST" ]; then args+=("$UPGRADE_TEST"); fi
           if [ "$RUNNER_OS" = Windows ]; then bash desktop/windows-package.sh "${args[@]}"
           else pnpm desktop:package "${args[@]}"; fi
@@ -352,9 +346,10 @@ jobs:
   publish:
     name: Publish Ri Nightly
     needs: [targets, build]
-    # Only scheduled main runs publish, after all five installers pass. Manual runs,
-    # retests, and signing checks keep artifacts only. The legacy alpha release stays untouched.
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.targets.outputs.needed == 'true' && !inputs.installer_run && !inputs.signing_check && github.event_name == 'schedule' && needs.build.result == 'success' }}
+    # Only nightlies publish, after all five installers pass. The planner gives a run a nightly
+    # version when it is one, on the schedule or by hand. Other manual runs, retests, and signing
+    # checks keep artifacts only. The legacy alpha release stays untouched.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.targets.outputs.needed == 'true' && !inputs.installer_run && !inputs.signing_check && needs.targets.outputs.nightly_version != '' && needs.build.result == 'success' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     concurrency: nightly-release

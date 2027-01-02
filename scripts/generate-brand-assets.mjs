@@ -71,9 +71,9 @@ for (const size of [16, 24, 32, 48, 64, 128, 256, 512, 1024]) {
 await ico(desktop, [16, 24, 32, 48, 64, 128, 256], path.join(icons, 'icon.ico'));
 // Favicon uses more of its tiny canvas than the desktop icon.
 const favicon = icon(paper, ink, 0, 160);
-await ico(favicon, [16, 32, 48], path.join(root, 'src/app/favicon.ico'));
-await fs.writeFile(path.join(root, 'src/app/icon.svg'), favicon);
-await render(light, 180, path.join(root, 'src/app/apple-icon.png'));
+await ico(favicon, [16, 32, 48], path.join(root, 'public/favicon.ico'));
+await fs.writeFile(path.join(root, 'public/icon.svg'), favicon);
+await render(light, 180, path.join(root, 'public/apple-icon.png'));
 
 const tray = `<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 22 22">${mark(2, (22 - 18 * markHeight / markWidth) / 2, 18, '#000000')}</svg>\n`;
 await fs.writeFile(path.join(icons, 'tray-template.svg'), tray);

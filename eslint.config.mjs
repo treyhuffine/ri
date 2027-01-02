@@ -1,6 +1,9 @@
 import { defineConfig, globalIgnores } from "eslint/config";
-import nextVitals from "eslint-config-next/core-web-vitals";
-import nextTs from "eslint-config-next/typescript";
+import jsxA11y from "eslint-plugin-jsx-a11y";
+import react from "eslint-plugin-react";
+import reactHooks from "eslint-plugin-react-hooks";
+import globals from "globals";
+import tseslint from "typescript-eslint";
 import uiSystem from "./scripts/eslint/ui-system.mjs";
 
 // All restrictions share this array so adding the UI ratchet cannot replace
@@ -18,24 +21,34 @@ const capitalLabelSelector = {
 };
 const uiSystemSelectors = [...titleSelectors, capitalLabelSelector];
 
-// The browser code draws in the Next and the Vite interface, and only Next has
-// these (docs/vite-interface.md). A later block replaces an earlier one's
-// restrictions, so every block below repeats this list.
-const nextInTheBrowser = [
-  { name: "next/navigation", importNames: ["useRouter", "usePathname", "useSearchParams", "useParams"], message: "Import it from '@/lib/navigation', which works in both interfaces." },
-  { name: "next/link", message: "Import Link from '@/lib/navigation/link', which works in both interfaces." },
-  { name: "next/dynamic", message: "Use lazyComponent from '@/lib/lazy-component', which works in both interfaces." },
-  { name: "next/image", message: "Use <img>. The Vite interface has no image service." },
-  { name: "next/script", message: "The Vite interface has no script loader. Import the module instead." },
-];
-
 const eslintConfig = defineConfig([
-  ...nextVitals,
-  ...nextTs,
   {
-    files: ["src/**/*.tsx"],
-    ignores: ["src/components/**", "src/hooks/**"],
-    rules: { "no-restricted-imports": ["error", { paths: nextInTheBrowser }] },
+    files: ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+    plugins: { react, "react-hooks": reactHooks, "jsx-a11y": jsxA11y },
+    languageOptions: { parser: tseslint.parser, globals: { ...globals.browser, ...globals.node } },
+    settings: { react: { version: "detect" } },
+    rules: {
+      ...react.configs.recommended.rules,
+      ...reactHooks.configs.recommended.rules,
+      // TypeScript checks props, and JSX needs no import.
+      "react/no-unknown-property": "off",
+      "react/react-in-jsx-scope": "off",
+      "react/prop-types": "off",
+      "react/jsx-no-target-blank": "off",
+      "jsx-a11y/alt-text": ["warn", { elements: ["img"] }],
+      "jsx-a11y/aria-props": "warn",
+      "jsx-a11y/aria-proptypes": "warn",
+      "jsx-a11y/aria-unsupported-elements": "warn",
+      "jsx-a11y/role-has-required-aria-props": "warn",
+      "jsx-a11y/role-supports-aria-props": "warn",
+    },
+  },
+  ...tseslint.configs.recommended,
+  {
+    rules: {
+      "@typescript-eslint/no-unused-vars": "warn",
+      "@typescript-eslint/no-unused-expressions": "warn",
+    },
   },
   {
     // Keep `node:crypto` out of the client bundle.
@@ -51,36 +64,13 @@ const eslintConfig = defineConfig([
     files: ["src/components/**/*.{ts,tsx}", "src/hooks/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": ["error", {
-        paths: [...nextInTheBrowser, {
+        paths: [{
           name: "@/lib/auth/tokens",
           message:
             "Pulls node:crypto (~457KB) into the client bundle. Import tokenDisplay from '@/lib/auth/token-display' instead; hashing and generation are server-only.",
         }],
       }],
     },
-  },
-  {
-    // Next replaces this function in the server with one that calls itself until
-    // the stack overflows (`src/lib/utils/yield-to-requests.ts`). Tests have
-    // Node's own, so they pass. It stopped the notification sweep and opening a
-    // pull request before anyone saw why.
-    files: ["src/**/*.ts", "instrumentation.ts"],
-    // The rule above covers these, and one file keeps only the last.
-    ignores: ["src/components/**", "src/hooks/**"],
-    rules: {
-      "no-restricted-imports": ["error", {
-        paths: [...nextInTheBrowser, ...["node:timers/promises", "timers/promises"].map((name) => ({
-          name,
-          importNames: ["setImmediate"],
-          message: "Overflows the stack inside the server. Use yieldToRequests from '@/lib/utils/yield-to-requests'.",
-        }))],
-      }],
-    },
-  },
-  {
-    // The one place Next's own are allowed. The Vite build swaps these files for its own.
-    files: ["src/lib/navigation/{index,link}.ts"],
-    rules: { "no-restricted-imports": "off" },
   },
   {
     files: ["src/**/*.tsx"],
@@ -98,18 +88,8 @@ const eslintConfig = defineConfig([
     files: ["src/lib/server/operations/**/*.ts"],
     rules: { "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }] },
   },
-  // Override default ignores of eslint-config-next.
   globalIgnores([
-    // Default ignores of eslint-config-next:
-    ".next/**",
-    "out/**",
-    "build/**",
-    "next-env.d.ts",
-    // Build output of `pnpm smoke:*` (NEXT_DIST_DIR), gitignored like .next.
-    ".next-smoke/**",
     // Desktop builds, disposable homes and packaged apps are generated artifacts.
-    ".next-desktop/**",
-    ".next-desktop-dev/**",
     ".electron-demo/**",
     "release/**",
     // Gitignored local material that is not this app's source: reference
@@ -119,6 +99,8 @@ const eslintConfig = defineConfig([
     "personal/**",
     "dist/**",
     "packages/*/dist/**",
+    // What Next left in a checkout that built Ri before it moved off it.
+    ".next*/**",
   ]),
 ]);
 

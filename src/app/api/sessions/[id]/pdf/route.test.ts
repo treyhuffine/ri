@@ -5,7 +5,6 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { NextRequest } from 'next/server';
 import { afterEach, expect, it } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { makePdf } from '@/test/fixtures/pdf';
@@ -43,7 +42,7 @@ async function setup() {
     const url = new URL(`http://ri.local/api/sessions/${id}/pdf`);
     url.searchParams.set('path', requested);
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
-    const response = await GET(new NextRequest(url), { params: Promise.resolve({ id }) });
+    const response = await GET(new Request(url), { params: Promise.resolve({ id }) });
     return { status: response.status, headers: response.headers, body: Buffer.from(await response.arrayBuffer()) };
   };
   return { q, folder, outside, execution, session, reply, get };
@@ -79,7 +78,7 @@ it('serves a PDF the agent shared in a reply: bytes, thumbnail and download', as
   const { GET: named } = await import('./[...name]/route');
   const url = new URL(`http://ri.local/api/sessions/${session.id}/pdf/member-offers.pdf`);
   url.searchParams.set('path', report);
-  const viewer = await named(new NextRequest(url), { params: Promise.resolve({ id: session.id, name: ['member-offers.pdf'] }) });
+  const viewer = await named(new Request(url), { params: Promise.resolve({ id: session.id, name: ['member-offers.pdf'] }) });
   expect(viewer.status).toBe(200);
   expect(Buffer.from(await viewer.arrayBuffer()).equals(REPORT)).toBe(true);
 }, 30_000);

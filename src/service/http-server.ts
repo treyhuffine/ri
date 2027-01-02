@@ -1,7 +1,7 @@
-/** The service's ordinary-Node HTTP boundary. Next remains the application. */
+/** Ri's HTTP server: what a request needs to be let in, and everything around it. `site.ts` answers it. */
+import './load-env';
 import http from 'node:http';
 import v8 from 'node:v8';
-import next from 'next';
 import { beginActivity, readMaintenance } from '@/lib/service/maintenance';
 import './watchdog';
 import { isTrpcDrainSave } from '@/lib/trpc/admission';
@@ -15,30 +15,21 @@ import { beginPerfScope, stopPerfRecorder } from '@/lib/perf/recorder';
 import { startServerPerfLog } from '@/lib/perf/server';
 import { requestLabel } from '@/lib/perf/labels';
 import { pinServedRelease, runtimeRepository } from '@/lib/releases/runtime-identity';
-import { createInterfaceHandler } from './interface';
+import { createSite } from './site';
 
 process.env.RI_TRPC_WS_HOST = '1';
-Object.assign(process.env, { NODE_ENV: process.env.RI_DESKTOP_MODE === 'development' ? 'development' : 'production' });
 const port = Number(process.env.PORT || DEFAULT_PORT);
 const hostname = process.env.RI_HTTP_HOST || '127.0.0.1';
-// Next attaches its own router/HMR upgrade listener on the first HTTP request.
-// Give it an unbound server as its registration target, then dispatch explicitly.
-// Registering it on our listening server would handle a socket twice and let
-// Next consume tRPC upgrades or bypass the maintenance gate.
-const nextUpgrades = http.createServer();
-const application = next({ dev: process.env.RI_DESKTOP_MODE === 'development', hostname, port, dir: process.cwd(), httpServer: nextUpgrades,
-  ...(process.env.RI_NEXT_BUNDLER === 'webpack' ? { webpack: true } : process.env.RI_NEXT_BUNDLER === 'turbopack' ? { turbopack: true } : {}),
-});
-const handle = application.getRequestHandler();
+const development = process.env.RI_DESKTOP_MODE === 'development';
 
 async function start() {
-  // Before Next loads, so boot's own statements are timed too. A validating
-  // server is a rehearsal and would only add noise to the Home's log.
+  // First, so boot's own statements are timed too. A validating server is a
+  // rehearsal and would only add noise to the Home's log.
   if (process.env.RI_SERVICE_VALIDATING !== '1') startServerPerfLog();
-  // Before Next reads BUILD_ID, so /version names the build actually served.
+  // Before the screens are read, so /version names the build actually served.
   pinServedRelease();
-  await application.prepare();
-  const interfaces = createInterfaceHandler(runtimeRepository());
+  await (await import('./startup')).startHome();
+  const site = createSite(runtimeRepository(), { port, development });
   const server = http.createServer((request, response) => {
     let pathname: string;
     try { pathname = new URL(request.url ?? '/', 'http://localhost').pathname; }
@@ -130,10 +121,7 @@ async function start() {
       if (safeRead && String(this.getHeader('content-type')).includes('text/event-stream')) { perf.end(); finish(true); }
       return result;
     };
-    void perf.run(() => {
-      const answered = interfaces.answer(request, response, pathname);
-      return answered ? answered.then(done => done ? undefined : handle(request, response)) : handle(request, response);
-    }).then(() => { handlerDone = true; finish(); }).catch(error => {
+    void perf.run(() => site.answer(request, response, pathname)).then(() => { handlerDone = true; finish(); }).catch(error => {
       handlerDone = true; finish();
       console.error('[service] Request failed', error instanceof Error ? error.name : 'Error');
       if (!response.headersSent) response.writeHead(500);
@@ -150,10 +138,7 @@ async function start() {
       return;
     }
     if (readMaintenance()) { socket.destroy(); return; }
-    if (interfaces.connect(request, socket, head, pathname)) return;
-    if (process.env.RI_DESKTOP_MODE === 'development' && pathname === '/_next/webpack-hmr' && nextUpgrades.listenerCount('upgrade') > 0) {
-      nextUpgrades.emit('upgrade', request, socket, head);
-    } else socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+    if (!site.connect(request, socket, head, pathname)) socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
   });
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(port, hostname, resolve); });
   let stopping = false;
@@ -169,7 +154,6 @@ async function start() {
         await (await import('@/lib/runner/local-runner')).closeAllSessions();
       }
       await globalThis.__riTRPCWebSocket?.close();
-      await application.close();
     })().finally(() => process.exit(0));
   };
   process.once('SIGTERM', stop);
@@ -178,7 +162,11 @@ async function start() {
     process.on('message', message => { if ((message as { type?: string }).type === 'ri:stop') stop(); });
     process.once('disconnect', stop);
   }
-  process.send?.({ type: 'listening', port });
-  if (!process.send) console.info(`[server] ready on http://${hostname}:${port}`);
+  console.info(`[server] ready on http://${hostname}:${port}`);
 }
-void start().catch(error => { console.error('[service] HTTP startup failed', error); process.exit(1); });
+void start().catch(error => {
+  console.error('[service] HTTP startup failed');
+  // On its own line, which is how whoever started this server finds the reason (`startup-diagnostics.ts`).
+  console.error(error);
+  process.exit(1);
+});

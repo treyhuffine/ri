@@ -8,7 +8,7 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
-it('refuses a healthy launch when instrumentation did not install WebSockets', async () => {
+it('refuses a healthy launch when startup did not install WebSockets', async () => {
   const response = GET();
   expect(response.status).toBe(503);
   expect(await response.json()).toEqual(expect.objectContaining({ ok: false, error: 'websocket_unavailable' }));

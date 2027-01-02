@@ -59,7 +59,7 @@ Three things ride the same per-session bus channel:
 
 ## The bus (`src/lib/realtime/bus.ts`)
 
-In-process pub/sub. State lives on `globalThis` under a Symbol key so it survives Next.js HMR reloads — same pattern as `executor/adapter.ts`'s `agentSessions` cache. Channels are strings; the per-session channel name is `session:<id>`.
+In-process pub/sub. State lives on `globalThis` under a Symbol key so a test that loads the module again gets the same one, the same pattern as `executor/adapter.ts`'s `agentSessions` cache. Channels are strings; the per-session channel name is `session:<id>`.
 
 ```ts
 publish(channel, message)        // synchronous fan-out to subscribers
@@ -95,7 +95,7 @@ The DB is canonical for normal operation, but it can fall behind in two cases: s
 
 ### When it runs
 
-- **Cold start** — non-blocking sweep over every non-archived session with an `external_session_id`. Called from `instrumentation.ts` after the mirror init. Sequential, no DB-write contention.
+- **Cold start** — non-blocking sweep over every non-archived session with an `external_session_id`. Called from `src/service/startup.ts` after the mirror init. Sequential, no DB-write contention.
 - **On session visit** — POST `/api/sessions/:id/reconcile` fires from `useSessionReconcile` when the user opens a session. Fire-and-forget from the client's perspective; the indicator is driven by the SSE `reconcile: started` / `done` frames so any tab open to the session surfaces it consistently.
 
 ### The cursor
@@ -173,7 +173,7 @@ If any of these become noticeable, the same per-channel bus pattern extends natu
 - **EventSource native reconnect.** On disconnect, the browser retries with the last `id:` it observed, sent as `Last-Event-ID`. The SSE route replays from `chat_events WHERE id > lastEventId` via `listChatEventsAfter`. UUIDv7 ids are monotonic-per-process, so id-comparison is a cheap, correct cursor without a separate sequence column.
 - **Multi-tab.** Each tab opens its own EventSource. Bus fans out to all subscribers. No cross-tab coordination needed.
 - **Laptop sleep / network blip.** Same path as reconnect — Last-Event-ID covers it.
-- **Server restart mid-turn.** Live stream subscriber dies with the process. On boot, `instrumentation.ts` kicks the reconcile sweep, which reads forward from each session's saved offset, applies missed events through the normal write path (which broadcasts via the bus), and any reconnecting client sees the catch-up as live `chat_event` frames.
+- **Server restart mid-turn.** Live stream subscriber dies with the process. On boot, `src/service/startup.ts` kicks the reconcile sweep, which reads forward from each session's saved offset, applies missed events through the normal write path (which broadcasts via the bus), and any reconnecting client sees the catch-up as live `chat_event` frames.
 
 ## Files
 
@@ -189,7 +189,7 @@ If any of these become noticeable, the same per-channel bus pattern extends natu
 | `src/lib/db/queries.ts` (`insertChatEvent`, `listChatEventsAfter`, `listReconcilableSessions`) | Chokepoint + cursors |
 | `src/lib/executor/adapter.ts` (`setRunning`, `persistStreamEvent`, `parseStreamEvent`) | Live publish points |
 | `src/lib/executor/pending-input.ts` (`notify`) | Pending-input publish point |
-| `instrumentation.ts` | Cold-start reconcile sweep |
+| `src/service/startup.ts` | Cold-start reconcile sweep |
 | `src/components/executions/syncing-pill.tsx` | "Syncing transcript" indicator |
 
 ## Agentex contracts we depend on

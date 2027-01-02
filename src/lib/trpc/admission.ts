@@ -1,4 +1,4 @@
-/** Shared with the Node service, which admits a request before Next runs.
+/** What the HTTP server admits while an update waits for work to finish.
  * A batch drains only if EVERY operation is an ordinary document save. The
  * voice ones finish a recording that's already going: it holds the update
  * until it ends, so its sound has to keep arriving. */

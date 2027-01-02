@@ -65,7 +65,6 @@ export function CoordinatorMark({
   const dims = SIZES[size];
   if (imageUrl) {
     return (
-      // eslint-disable-next-line @next/next/no-img-element
       <img src={imageUrl} alt="" aria-hidden className={cn('flex-shrink-0', imageFit === 'contain' ? 'object-contain' : 'object-cover', dims.box, className)} />
     );
   }

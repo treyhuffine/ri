@@ -35,7 +35,7 @@ export function desktopAppearance(file: string, device: () => DesktopTheme = () 
   };
 }
 
-/** Bundled assets are available before Next or a remote Home exists. */
+/** Bundled assets are available before a Home, here or remote, exists. */
 export function localPageAssets(repo: string): Pick<LocalPageStyleOptions, 'themeCss' | 'fontDataUrl' | 'logoDataUrl'> {
   return {
     themeCss: fs.readFileSync(path.join(repo, 'src/styles/theme.css'), 'utf8'),

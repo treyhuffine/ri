@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 
 /**
  * PATCH /api/user-state for the coordinator's name. The name is stored one
@@ -32,7 +31,7 @@ vi.mock('@/lib/attachments/save', () => ({
 const { PATCH } = await import('./route');
 
 function patch(body: unknown) {
-  return PATCH(new NextRequest('http://localhost/api/user-state', { method: 'PATCH', body: JSON.stringify(body) }));
+  return PATCH(new Request('http://localhost/api/user-state', { method: 'PATCH', body: JSON.stringify(body) }));
 }
 
 beforeEach(() => {

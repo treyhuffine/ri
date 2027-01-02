@@ -17,7 +17,6 @@
 
 import fs from 'node:fs';
 import { Readable } from 'node:stream';
-import type { NextRequest } from 'next/server';
 import { ATTACHMENT_FILE_NAME } from '@/lib/attachments/markers';
 import { attachmentPath } from '@/lib/attachments/save';
 import { chatPlacement, getWorkerCommand } from '@/lib/db/queries';
@@ -26,11 +25,11 @@ import { requireWorker } from '@/lib/workers/route-auth';
 
 const notFound = (message: string) => Response.json({ error: 'not_found', message }, { status: 404 });
 
-export async function GET(request: NextRequest, { params }: { params: Promise<{ fileName: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ fileName: string }> }) {
   const worker = requireWorker(request.headers);
   if (worker instanceof Response) return worker;
   const { fileName } = await params;
-  const commandId = request.nextUrl.searchParams.get('command');
+  const commandId = new URL(request.url).searchParams.get('command');
   if (!commandId || !ATTACHMENT_FILE_NAME.test(fileName)) {
     return Response.json({ error: 'invalid_params', message: 'Name a file and the command that carries it.' }, { status: 400 });
   }

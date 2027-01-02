@@ -270,13 +270,11 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   // Which primary surface fills the main area: Home (the deck and chat
   // panels), an agent's view, or an execution (see `ActiveView`).
   //
-  // The URL (`?session=`, `?agent=&tab=`) stays the canonical owner: it drives SSR (the home
-  // route is force-dynamic, so a `/?session=` link paints the right surface
-  // on the first frame), deep links, and Back/Forward. But we *render* from a
-  // local mirror seeded from the URL, because Next dispatches the
-  // pushState→useSearchParams update as a concurrent (non-urgent) transition
-  // — driving the view straight off `useSearchParams()` makes an in-app open
-  // feel laggy. Updating local state in `setActiveView` is an urgent render,
+  // The URL (`?session=`, `?agent=&tab=`) stays the canonical owner: it drives
+  // deep links and Back/Forward. But we *render* from a local mirror seeded
+  // from the URL, because `useSearchParams()` follows a pushState in a
+  // concurrent (non-urgent) transition — driving the view straight off it
+  // makes an in-app open feel laggy. Updating local state in `setActiveView` is an urgent render,
   // so the surface swaps this frame; the URL write rides alongside.
   //
   // Not a second source of truth: the mirror only ever reconciles *to* the
@@ -546,7 +544,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Navigate: swap the surface this frame (urgent local update), then write
-  // the URL. `window.history.pushState` integrates with Next's router and
+  // the URL. `window.history.pushState` reaches the router and
   // creates a real history entry, so Back/Forward move between executions;
   // the urgent mirror update keeps the swap snappy instead of waiting on the
   // router transition. Other query params are preserved so future surfaces

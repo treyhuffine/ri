@@ -3,9 +3,9 @@
  *
  * Stop a running Ri server by port. Looks up the listener PID, sends
  * SIGTERM, escalates to SIGKILL if the port doesn't clear in time. Walks
- * one level up the process tree so we also kill the `next dev`/`next start`
- * launcher that spawned the listener — otherwise the launcher would respawn
- * an orphan, which is the exact footgun the user just hit by hand.
+ * one level up the process tree so we also kill the launcher or watcher that
+ * spawned the listener — otherwise it would start the server again, which is
+ * the exact footgun the user just hit by hand.
  *
  * Refuses to act if the port is occupied by something that doesn't pass
  * our health probe (no friendly fire on unrelated processes).
@@ -139,24 +139,23 @@ export async function stopCommand(opts: StopOptions) {
     process.exit(1);
   }
 
-  // Walk up one hop. If the parent is a Next launcher (`next dev`/`next start`)
-  // or our CLI itself, kill it too — otherwise the launcher would either
-  // respawn the child or hang as a zombie. If the parent is a shell or PID 1,
-  // leave it alone.
+  // Walk up one hop. If the parent is the development watcher or our CLI itself,
+  // kill it too — otherwise it would start the server again or wait for an edit
+  // that never comes. If the parent is a shell or PID 1, leave it alone.
   const targets = [listenerPid];
   const parent = getParent(listenerPid);
   if (parent && isRiParent(parent.command)) {
     targets.unshift(parent.pid);
   }
   // In HTTP/2 mode the public listener is the launcher itself; a graceful signal
-  // runs its shutdown handler (which stops the Next child). But a forced kill
-  // won't, so also target the private Next child listener directly to avoid
+  // runs its shutdown handler (which stops the server). But a forced kill
+  // won't, so also target the private server directly to avoid
   // orphaning it.
   if (mode === 'https' && record) {
     const privatePort = portFromUrl(record.privateUpstreams.next);
     if (privatePort) {
-      const nextPid = findListenerPid(privatePort);
-      if (nextPid && !targets.includes(nextPid)) targets.push(nextPid);
+      const serverPid = findListenerPid(privatePort);
+      if (serverPid && !targets.includes(serverPid)) targets.push(serverPid);
     }
   }
 
@@ -264,14 +263,14 @@ function getParent(pid: number): ParentInfo | null {
 }
 
 /**
- * True if a parent process command line looks like one of ours: a Next
- * launcher we spawned, or the `tsx src/cli/index.ts start` invocation.
+ * True if a parent process command line looks like one of ours: the
+ * watcher that runs a development server, or the `tsx src/cli/index.ts start` invocation.
  * Conservative on purpose — false here just means we kill only the listener,
  * which is fine 95% of the time.
  */
 function isRiParent(command: string): boolean {
   return (
-    /\bnext\b.*\b(dev|start)\b/.test(command) ||
+    /\btsx\b.*\bwatch\b.*\bhttp-server\.ts\b/.test(command) ||
     /tsx\s+src\/cli\/index\.ts/.test(command) ||
     /\bcli\/index\.(ts|js)\b/.test(command)
   );

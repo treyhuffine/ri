@@ -42,14 +42,14 @@ export class StartupDiagnostics {
   failure(summary: string): Error {
     return new Error([
       this.clean(summary),
-      ...this.errors.map(error => `Next.js: ${error}`),
+      ...this.errors,
       'Open the service log folder for the full startup log.',
     ].join('\n'));
   }
 
   readinessFailure(probe: Http2ProbeResult): Error {
     if (probe.negotiatedProtocol === 'h2' && probe.status !== undefined) {
-      const source = probe.status === 500 ? 'The local Next.js app' : 'The local endpoint';
+      const source = probe.status === 500 ? 'The local server' : 'The local endpoint';
       return this.failure(`${source} returned HTTP ${probe.status} from /api/health. HTTPS and HTTP/2 connected successfully.`);
     }
     return this.failure(`HTTP/2 readiness failed: ${probe.detail ?? `negotiated ${probe.negotiatedProtocol ?? 'no protocol'}`}.`);

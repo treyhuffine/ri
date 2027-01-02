@@ -44,14 +44,14 @@ export function setStaticUrl(url: string | null): void {
 /**
  * The canonical public base URL for this instance, with no trailing slash.
  *
- * Resolution order (see docs/optional-http2.md §5). Next overwrites
- * `process.env.PORT` with its private listening port, so port-derived URLs are
- * wrong under a fronting gateway — the launcher-set override and the managed
+ * Resolution order (see docs/optional-http2.md §5). `PORT` is the
+ * server's private listening port, so port-derived URLs are wrong under a
+ * fronting gateway — the launcher-set override and the managed
  * record carry the true public origin:
  *   1. `RI_PUBLIC_BASE_URL` — launcher override for the current process.
  *   2. A live managed-instance record (HTTP/2 or plain HTTP launches publish it).
  *   3. Legacy `staticUrl` (portless), retained as a configured fallback only.
- *   4. `http://localhost:<runningPort>` — the original direct-Next default.
+ *   4. `http://localhost:<runningPort>` — the direct default.
  *
  * A dead-instance record is ignored so an old HTTPS run cannot force a later
  * direct `pnpm dev` launch to advertise HTTPS.

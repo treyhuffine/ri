@@ -26,8 +26,8 @@ function packageWith(lines: string[], code: number, args: string[] = ['--share']
 
 describe('packaging on Windows', () => {
   it('passes the arguments through and passes when packaging does', () => {
-    const run = packageWith(DONE, 0, ['--share', '--skip-build', '--upgrade-test']);
-    expect(run).toMatchObject({ code: 0, args: 'args: desktop:package --share --skip-build --upgrade-test', leftover: [] });
+    const run = packageWith(DONE, 0, ['--share', '--upgrade-test']);
+    expect(run).toMatchObject({ code: 0, args: 'args: desktop:package --share --upgrade-test', leftover: [] });
     expect(run.out).toContain(DONE[0]);
     expect(run.out).not.toContain('::warning::');
   });

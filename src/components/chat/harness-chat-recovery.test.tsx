@@ -22,7 +22,7 @@ vi.mock('@/components/system/popover', () => import('@/test/fixtures/inline-popo
 const h = vi.hoisted(() => ({
   url: new URL('http://team.test/'), listeners: new Set<() => void>(), calls: [] as string[], pointer: 'X' as string | null, running: false, closeUnconfirmed: false, failSend: false, failNew: false, failResume: false, restartError: false,
 }));
-vi.mock('next/navigation', async () => {
+vi.mock('@/lib/navigation', async () => {
   const { useSyncExternalStore } = await import('react');
   const sub = (f: () => void) => { h.listeners.add(f); return () => h.listeners.delete(f); };
   const go = (u: string) => { h.url = new URL(u, h.url); for (const f of h.listeners) f(); };

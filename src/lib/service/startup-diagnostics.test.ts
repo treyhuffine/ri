@@ -6,9 +6,9 @@ describe('startup diagnostics', () => {
     const diagnostics = new StartupDiagnostics();
     diagnostics.capture(' ⨯ Error: Cannot find module better-sqlite3');
     const message = diagnostics.readinessFailure({ ok: false, negotiatedProtocol: 'h2', status: 500 }).message;
-    expect(message).toContain('Next.js app returned HTTP 500 from /api/health');
+    expect(message).toContain('The local server returned HTTP 500 from /api/health');
     expect(message).toContain('HTTPS and HTTP/2 connected successfully');
-    expect(message).toContain('Next.js: Error: Cannot find module better-sqlite3');
+    expect(message).toContain('\nError: Cannot find module better-sqlite3');
     expect(message).toContain('service log folder');
     const tls = diagnostics.readinessFailure({ ok: false, negotiatedProtocol: null, detail: 'certificate has expired' }).message;
     expect(tls).toContain('HTTP/2 readiness failed: certificate has expired');
@@ -24,7 +24,7 @@ describe('startup diagnostics', () => {
     diagnostics.capture('Error: <html><body>response-private</body></html>');
     for (let i = 0; i < 200; i++) diagnostics.capture('GET /api/health 500 in 10ms');
     const message = diagnostics.failure('Backend exited during startup').message;
-    expect(message).toContain('Next.js: Error: database failed to open');
+    expect(message).toContain('\nError: database failed to open');
     expect(message).not.toMatch(/\u001b|\/secret|source-private|response-private|GET/);
   });
 
@@ -65,7 +65,7 @@ describe('startup diagnostics', () => {
     expect(diagnostics.brief('The server exited (exit 1)')).toBe('The server exited (exit 1): Error: SQLITE_CORRUPT: database disk image is malformed');
   });
 
-  it('provides useful fallback guidance when no Next errors were emitted', () => {
+  it('provides useful fallback guidance when the server printed no errors', () => {
     expect(new StartupDiagnostics().failure('Backend did not become ready within three minutes').message).toBe('Backend did not become ready within three minutes\nOpen the service log folder for the full startup log.');
   });
 });

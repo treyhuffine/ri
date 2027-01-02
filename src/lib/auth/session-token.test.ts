@@ -5,9 +5,9 @@
  * and only for that session's own servers, in its own scope.
  */
 
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
+import { forwarded, passes, statusOf } from '@/test/fixtures/gate';
 
 let home: TestHome;
 let deviceId: string;
@@ -105,9 +105,7 @@ describe('a session token', () => {
 
 describe('the proxy, given a session token', () => {
   const request = (pathname: string, bearer: string, extra: Record<string, string> = {}) =>
-    new NextRequest(`http://127.0.0.1${pathname}`, { headers: { authorization: `Bearer ${bearer}`, ...extra } });
-  const passes = (res: Response) => res.headers.get('x-middleware-next') === '1';
-  const forwarded = (res: Response, name: string) => res.headers.get(`x-middleware-request-${name}`);
+    new Request(`http://127.0.0.1${pathname}`, { headers: { authorization: `Bearer ${bearer}`, ...extra } });
 
   it("lets it through to its session's servers as that session, from elsewhere", async () => {
     const { proxy } = await import('@/proxy');
@@ -122,11 +120,11 @@ describe('the proxy, given a session token', () => {
 
   it('refuses it anywhere else, and once it no longer holds', async () => {
     const { proxy } = await import('@/proxy');
-    expect(proxy(request('/api/tasks', token)).status).toBe(403);
-    expect(proxy(request('/api/integrations/mcp?ws=another-agent', token)).status).toBe(403);
-    expect(proxy(request('/api/workers/me', token)).status).toBe(403);
+    expect(statusOf(proxy(request('/api/tasks', token)))).toBe(403);
+    expect(statusOf(proxy(request('/api/integrations/mcp?ws=another-agent', token)))).toBe(403);
+    expect(statusOf(proxy(request('/api/workers/me', token)))).toBe(403);
     const q = await import('@/lib/db/queries');
     q.createPlacement({ executionId, deviceId, startReason: 'continued' });
-    expect(proxy(request(`/api/integrations/mcp?ws=${agentId}`, token)).status).toBe(401);
+    expect(statusOf(proxy(request(`/api/integrations/mcp?ws=${agentId}`, token)))).toBe(401);
   });
 });

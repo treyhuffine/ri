@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 import { HOSTED_MCP_PROVIDERS } from '@integrations/engine/providers';
 import type { McpServerEntry } from '@/lib/integrations/mcp-servers';
 
@@ -23,7 +22,7 @@ const server: McpServerEntry = {
 };
 
 function testRequest() {
-  return new NextRequest('http://localhost:42241/api/integrations/test', {
+  return new Request('http://localhost:42241/api/integrations/test', {
     method: 'POST', body: JSON.stringify({ id: 'todoist-connection' }),
   });
 }

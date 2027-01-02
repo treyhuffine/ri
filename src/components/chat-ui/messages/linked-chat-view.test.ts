@@ -10,7 +10,7 @@ vi.mock('@/components/chat/harness-chat', () => ({ HarnessChatSession: (props: {
 vi.mock('@/hooks/use-workspaces', () => ({ useWorkspace: () => ({ data: { name: 'Research' } }) }));
 vi.mock('@/hooks/use-user-state', () => ({ useCoordinatorName: () => 'Ri' }));
 vi.mock('@/hooks/use-session-stream', () => ({ useSessionStream: calls.stream }));
-vi.mock('next/link', () => ({ default: (props: Record<string, unknown>) => createElement('a', props) }));
+vi.mock('@/lib/navigation/link', () => ({ default: (props: Record<string, unknown>) => createElement('a', props) }));
 beforeEach(() => vi.clearAllMocks());
 
 it('opens an archived main chat as its exact transcript without a composer or resume action', () => {

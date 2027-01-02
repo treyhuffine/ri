@@ -1,7 +1,6 @@
 /** Real HTTP relay with a slow Team response. No real Home or provider. */
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { NextRequest } from 'next/server';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { API_KEY_ID_HEADER, API_KEY_SCOPE_HEADER } from '@/lib/auth/request-key';
 import { DOCUMENT_HOME_HEADER, DOCUMENT_VIEWER_HEADER } from '@/lib/home/document-binding';
@@ -25,7 +24,7 @@ it('returns a completed archive through My Ri after the ordinary 15 second deadl
   const { POST } = await import('@/app/api/space/[teamId]/[...path]/route');
   const headers = { [API_KEY_ID_HEADER]: 'personal', [API_KEY_SCOPE_HEADER]: 'viewer', [DOCUMENT_HOME_HEADER]: fixture.id, [DOCUMENT_VIEWER_HEADER]: 'member', cookie: 'personal-secret', 'content-type': 'application/json' };
   const started = Date.now();
-  const response = await POST(new NextRequest(`http://my-ri.test/api/space/${fixture.id}/trpc/sessions.archivePost`, { method: 'POST', headers, body: '{}' }), { params: Promise.resolve({ teamId: fixture.id, path: ['trpc', 'sessions.archivePost'] }) });
+  const response = await POST(new Request(`http://my-ri.test/api/space/${fixture.id}/trpc/sessions.archivePost`, { method: 'POST', headers, body: '{}' }), { params: Promise.resolve({ teamId: fixture.id, path: ['trpc', 'sessions.archivePost'] }) });
   expect(response.status, await response.clone().text()).toBe(200);
   expect(await response.json()).toEqual({ ok: true });
   expect(Date.now() - started).toBeGreaterThan(15_000);

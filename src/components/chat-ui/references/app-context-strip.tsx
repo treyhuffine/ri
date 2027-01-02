@@ -86,7 +86,6 @@ function AppContextChip({ group, onRemove }: { group: AppContextGroupView; onRem
 
 function ContextItem({ item }: { item: VisibleContextItem }) {
   if (item.kind === 'image') return <figure className="space-y-1">
-    {/* eslint-disable-next-line @next/next/no-img-element -- a data URL the app attached, not a page asset */}
     <img src={item.src} alt={item.title ?? 'Image from the app'} className="max-h-40 rounded border border-border object-contain" />
     {item.title && <figcaption className="text-muted-foreground">{item.title}</figcaption>}
   </figure>;
@@ -102,7 +101,6 @@ function ContextItem({ item }: { item: VisibleContextItem }) {
   const thumbnail = safeViewThumbnail(item.thumbnail);
   return <div className="flex min-w-0 items-start gap-2">
     {thumbnail && (
-      // eslint-disable-next-line @next/next/no-img-element -- the app's thumbnail, an image data URL
       <img src={thumbnail.src} alt="" className="size-10 shrink-0 rounded border border-border object-cover" />
     )}
     <div className="min-w-0">
