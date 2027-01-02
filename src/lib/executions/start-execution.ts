@@ -1,5 +1,6 @@
 import { invalidateWorkspaceViews } from '@/lib/query/work-view-invalidation';
 import { entityKeys } from '@/lib/query/entity-keys';
+import { carryInput } from '@/lib/query/mutation-meta';
 import { clearStandInTitle, showStandInTitle } from '@/lib/query/stand-in-title';
 import type { QueryClient } from '@tanstack/react-query';
 import { uuidv7 } from 'uuidv7';
@@ -97,7 +98,7 @@ export function startExecution(qc: QueryClient, args: StartExecutionArgs): Start
 
   const done = (async () => {
     let started = false;
-    try {
+    const start = async () => {
       const session = await workspacesApi.createSession(args.workspaceId, {
         sessionId,
         label: args.label ?? null,
@@ -136,6 +137,10 @@ export function startExecution(qc: QueryClient, args: StartExecutionArgs): Start
           attachments: args.message?.attachments,
         });
       }
+    };
+    try {
+      // The box it was written in is already empty, so this page has the only copy.
+      await (args.message ? carryInput(qc, start) : start());
       return true;
     } catch (err) {
       const back = (args.message && args.putBack?.(started)) || null;

@@ -18,3 +18,10 @@ declare module '@tanstack/react-query' {
 export function countUnsavedMutations(queryClient: QueryClient): number {
   return queryClient.isMutating({ predicate: mutation => mutation.meta?.carriesInput === true });
 }
+
+/** Send something typed from outside a component, such as a new chat whose window has closed, and hold a reload for it like any other (`carriesInput`). */
+export function carryInput<T>(queryClient: QueryClient, send: () => Promise<T>): Promise<T> {
+  return queryClient.getMutationCache()
+    .build<T, Error, void, unknown>(queryClient, { mutationFn: send, retry: false, networkMode: 'always', meta: { carriesInput: true } })
+    .execute();
+}

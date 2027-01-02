@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
-import { countUnsavedMutations } from './mutation-meta';
+import { carryInput, countUnsavedMutations } from './mutation-meta';
 
 it('counts only requests carrying typed input, never work the home finishes on its own', async () => {
   const client = new QueryClient();
@@ -22,4 +22,22 @@ it('counts only requests carrying typed input, never work the home finishes on i
   expect(countUnsavedMutations(client)).toBe(0);
   finishJob(); await jobDone;
   expect(client.isMutating()).toBe(0);
+});
+
+it('holds a reload for something typed that no component is sending, until it went or failed', async () => {
+  const client = new QueryClient();
+  let answer!: { resolve(value: string): void; reject(error: Error): void };
+  const send = () => new Promise<string>((resolve, reject) => { answer = { resolve, reject }; });
+  const went = carryInput(client, send);
+  expect(countUnsavedMutations(client)).toBe(1);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  answer.resolve('saved');
+  expect(await went).toBe('saved');
+  expect(countUnsavedMutations(client)).toBe(0);
+
+  const failed = carryInput(client, send);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  answer.reject(new Error('offline'));
+  await expect(failed).rejects.toThrow('offline');
+  expect(countUnsavedMutations(client)).toBe(0);
 });

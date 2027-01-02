@@ -65,6 +65,7 @@ import {
 	writeProviderEffort,
 } from '@/lib/executions/provider-effort';
 import { sayItDidNotGo, startExecution } from '@/lib/executions/start-execution';
+import { carryInput } from '@/lib/query/mutation-meta';
 import { readProviderSpeed, writeProviderSpeed } from '@/lib/executions/provider-speed';
 import { serviceTierForModel } from '@/lib/harness/service-tiers';
 import { ultracodeForModel } from '@/lib/harness/ultracode';
@@ -104,7 +105,7 @@ import {
 	RunOnControl,
 	type LaunchHarnessSelection,
 } from './launch-controls';
-import { closeLauncher, launcherDraftKey, openLauncher, returnLaunch, useLauncherStore, type LauncherSeed, type ReturnedLaunch } from './launcher-store';
+import { closeLauncher, launcherDraftKey, openLauncher, returnLaunch, useLauncherStore, type LaunchAttempt, type LauncherSeed, type ReturnedLaunch } from './launcher-store';
 import { useLaunchSuggestions } from './use-launch-sources';
 import { Tip } from '@/components/ui/tip';
 
@@ -255,7 +256,7 @@ function LaunchModalInner({
   const editorRef = useRef<ChatInputEditorHandle>(null);
   const footerRef = useRef<HTMLDivElement>(null);
 
-  const draftKey = launcherDraftKey({ seed, pickAgent, workspaceId });
+  const draftKey = launcherDraftKey({ seed, pickAgent, workspaceId: seedWorkspaceId });
 
   // Speaking the first message, as in a chat. Closing the launcher turns the
   // microphone off, and what was said waits in this draft.
@@ -550,10 +551,11 @@ function LaunchModalInner({
     setLaunching(true);
     setError(null);
     voice.clearError();
-    markCameBack(draftKey, false);
-    if (draftKey) returnLaunch(draftKey, null);
+    returnLaunch(draftKey, null);
     const content = composePrompt(output.text, chips);
     const written = send ? editorRef.current?.snapshot() ?? null : null;
+    // Open leaves what's written in the box, and a message that came back stays marked.
+    if (send) markCameBack(draftKey, false);
     // New chat closes before the Home has answered. A message that then
     // doesn't go is never lost: it's back in the chat's own box, with what was
     // attached written out since there are no chips there, or back here with
@@ -563,10 +565,11 @@ function LaunchModalInner({
       const doc = attached ? appendDraft(written?.doc, textToDocJSON(attached)) : written?.doc;
       return doc && putBackDraft(`exec:${chatId}`, doc, documentScope, personalDrafts) ? { says: 'It’s back in the message box.' } : null;
     };
-    const putBackHere = () => {
-      if (!draftKey || (written && !putBackDraft(draftKey, written.doc, documentScope, personalDrafts))) return null;
-      returnLaunch(draftKey, { workspaceId, chips, harnessPick, runOnPick, taskId: seed?.taskId ?? returned?.taskId ?? null });
-      return { says: 'Your message is back in New chat.', action: { label: 'Open New chat', onClick: () => openLauncher({ ...seed, workspaceId: pickAgent ? null : workspaceId }) } };
+    const putBackHere = (attempt: LaunchAttempt) => {
+      if (written && !putBackDraft(draftKey, written.doc, documentScope, personalDrafts)) return null;
+      returnLaunch(draftKey, { workspaceId, chips, harnessPick, runOnPick, attempt });
+      // Opened for the same thing again. The agent picked since is in what came back.
+      return { says: 'Your message is back in New chat.', action: { label: 'Open New chat', onClick: () => openLauncher({ ...seed, workspaceId: pickAgent ? null : seedWorkspaceId }) } };
     };
 
     try {
@@ -624,7 +627,7 @@ function LaunchModalInner({
         // collect has been made by now, so holding it open through the create
         // is pure waiting. `startExecution` hands back the session id up front
         // and finishes underneath the view we're about to open.
-        const { sessionId } = startExecution(qc, {
+        const launch = {
           workspaceId,
           label: seedLabel,
           ...launchBase,
@@ -636,9 +639,16 @@ function LaunchModalInner({
           serviceTier,
           ultracode,
           message: send ? { content, attachments: output.attachments } : null,
-          taskId: seed?.taskId ?? returned?.taskId ?? null,
+          taskId: seed?.taskId ?? null,
           deviceId: runOnTarget,
-          putBack: (chatStarted) => chatStarted ? putBackInChat(sessionId) : putBackHere(),
+        };
+        const asked = JSON.stringify(launch);
+        const attempt = returned?.attempt.asked === asked ? returned.attempt : { asked, sessionId: uuidv7(), eventId: uuidv7() };
+        const { sessionId } = startExecution(qc, {
+          ...launch,
+          sessionId: attempt.sessionId,
+          message: launch.message && { ...launch.message, eventId: attempt.eventId },
+          putBack: (chatStarted) => chatStarted ? putBackInChat(attempt.sessionId) : putBackHere(attempt),
         });
         persistPrefs();
         clearComposerIfSent(send);
@@ -659,11 +669,7 @@ function LaunchModalInner({
         // Toast rather than `setError` — this fires after `closeLauncher`, so
         // the inline error row it would have rendered no longer exists and the
         // failure would go out silently.
-        sessionsApi
-          .sendMessage(targetSessionId, content, {
-            eventId: uuidv7(),
-            attachments: output.attachments,
-          })
+        carryInput(qc, () => sessionsApi.sendMessage(targetSessionId, content, { eventId: uuidv7(), attachments: output.attachments }))
           .catch((err) => sayItDidNotGo("Couldn't send that message", err, putBackInChat(targetSessionId)));
       }
     } catch (err) {
@@ -710,6 +716,8 @@ function LaunchModalInner({
     if (e.key === 'Enter' && e.altKey && !e.shiftKey) {
       e.preventDefault();
       e.stopPropagation();
+      // It never reaches the message box, and it's for changing what the chat starts from.
+      spoken.engage();
       setBrowseOpen(true);
     }
   };

@@ -196,7 +196,12 @@ the message back, as going into the box does (`takeBack` in `launch-modal.tsx`).
 It can change where the chat goes, so a start that was already decided would go
 to the old agent while the list is open. Voice's own controls are left out
 (`data-voice-control`): switching Auto-send, or a second tap on Stop, says
-nothing about the message.
+nothing about the message. ⌥↩ opens Browse without reaching the box or a button,
+so it takes the message back itself.
+
+The draft belongs to what New chat was opened for (`launcherDraftKey`): a task, a
+pull request, an agent, or nothing yet. It doesn't follow the agent picked, which
+would swap that agent's draft in over the words and lose a file on its way up.
 
 New chat closes before the Home has answered. A start that's then refused puts
 everything back (`putBack` in `start-execution.ts`): the message in New chat's
@@ -204,6 +209,18 @@ draft, and the agent, model, computer and attached context for the next time it
 opens on that draft (`returnLaunch`). When the chat was made and only its first
 message failed, the message goes in that chat's box, with the attached context
 written out, since that box has no chips for it.
+
+A start can fail here and still have reached the Home, when only its answer was
+lost. So what comes back keeps the ids it was sent with (`LaunchAttempt`), and
+asking for exactly the same again uses them: the Home finds the chat and message
+it has instead of doing the work twice. Any change makes it a new chat. Until a
+start is answered this page has the only copy, so a reload asks first
+(`carryInput`).
+
+Two things are left as they are. Two starts from the same draft that both fail
+come back as one, in order, with the picks of the last. And the mark that holds
+auto-send back lasts until a reload, in the window where the send failed. After
+that it's a draft like any other, in plain sight in the box.
 
 A page has one microphone, and one box it belongs to (`speaking` in
 `use-voice-input.ts`). Starting in a second box ends the first, at once and

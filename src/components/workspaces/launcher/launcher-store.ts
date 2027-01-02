@@ -37,8 +37,16 @@ export interface ReturnedLaunch {
   harnessPick: LaunchHarnessSelection | null;
   /** The computer picked for it, over the agent's default. */
   runOnPick: { workspaceId: string; deviceId: string } | null;
-  taskId: string | null;
+  attempt: LaunchAttempt;
 }
+
+/**
+ * What was asked for, and the ids it was asked with. A start can fail here and
+ * still have reached the Home, when only the answer was lost. Asked for again
+ * unchanged, it goes with the same ids, so the Home finds the chat and message
+ * it already has instead of doing the work twice.
+ */
+export interface LaunchAttempt { asked: string; sessionId: string; eventId: string }
 
 interface LauncherState {
   open: boolean;
@@ -60,14 +68,17 @@ function emit() {
 }
 
 /**
- * The draft New chat writes in. Opened with no agent, it's the launcher's own
- * and stays put while an agent is picked. Keyed to the agent, a pick would swap
- * in that agent's draft over what you typed. An address is encoded, since a
- * scoped draft key is told apart by its colons (`draftIdentity`).
+ * The draft New chat writes in, by what it was opened for: a task, a pull
+ * request, an agent, or nothing yet. What's written for one task never shows up
+ * under another. It stays put while another agent is picked, since following
+ * the pick would swap that agent's draft in over what you typed, and lose a file
+ * on its way up. Addresses are encoded, since a scoped draft key is told apart
+ * by its colons (`draftIdentity`).
  */
-export function launcherDraftKey({ seed, pickAgent, workspaceId }: { seed: LauncherSeed | null; pickAgent: boolean; workspaceId: string | null }): string | undefined {
+export function launcherDraftKey({ seed, pickAgent, workspaceId }: Pick<LauncherState, 'seed' | 'pickAgent' | 'workspaceId'>): string {
+  if (seed?.taskId) return `launcher:task-${encodeURIComponent(seed.taskId)}`;
   if (seed?.pullRequest) return `launcher:pr-${encodeURIComponent(seed.pullRequest.url)}`;
-  return pickAgent ? 'launcher:new' : workspaceId ? `launcher:${workspaceId}` : undefined;
+  return pickAgent || !workspaceId ? 'launcher:new' : `launcher:${workspaceId}`;
 }
 
 const returned = new Map<string, ReturnedLaunch>();
@@ -76,10 +87,8 @@ export function returnLaunch(draftKey: string, launch: ReturnedLaunch | null): v
   if (launch) returned.set(draftKey, launch);
   else returned.delete(draftKey);
 }
-function takeReturned(draftKey: string | undefined, seed: LauncherSeed | null): ReturnedLaunch | null {
-  const launch = draftKey ? returned.get(draftKey) : undefined;
-  // A task brings its own context, and never another's.
-  if (!draftKey || !launch || (seed?.taskId && seed.taskId !== launch.taskId)) return null;
+function takeReturned(draftKey: string): ReturnedLaunch | null {
+  const launch = returned.get(draftKey) ?? null;
   returned.delete(draftKey);
   return launch;
 }
@@ -100,7 +109,7 @@ export function openLauncher(arg?: string | LauncherSeed | null): void {
     workspaceId,
     seed,
     pickAgent,
-    returned: takeReturned(launcherDraftKey({ seed, pickAgent, workspaceId }), seed),
+    returned: takeReturned(launcherDraftKey({ seed, pickAgent, workspaceId })),
     nonce: state.nonce + 1,
   };
   emit();

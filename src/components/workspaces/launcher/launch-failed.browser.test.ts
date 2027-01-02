@@ -13,7 +13,7 @@ let fixture: Awaited<ReturnType<typeof newChatFixture>>;
 beforeAll(async () => { fixture = await newChatFixture(`import './src/test/fixtures/fake-voice';`); }, 120_000);
 afterAll(async () => { await fixture?.close(); });
 
-interface Started { workspaceId: string; prNumber: number | null; taskId: string | null; message: { content: string; attachments: { fileName: string }[] } }
+interface Started { sessionId: string; workspaceId: string; prNumber: number | null; taskId: string | null; message: { content: string; eventId: string; attachments: { fileName: string }[] } }
 
 async function open(seed: { workspaceId: string | null; taskId?: string; contextTitle?: string; contextBody?: string } = { workspaceId: null }) {
   const context = await fixture.browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -70,12 +70,13 @@ describe('a new chat that couldn’t start', () => {
       await expect.poll(() => words(page)).toContain('Look at the last batch');
       await button(page, 'Roast lab').waitFor();
 
-      // Started again as it is, it's the same chat they asked for.
+      // Started again as it is, it's the same chat they asked for, by the same
+      // ids. The first one may have reached the Home, with only its answer lost.
       await button(page, /^Start/).click();
       await arrives(chats, 2);
       const [first, second] = await starts();
       expect(first).toMatchObject({ workspaceId: 'roast', prNumber: 7, message: { attachments: [{ fileName: '0190.txt' }] } });
-      const asked = ({ workspaceId, prNumber, message }: Started) => ({ workspaceId, prNumber, message });
+      const asked = ({ sessionId, workspaceId, prNumber, message }: Started) => ({ sessionId, workspaceId, prNumber, message });
       expect(asked(second!)).toEqual(asked(first!));
       await chats[1]!.fulfill({ json: { result: { data: { id: await opened(), type: 'execution' } } } });
       await arrives(messages);
@@ -132,23 +133,80 @@ describe('a new chat that couldn’t start', () => {
     } finally { await close(); }
   }, 60_000);
 
-  it('keeps a task’s context and its tie to the task, and never gives them to another task', async () => {
-    const seed = { workspaceId: 'roast', taskId: 't-1', contextTitle: 'Book the venue', contextBody: 'For twelve' };
-    const { page, chats, launcher, starts, close } = await open(seed);
+  it('still waits for the person after Open, which sends nothing and leaves it in the box', async () => {
+    const { page, chats, recordings, launcher, starts, close } = await open({ workspaceId: 'roast' });
     try {
+      await editor(page).click();
+      await page.keyboard.type('Taste the new lot');
       await button(page, /^Start/).click();
       await arrives(chats);
       await chats[0]!.abort();
-      await toast(page).getByRole('button', { name: 'Open New chat' }).waitFor();
-      await launcher({ workspaceId: 'roast', taskId: 't-2', contextTitle: 'Order the cups' });
-      await dialog(page).getByText('Order the cups').waitFor();
-      expect(await dialog(page).getByText('Book the venue').count()).toBe(0);
-      await launcher({ workspaceId: 'roast' });
+      await toast(page).getByRole('button', { name: 'Open New chat' }).click();
+      await expect.poll(() => words(page)).toBe('Taste the new lot');
+      await button(page, 'Open').click();
+      await arrives(chats, 2);
+      await launcher();
+      await button(page, 'Voice input').click();
+      await button(page, 'Stop recording').click();
+      await arrives(recordings);
+      await recordings[0]!.fulfill({ json: { text: 'and the old one' } });
+      await expect.poll(() => words(page)).toBe('Taste the new lot and the old one');
+      await page.waitForTimeout(500);
+      expect(await starts()).toHaveLength(2);
+    } finally { await close(); }
+  }, 60_000);
+
+  it('comes back to its own task with the words and the file, and never to another task or its agent', async () => {
+    const seed = { workspaceId: 'roast', taskId: 't-1', contextTitle: 'Book the venue', contextBody: 'For twelve' };
+    const { page, chats, launcher, starts, close } = await open(seed);
+    try {
+      await editor(page).click();
+      await page.keyboard.type('Somewhere by the river');
+      await dialog(page).locator('input[type="file"]').setInputFiles({ name: 'menu.txt', mimeType: 'text/plain', buffer: Buffer.from('menu') });
+      await expect.poll(() => button(page, /^Start/).isEnabled()).toBe(true);
+      // Picking another agent for it changes where it runs, and not whose it is.
+      await agent(page, 'Roast lab', /Household/);
+      await button(page, /^Start/).click();
+      await arrives(chats);
+      await chats[0]!.abort();
+      const reopen = toast(page).getByRole('button', { name: 'Open New chat' });
+      await reopen.waitFor();
+      for (const other of [{ workspaceId: 'roast', taskId: 't-2', contextTitle: 'Order the cups' }, { workspaceId: 'home' }, { workspaceId: 'roast' }, { workspaceId: null }]) {
+        await launcher(other);
+        await dialog(page).getByText(other.contextTitle ?? 'Start from').first().waitFor();
+        expect(await words(page)).toBe('');
+        expect(await dialog(page).getByText('Book the venue').count()).toBe(0);
+      }
+      await page.keyboard.press('Escape');
+      await editor(page).waitFor({ state: 'detached' });
+      await reopen.click();
       await dialog(page).getByText('Book the venue').waitFor();
+      await expect.poll(() => words(page)).toContain('Somewhere by the river');
       await button(page, /^Start/).click();
       await arrives(chats, 2);
       const [first, second] = await starts();
-      expect(second).toMatchObject({ taskId: 't-1', message: { content: first!.message.content } });
+      expect(first).toMatchObject({ workspaceId: 'home', taskId: 't-1', message: { attachments: [{ fileName: '0190.txt' }] } });
+      expect(second).toEqual(first);
+    } finally { await close(); }
+  }, 60_000);
+
+  it('is a new chat once it’s been changed, and not the one the Home may have', async () => {
+    const { page, chats, starts, close } = await open({ workspaceId: 'roast' });
+    try {
+      await editor(page).click();
+      await page.keyboard.type('Taste the new lot');
+      await button(page, /^Start/).click();
+      await arrives(chats);
+      await chats[0]!.abort();
+      await toast(page).getByRole('button', { name: 'Open New chat' }).click();
+      await expect.poll(() => words(page)).toBe('Taste the new lot');
+      await agent(page, 'Roast lab', /Household/);
+      await button(page, /^Start/).click();
+      await arrives(chats, 2);
+      const [first, second] = await starts();
+      expect(second).toMatchObject({ workspaceId: 'home', message: { content: 'Taste the new lot' } });
+      expect(second!.sessionId).not.toBe(first!.sessionId);
+      expect(second!.message.eventId).not.toBe(first!.message.eventId);
     } finally { await close(); }
   }, 60_000);
 

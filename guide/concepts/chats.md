@@ -23,7 +23,9 @@ Open [Code review](/docs/guides/code-review) to find GitHub pull requests across
 
 If a chat mentions `#123`, `PR 123`, `pr #123`, or a GitHub PR link, Ri checks whether it names a PR in the agent's repository. The chat's three-dot menu then lists it under **Mentioned in this chat**, with its title and repository. Choose **Link PR** or **Dismiss**. It never changes an existing link. Dismissed suggestions stay hidden for that chat's work on this browser. Suggestions use recent messages, so you do not have to search through old history.
 
-If a chat can't start, because your connection dropped or its computer isn't reachable, Ri says why and keeps your message. Click **Open New chat** and everything is as you left it: your words, files, agent, and what the chat starts from. If the chat started and only the message didn't go, the message is in that chat's box, ready to send again.
+**New chat** keeps what you've written when you close it or pick another agent. Each task and pull request you start from has its own draft, so words for one never end up with another.
+
+If a chat can't start, because your connection dropped or its computer isn't reachable, Ri says why and keeps your message. Click **Open New chat**, or open it the same way as before, and everything is as you left it: your words, files, agent, and what the chat starts from. Starting it again unchanged never makes a second chat, even if the first one went through and only the answer got lost. If the chat started and only the message didn't go, the message is in that chat's box, ready to send again.
 
 ## Where worktrees live
 

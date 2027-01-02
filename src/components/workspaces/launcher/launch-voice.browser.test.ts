@@ -214,6 +214,21 @@ describe('speaking in New chat', () => {
       } finally { await close(); }
     }, 30_000);
 
+    it('waits for Start when Browse is opened from the keyboard', async () => {
+      const { page, held, close } = await open({ voice: GROQ, width: 1280 });
+      try {
+        await mic(page).click();
+        await stop(page).waitFor();
+        await editor(page).focus();
+        await page.keyboard.press('Enter');
+        await expect.poll(() => held.length).toBe(1);
+        await page.keyboard.press('Alt+Enter');
+        await page.locator('[data-launcher-browse]').waitFor();
+        await held[0]!.fulfill({ json: { text: 'order the beans' } });
+        await startsOnlyByHand(page, 'roast');
+      } finally { await close(); }
+    }, 30_000);
+
     it('waits for Start when the agent changes while a file is still on its way up', async () => {
       const { page, held, close } = await open({ voice: GROQ });
       const uploads: Route[] = [];
@@ -226,10 +241,15 @@ describe('speaking in New chat', () => {
         await expect.poll(() => held.length).toBe(1);
         await held[0]!.fulfill({ json: { text: 'order the beans' } });
         await expect.poll(() => editor(page).innerText()).toContain('order the beans');
+        // Both stay in the box as another agent is picked, and the file still arrives.
         await agents(page, 'Roast lab');
+        await pick(page, /Household/);
         await uploads[0]!.fulfill({ json: { fileName: '0190.txt', originalName: 'menu.txt', mimeType: 'text/plain', size: 4, uploadedAt: '2026-01-01T00:00:00Z' } });
         await settle(page);
         expect(await starts(page)).toBe(0);
+        await expect.poll(() => button(page, /^Start/).isEnabled()).toBe(true);
+        await button(page, /^Start/).click();
+        await expect.poll(() => started(page)).toMatchObject({ agent: 'home', text: expect.stringMatching(/0190\.txt[^]*order the beans|order the beans[^]*0190\.txt/) });
       } finally { await close(); }
     }, 30_000);
 
