@@ -82,12 +82,13 @@ function riSessionsOn(deviceId: string, listed: ListedHistorySession[]): Map<str
   const own = new Map<string, string>();
   if (ids.length === 0) return own;
   const rows = getDb()
-    .select({ id: chatSessions.id, harness: chatSessions.harness, externalSessionId: chatSessions.externalSessionId, surfaceKind: chatSessions.surfaceKind })
+    .select({ id: chatSessions.id, harness: chatSessions.harness, externalSessionId: chatSessions.externalSessionId, surfaceKind: chatSessions.surfaceKind, rewoundTo: chatSessions.rewoundTo })
     .from(chatSessions)
     .where(inArray(chatSessions.externalSessionId, ids))
     .all();
   for (const row of rows) {
-    if (row.surfaceKind === 'imported_agent' || !row.externalSessionId) continue;
+    // An import's own file is in the ledger, apart from one that went on in a copy.
+    if ((row.surfaceKind === 'imported_agent' && !row.rewoundTo) || !row.externalSessionId) continue;
     if (!EXTERNAL_AGENT_SOURCES.includes(row.harness as ExternalAgentSource)) continue;
     if (chatPlacement(row.id)?.deviceId !== deviceId) continue;
     own.set(sessionKey(row.harness as ExternalAgentSource, row.externalSessionId), row.id);

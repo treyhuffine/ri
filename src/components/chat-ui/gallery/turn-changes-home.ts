@@ -69,6 +69,16 @@ export function forkEvents(state: string): ChatEventRecord[] {
   ])];
 }
 
+/** Stands for the chat that has what a changed message replaced. */
+export const EARLIER_CHAT_ID = 'gallery-earlier';
+/** Change one of the example chat's messages as a Home does: it and what came after go, and the new one takes their place, with an answer. Returns what went. */
+export function changeMessage(events: ChatEventRecord[], replaces: string, id: string, content: string): ChatEventRecord[] {
+  const gone = events.splice(Math.max(0, events.findIndex((each) => each.id === replaces)));
+  events.push(Object.assign(event('user', { id, role: 'user', content, createdAt: minutesAgo(1) }), { earlierVersion: EARLIER_CHAT_ID }),
+    event('agent', { id: `${id}-reply`, createdAt: minutesAgo(0), content: 'Done. I went on from your message as it is now.' }));
+  return gone;
+}
+
 /** An in-memory device for the turn changes example. It shows, refuses and restores like the real one, and touches nothing. */
 export class TurnChangesHome {
   private restores: RestoreView[] = [];

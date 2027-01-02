@@ -64,7 +64,7 @@ import type { ChatTurnStatus } from '@/lib/sessions/turn-status';
 import { isSubagentEvent } from '@/lib/executions/subagent';
 import { NO_RESPONSE_REQUESTED } from '@/lib/executions/conversation';
 import type { ChatGoal } from '@/lib/goals/goal';
-import type { ForkedFrom } from '@/lib/forks/types';
+import type { EditedMessage, ForkedFrom } from '@/lib/forks/types';
 import { generateToken, hashToken, teamAdmissionToken, type GeneratedToken } from '@/lib/auth/tokens';
 import { DEFAULT_PERMISSION_MODE } from '@/lib/permissions/modes';
 import { assertSupportedPermissionMode, conservativePlanReturn } from '@/lib/executor/permission-map';
@@ -6775,7 +6775,7 @@ export function findTeamChatSend(chatId: string, memberId: string, clientSendId:
  * and its turn, queued after every turn already accepted in that chat. The
  * member's own id for the send makes a retry find the same message and turn.
  */
-export function acceptTeamChatSend(input: { chatId: string; memberId: string; requestingApiKeyId?: string | null; clientSendId: string; messageId?: string; attachments?: Attachment[]; actionIntentHash?: string; existingResultMessage?: boolean; senderSessionId?: string; text: string }): { turn: TeamChatTurnRecord; message: ChatEventRecord; created: boolean } {
+export function acceptTeamChatSend(input: { chatId: string; memberId: string; requestingApiKeyId?: string | null; clientSendId: string; messageId?: string; attachments?: Attachment[]; actionIntentHash?: string; existingResultMessage?: boolean; senderSessionId?: string; text: string; edited?: EditedMessage }, afterTransaction?: ChatEventRecord[]): { turn: TeamChatTurnRecord; message: ChatEventRecord; created: boolean } {
   return getDb().transaction((tx) => {
     const prior = tx.select().from(teamChatTurns).where(and(
       eq(teamChatTurns.chatSessionId, input.chatId),
@@ -6798,7 +6798,7 @@ export function acceptTeamChatSend(input: { chatId: string; memberId: string; re
     const now = new Date().toISOString();
     const existingMessage = input.existingResultMessage && input.messageId ? getChatEventById(input.messageId) : null;
     if (input.existingResultMessage && (!existingMessage || existingMessage.sessionId !== input.chatId || existingMessage.authorMemberId !== input.memberId || existingMessage.content !== input.text || !(existingMessage.raw as { resultOperation?: unknown } | null)?.resultOperation)) throw new TeamChatError('conflict', 'This saved result request does not match its member or conversation.');
-    const message = existingMessage ?? insertChatEvent({ id: input.messageId, sessionId: input.chatId, role: 'user', source: 'user', content: input.text, senderSessionId: input.senderSessionId ?? null, attachments: input.attachments ?? [], authorMemberId: input.memberId, createdAt: now, ...(input.actionIntentHash ? { raw: { actionIntentHash: input.actionIntentHash } } : {}) });
+    const message = existingMessage ?? insertChatEvent({ id: input.messageId, sessionId: input.chatId, role: 'user', source: 'user', content: input.text, senderSessionId: input.senderSessionId ?? null, attachments: input.attachments ?? [], authorMemberId: input.memberId, createdAt: now, ...(input.actionIntentHash || input.edited ? { raw: { ...(input.actionIntentHash ? { actionIntentHash: input.actionIntentHash } : {}), ...(input.edited ? { edited: input.edited } : {}) } } : {}) }, afterTransaction);
     if (!message) throw new TeamChatError('conflict', 'That message could not be saved.');
     const last = tx.select({ seq: sql<number>`max(${teamChatTurns.seq})` }).from(teamChatTurns).where(eq(teamChatTurns.chatSessionId, input.chatId)).get();
     const turn = tx.insert(teamChatTurns).values({
@@ -8061,6 +8061,8 @@ export function recordNativeSession(input: {
   nativeSessionId: string;
   deviceId: string | null;
   placementId: string | null;
+  /** When it began, for one only recorded later. */
+  startedAt?: string;
 }): NativeSessionRecord {
   const db = getDb();
   return db.transaction((tx) => {
@@ -11125,6 +11127,8 @@ export function listHistorySessions(
       and(
         eq(chatSessions.type, 'execution'),
         sql`COALESCE(${chatSessions.surfaceKind}, '') <> 'result_review'`,
+        // What a changed message replaced is reached from that message, until it's opened again.
+        sql`NOT (${chatSessions.status} = 'archived' AND COALESCE(json_extract(${chatSessions.forkedFrom}, '$.replaced'), 0))`,
         opts.workspaceIds ? inArray(chatSessions.workspaceId, [...opts.workspaceIds]) : undefined,
         opts.before ? sql`(${activeAt}, ${chatSessions.id}) < (${opts.before.at}, ${opts.before.id})` : undefined,
       ),

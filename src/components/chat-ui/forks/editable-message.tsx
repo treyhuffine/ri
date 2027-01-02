@@ -1,7 +1,7 @@
 'use client';
 
 import { useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Loader2, Pencil } from 'lucide-react';
+import { Pencil } from 'lucide-react';
 import { ChatInputEditor, type ChatInputEditorHandle } from '@/components/chat/editor/chat-input-editor';
 import { hasDraft, isDraftOf, removeDraft, saveDraft } from '@/components/chat/editor/draft-storage';
 import { TurnChangesProvider } from '@/components/chat-ui/turn-changes/context';
@@ -14,18 +14,17 @@ import { useTurnChanges } from '@/hooks/use-turn-changes';
 import type { ChatEventDTO } from '@/lib/api/dto/chat-event';
 import { listNonFileMarkers } from '@/lib/entity-refs/parse-markers';
 import { trpcClient } from '@/lib/trpc/client';
-import { messageDraft, type ReferenceTitle } from './edited-draft';
+import { editKey, messageDraft, type ReferenceTitle } from './edited-draft';
 import { FilesOffer, FORK_TURNS } from './files-offer';
 import { ForkContext, type ForkControls } from './fork-actions';
 
 type Message = Pick<ChatEventDTO, 'id' | 'sessionId' | 'content' | 'attachments'>;
 
-/** Kept like any draft, so changed words outlive a look at another chat, and the message is still open on the way back. */
-const editKey = (eventId: string) => `edit:${eventId}`;
-
 /**
- * One of the person's messages, which they can change where it is and send
- * again. `children` draws it, with the button that opens it when it can be.
+ * One of the person's messages, which they can change where it is. The chat
+ * goes on from it in its new words (docs/forking-chats.md, "Changing a
+ * message"). `children` draws it, with the button that opens it when it can
+ * be.
  */
 export function EditableMessage({ event, canEdit, children }: { event: Message; canEdit: boolean; children: (edit: ReactNode) => ReactNode }) {
   const controls = useContext(ForkContext);
@@ -46,7 +45,7 @@ function EditButton({ event, disabled, onOpen }: { event: Message; disabled: boo
     onOpen();
   };
   return (
-    <IconButton type="button" label="Edit" tooltip="Edit and send again" variant="ghost" size={touch ? 'touch' : 'xs'} reveal disabled={disabled} onClick={() => void open()}>
+    <IconButton type="button" label="Edit" tooltip="Edit this message" variant="ghost" size={touch ? 'touch' : 'xs'} reveal disabled={disabled} onClick={() => void open()}>
       <Pencil size={11} />
     </IconButton>
   );
@@ -61,7 +60,6 @@ function MessageEditor({ event, controls, onClose }: { event: Message; controls:
   const { data: changes } = useTurnChanges(event.sessionId, true, FORK_TURNS);
   const [hasContent, setHasContent] = useState(true);
   const [uploading, setUploading] = useState(false);
-  const [sending, setSending] = useState(false);
 
   const close = () => {
     // The editor writes its draft once more as it goes, so it goes empty.
@@ -75,19 +73,15 @@ function MessageEditor({ event, controls, onClose }: { event: Message; controls:
     window.addEventListener('storage', follow);
     return () => window.removeEventListener('storage', follow);
   }, [event.id, scope, onClose]);
-  const send = async () => {
+  // The chat shows the new words from here on, and this box goes with the old
+  // ones. Its draft stays until they're saved, so a refusal opens it again.
+  const send = () => {
     const box = editor.current;
-    if (!box || sending || box.isEmpty() || box.hasPendingUploads()) return;
-    setSending(true);
-    const show = await controls.resend(event.id, { ...box.getMarkerOutput(), draft: box.snapshot() });
-    setSending(false);
-    if (!show) return;
-    close();
-    show();
+    if (box && !controls.pending && !box.isEmpty() && !box.hasPendingUploads()) controls.edit(event, box.getMarkerOutput());
   };
   // An open `@` or `/` menu takes Escape for itself before it gets here (`escape-guard.ts`).
   const onKeyDownCapture = (key: KeyboardEvent) => {
-    if (key.key !== 'Escape' || key.nativeEvent.isComposing || sending) return;
+    if (key.key !== 'Escape' || key.nativeEvent.isComposing) return;
     key.preventDefault();
     key.stopPropagation();
     close();
@@ -101,20 +95,14 @@ function MessageEditor({ event, controls, onClose }: { event: Message; controls:
           ariaLabel="Edit your message"
           placeholder="Write your message"
           draftKey={editKey(event.id)}
-          disabled={sending}
           onContentChange={setHasContent}
           onPendingUploadsChange={setUploading}
-          onSubmit={() => void send()}
+          onSubmit={send}
           {...mentions}
         />
-        <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5 px-2 pb-2">
-          <span className="mr-auto px-1 text-[11px] text-muted-foreground">This chat stays as it is.</span>
-          <div className="flex items-center gap-2">
-            <Button type="button" size={touch ? 'touch' : 'xs'} variant="ghost" disabled={sending} onClick={close}>Cancel</Button>
-            <Button type="button" size={touch ? 'touch' : 'xs'} variant="primary" disabled={!hasContent || uploading || sending} onClick={() => void send()}>
-              {sending && <Loader2 size={12} className="animate-spin" />}Send in new tab
-            </Button>
-          </div>
+        <div className="flex items-center justify-end gap-2 px-2 pb-2">
+          <Button type="button" size={touch ? 'touch' : 'xs'} variant="ghost" onClick={close}>Cancel</Button>
+          <Button type="button" size={touch ? 'touch' : 'xs'} variant="primary" disabled={!hasContent || uploading || controls.pending} onClick={send}>Send</Button>
         </div>
       </div>
       <TurnChangesProvider sessionId={event.sessionId} list={changes}>

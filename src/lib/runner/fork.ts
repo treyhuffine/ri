@@ -25,7 +25,7 @@ const GONE = 'The saved conversation this chat goes on from is gone from this co
 function valueOf<T>(result: ControlResult<T>): T {
   if (result.status === 'ok') return result.value;
   if (result.status === 'rejected' && (result.code === 'not_found' || result.code === 'invalid_boundary')) throw new ExecutorError('invalid_state', GONE);
-  throw new ExecutorError(result.status === 'unsupported' ? 'unsupported' : 'invalid_state', `Couldn't fork the conversation. ${result.reason}`);
+  throw new ExecutorError(result.status === 'unsupported' ? 'unsupported' : 'invalid_state', `Couldn't copy the conversation. ${result.reason}`);
 }
 
 /** The turn a message is in. OpenCode names messages, and its turns are what it can copy. */

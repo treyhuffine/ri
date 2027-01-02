@@ -1,4 +1,4 @@
-/** Forking from the message to the new tab's first screen, in a real browser against an in-memory device. */
+/** Going back to a message, to fork from it or to change it, in a real browser against an in-memory Home. */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Page } from 'playwright-core';
 import { browserFixture } from '@/test/fixtures/browser-fixture';
@@ -16,19 +16,26 @@ beforeAll(async () => {
     import {ForkOrigin} from './src/components/chat-ui/forks/fork-origin';
     import {forkEvents,FORK_CHAT_ID} from './src/components/chat-ui/gallery/turn-changes-home';
     import {CHAT_ID} from './src/components/chat-ui/gallery/fixtures';
+    import {useForkChat} from './src/hooks/use-fork-chat';
+    import {useRuntimeStatus,useSessionEvents} from './src/hooks/use-execution';
     const query=new URLSearchParams(location.search);const view=query.get('view');
-    window.forks=[];window.sent=[];window.shown=0;window.retries=0;
-    const controls=query.has('noFork')?null:{chatId:view==='original'?CHAT_ID:FORK_CHAT_ID,fork:(id)=>window.forks.push(id),pending:query.has('pending'),
-      resend:async(id,message)=>{window.sent.push({id,text:message.text});return query.has('refused')?null:()=>{window.shown++}}};
+    window.forks=[];window.retries=0;
+    const controls=query.has('noFork')?null:{chatId:view==='original'?CHAT_ID:FORK_CHAT_ID,fork:(id)=>window.forks.push(id),pending:query.has('pending'),edit(){}};
+    // The chat itself, with the hooks it's shown with in Ri.
+    function Chat(){
+      const {data:events}=useSessionEvents(CHAT_ID);const {data:runtime}=useRuntimeStatus(CHAT_ID);
+      const {edit,isPending}=useForkChat(CHAT_ID,()=>{});
+      return <ForkContext.Provider value={{chatId:CHAT_ID,fork(){},edit,pending:isPending}}><ChatTranscript session={{id:CHAT_ID,startedAt:all[0].createdAt}} events={events} isLoading={!events} isRunning={!!runtime?.running} hasOlder={false} isLoadingOlder={false} loadOlder={async()=>0}/></ForkContext.Provider>;
+    }
     const all=forkEvents(view);const own=all.filter((each)=>each.sessionId===FORK_CHAT_ID);
     const original=all.filter((each)=>each.sessionId===CHAT_ID);
     const inherited=original.slice(0,original.findIndex((each)=>each.id==='two-ask'));
     const fork=view!=='original';
-    const from={sessionId:CHAT_ID,beforeEventId:query.has('end')?null:'two-ask',edited:true,history:{sessionId:CHAT_ID,throughEventId:'one-end'},native:null};
+    const from={...(query.has('replaced')&&{replaced:true}),sessionId:CHAT_ID,beforeEventId:query.has('end')?null:'two-ask',edited:true,history:{sessionId:CHAT_ID,throughEventId:'one-end'},native:null};
     const problem=query.has('problem');
     createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><TipProvider><ArtifactPreviewProvider><main className="flex h-dvh flex-col bg-background text-foreground">
-      <ForkContext.Provider value={controls}><ChatTranscript session={{id:fork?FORK_CHAT_ID:CHAT_ID,startedAt:all[0].createdAt}} events={fork?[...(problem?[]:inherited),...own]:original} isLoading={false} isRunning={query.has('running')} hasOlder={false} isLoadingOlder={false} loadOlder={async()=>0}
-        forkOrigin={fork&&<ForkOrigin from={from} started={own.length>0} problem={problem} onRetry={()=>{window.retries++}}/>}/></ForkContext.Provider>
+      {view==='chat'?<Chat/>:<ForkContext.Provider value={controls}><ChatTranscript session={{id:fork?FORK_CHAT_ID:CHAT_ID,startedAt:all[0].createdAt}} events={fork?[...(problem?[]:inherited),...own]:original} isLoading={false} isRunning={query.has('running')} hasOlder={false} isLoadingOlder={false} loadOlder={async()=>0}
+        forkOrigin={fork&&<ForkOrigin from={from} started={own.length>0} problem={problem} onRetry={()=>{window.retries++}}/>}/></ForkContext.Provider>}
     </main></ArtifactPreviewProvider><Toaster/></TipProvider></QueryClientProvider>);
   `, [{ name: 'in-memory-home', setup(build) {
     build.onResolve({ filter: /^@\/lib\/trpc\/client$/ }, () => ({ path: 'client', namespace: 'in-memory-home' }));
@@ -36,13 +43,19 @@ beforeAll(async () => {
     build.onLoad({ filter: /.*/, namespace: 'in-memory-home' }, (args) => ({ resolveDir: process.cwd(), loader: 'ts', contents: args.path === 'client' ? `
       import {createTRPCClient} from '@trpc/client';import {observable} from '@trpc/server/observable';
       import {createTRPCOptionsProxy} from '@trpc/tanstack-react-query';import {QueryClient} from '@tanstack/react-query';
-      import {TurnChangesHome} from '@/components/chat-ui/gallery/turn-changes-home';
-      const home=new TurnChangesHome('changes',[]);
+      import {GalleryRuntime} from '@/components/chat-ui/gallery/runtime';
+      const home=new GalleryRuntime('message-edits','sent');
+      window.sent=[];window.answer=null;
       const link=()=>({op})=>observable((observer)=>{
-        try{
-          if(!op.path.startsWith('turnChanges.'))throw new Error('not here: '+op.path);
-          observer.next({result:{data:home.invoke(op.path,op.input,()=>{})}});observer.complete();
-        }catch(error){observer.error(error);}
+        (async()=>{
+          if(op.path==='sessions.messagesPost'){
+            window.sent.push(op.input.body);
+            // Held until the test lets it go, as a Home stopping its agent takes a moment.
+            const refusal=await new Promise((resolve)=>{window.answer=resolve});
+            if(refusal)throw new Error(refusal);
+          }
+          observer.next({result:{data:await home.invoke(op.path,op.input)}});observer.complete();
+        })().catch((error)=>observer.error(error));
       });
       export const trpcClient=createTRPCClient({links:[link]});
       export const terminalTRPCClient=trpcClient;export const browserTRPCClient=trpcClient;export const voiceTRPCClient=trpcClient;
@@ -61,7 +74,13 @@ async function open(query: string, width = 900): Promise<Page> {
 }
 const forks = (page: Page) => page.evaluate(() => (window as unknown as { forks: unknown[] }).forks);
 const sent = (page: Page) => page.evaluate(() => (window as unknown as { sent: unknown[] }).sent);
-const shown = (page: Page) => page.evaluate(() => (window as unknown as { shown: number }).shown);
+/** Let the Home answer for a changed message, with why not when it's refused. */
+const answer = async (page: Page, refusal: string | null = null) => {
+  await page.waitForFunction(() => !!(window as unknown as { answer: unknown }).answer);
+  await page.evaluate((why) => { const home = window as unknown as { answer: ((why: string | null) => void) | null }; home.answer!(why); home.answer = null; }, refusal);
+};
+/** What's been said, in order, by what it says. */
+const said = (page: Page) => page.locator('[data-event-id]').evaluateAll((all) => all.map((each) => each.getAttribute('data-event-id')!).filter((id) => /ask|reply/.test(id)));
 const editor = (page: Page) => page.locator('[data-slot="message-editor"]');
 const box = (page: Page) => editor(page).locator('[contenteditable="true"]');
 /** The buttons under a message that can be seen. */
@@ -69,7 +88,7 @@ const buttons = (page: Page, id: string) => page.locator(`[data-event-id="${id}"
 async function edit(page: Page, id = 'two-ask') {
   const message = page.locator(`[data-event-id="${id}"]`);
   await message.hover();
-  await message.getByRole('button', { name: 'Edit' }).click();
+  await message.getByRole('button', { name: 'Edit', exact: true }).click();
   // The cursor lands in it a moment after it opens.
   await page.waitForFunction(() => !!document.activeElement?.closest('[data-slot="message-editor"]'));
 }
@@ -93,10 +112,10 @@ describe('a message', () => {
     await page.close();
   });
 
-  it('offers nothing in the turn under way, while a fork is being made, or where a chat can\'t be forked', async () => {
+  it('offers no fork of a reply under way, only its message to change, and nothing where a chat can\'t go back', async () => {
     const running = await open('view=original&running');
     expect(await running.getByRole('button', { name: 'Fork from here' }).count()).toBe(1);
-    expect(await running.getByRole('button', { name: 'Edit' }).count()).toBe(1);
+    expect(await running.getByRole('button', { name: 'Edit' }).count()).toBe(2);
     await running.close();
     const pending = await open('view=original&pending');
     expect(await pending.getByRole('button', { name: 'Fork from here' }).first().isDisabled()).toBe(true);
@@ -126,15 +145,11 @@ describe('changing a message', () => {
   });
 
   it('opens where it is, and leaves everything alone until it\'s sent', async () => {
-    const page = await open('view=original');
-    const words = await page.locator('[data-event-id="two-ask"] [data-slot="message-content"], [data-event-id="two-ask"]').first().innerText();
+    const page = await open('view=chat');
+    const words = await page.locator('[data-event-id="two-ask"]').innerText();
     await edit(page);
     const original = await box(page).innerText();
     expect(words).toContain(original);
-    expect(await editor(page).innerText()).toContain('This chat stays as it is.');
-    // The rest of the chat is still there around it.
-    expect(await page.locator('[data-event-id="one-reply"]').count()).toBe(1);
-
     await page.keyboard.type(' But smaller.');
     await page.keyboard.press('Escape');
     await editor(page).waitFor({ state: 'detached' });
@@ -145,26 +160,60 @@ describe('changing a message', () => {
     await editor(page).getByRole('button', { name: 'Cancel' }).click();
     await editor(page).waitFor({ state: 'detached' });
     expect(await sent(page)).toEqual([]);
-
-    await edit(page);
-    await page.keyboard.type(' In blue.');
-    await editor(page).getByRole('button', { name: 'Send in new tab' }).click();
-    await editor(page).waitFor({ state: 'detached' });
-    expect(await sent(page)).toEqual([{ id: 'two-ask', text: `${original} In blue.` }]);
-    expect(await shown(page)).toBe(1);
-    // The chat it was in still has what was said.
-    expect(await page.locator('[data-event-id="two-ask"]').innerText()).not.toContain('In blue.');
+    expect(await said(page)).toEqual(['one-ask', 'one-reply', 'two-ask', 'two-reply']);
     await page.close();
   });
 
-  it('keeps the words when it can\'t be sent, and over a look elsewhere', async () => {
-    const page = await open('view=original&refused');
+  it('goes on from the new words right there, as soon as they\'re sent, and keeps what was said before', async () => {
+    const page = await open('view=chat');
+    await edit(page);
+    const original = await box(page).innerText();
+    await page.keyboard.type(' In blue.');
+    await editor(page).getByRole('button', { name: 'Send' }).click();
+    // The Home hasn't answered yet, and it already reads as sent, with the agent at work on it.
+    await editor(page).waitFor({ state: 'detached' });
+    await page.getByText(`${original} In blue.`).waitFor();
+    expect(await page.locator('[data-event-id="two-reply"]').count()).toBe(0);
+    expect(await page.locator('[data-event-id="one-reply"]').count()).toBe(1);
+    await expect.poll(() => sent(page)).toMatchObject([{ content: `${original} In blue.`, replaces: 'two-ask' }]);
+    const id = ((await sent(page)) as Array<{ id: string }>)[0]!.id;
+
+    await answer(page);
+    await page.getByText('I went on from your message as it is now.').waitFor();
+    expect(await said(page)).toEqual(['one-ask', 'one-reply', `${id}-reply`]);
+    expect(await page.locator(`[data-event-id="${id}"]`).count()).toBe(1);
+    expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.includes('edit:')))).toEqual([]);
+
+    await page.getByRole('button', { name: 'Edited' }).click();
+    const before = page.getByRole('dialog', { name: 'Earlier version' });
+    await before.getByText('Weeks start on Monday now').waitFor();
+    expect(await before.innerText()).toContain(original);
+    expect(await before.innerText()).not.toContain('In blue.');
+    expect(await before.getByRole('link', { name: 'Open in a tab' }).getAttribute('href')).toContain('gallery-earlier');
+    await page.keyboard.press('Escape');
+    await before.waitFor({ state: 'detached' });
+
+    // It's a message like any other, so it can be changed again.
+    await edit(page, id);
+    await page.keyboard.type(' Or green.');
+    await editor(page).getByRole('button', { name: 'Send' }).click();
+    await editor(page).waitFor({ state: 'detached' });
+    await expect.poll(() => sent(page)).toMatchObject([{ replaces: 'two-ask' }, { content: `${original} In blue. Or green.`, replaces: id }]);
+    await answer(page);
+    await page.close();
+  });
+
+  it('comes back as it was when it\'s refused, still open with the new words, and over a look elsewhere', async () => {
+    const page = await open('view=chat');
     await edit(page);
     await page.keyboard.type(' Kept.');
     await page.keyboard.press('Enter');
-    await expect.poll(() => sent(page)).toHaveLength(1);
+    await expect.poll(() => said(page)).not.toContain('two-reply');
+    await answer(page, 'The computer is offline.');
+    await page.getByText("Couldn't change your message").waitFor();
+    await page.getByText('The computer is offline.').waitFor();
     expect(await box(page).innerText()).toContain('Kept.');
-    expect(await shown(page)).toBe(0);
+    expect(await said(page)).toContain('two-reply');
     await page.reload();
     await box(page).waitFor();
     expect(await box(page).innerText()).toContain('Kept.');
@@ -200,8 +249,17 @@ describe('changing a message', () => {
     await editor(page).getByRole('button', { name: 'Restore files first' }).waitFor();
     const over = await editor(page).evaluate((root) => [root, ...root.querySelectorAll('*')].filter((each) => each.getBoundingClientRect().right > innerWidth + 0.5).length);
     expect(over).toBe(0);
-    const [cancel, send] = await Promise.all(['Cancel', 'Send in new tab'].map((name) => editor(page).getByRole('button', { name }).boundingBox()));
+    const [cancel, send] = await Promise.all(['Cancel', 'Send'].map((name) => editor(page).getByRole('button', { name }).boundingBox()));
     expect(cancel!.y + cancel!.height / 2).toBeCloseTo(send!.y + send!.height / 2, 0);
+    await page.close();
+  });
+});
+
+describe('an earlier version opened in a tab', () => {
+  it('says which chat it\'s of, and offers nothing about files', async () => {
+    const page = await open('view=started&replaced');
+    expect(await origin(page).innerText()).toContain('Earlier version of');
+    expect(await origin(page).getByRole('button', { name: /Restore/ }).count()).toBe(0);
     await page.close();
   });
 });

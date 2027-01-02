@@ -9,8 +9,9 @@
  * Pure and dependency-free: imported by client components.
  */
 
-export function isImportMirror(session: { surfaceKind: string | null; externalSessionId: string | null }): boolean {
-  return session.surfaceKind === 'imported_agent' && !session.externalSessionId;
+export function isImportMirror(session: { surfaceKind: string | null; externalSessionId: string | null; rewoundTo: unknown }): boolean {
+  // One where the person changed a message was taken over. Its next message starts a conversation of its own.
+  return session.surfaceKind === 'imported_agent' && !session.externalSessionId && !session.rewoundTo;
 }
 
 export const IMPORT_MIRROR_REFUSAL =

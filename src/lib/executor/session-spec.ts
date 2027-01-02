@@ -58,7 +58,7 @@ import { renderScheduleBuilderBrief } from '@/lib/triggers/builder-brief';
 import { SCHEDULE_CHAT_SURFACE } from '@/lib/triggers/schedule-chat';
 import { sessionSkillPlan } from '@/lib/skills/exclusions';
 import { harnessCapabilitiesOn } from './devices';
-import { assertCanFork, FORK_NOTE, pendingFork } from '@/lib/forks/service';
+import { assertCanFork, FORK_NOTE, pendingFork, startsOver } from '@/lib/forks/service';
 import { pendingHandoff } from '@/lib/transfer/continue';
 import { renderStandingAgentInstructionsPrompt } from './prompts/standing-instructions';
 import { getWorkResultCapabilities } from '@/lib/work-results/capabilities';
@@ -526,7 +526,7 @@ export async function buildSessionSpec(args: SessionSpecInput, target: SpecTarge
       spec.environment = expectedEnvironment({ workspace, executionId: args.executionId, args, target, usable: refs, servers: spec.mcpServers });
       // Continued from another device (P4.3): the fresh session there starts
       // from the handoff, on its first message.
-      const handoff = fork ? null : pendingHandoff(args.executionId, args.existingExternalSessionId);
+      const handoff = fork || startsOver(args.chatSessionId) ? null : pendingHandoff(args.executionId, args.existingExternalSessionId);
       if (handoff) spec.firstTurnPreamble = [spec.firstTurnPreamble, handoffPreamble(handoff)].filter(Boolean).join('\n\n');
     }
     // Reference folders report their own delivery above. Agent instructions

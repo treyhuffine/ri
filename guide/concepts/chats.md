@@ -201,21 +201,34 @@ If you stop a turn, a turn fails, or the agent can't go on with its goal without
 
 ## Go back to an earlier message
 
-Sometimes a chat takes a wrong turn, or you want to try a second idea without losing the first. You can go on from any earlier point in a new tab. The original chat stays exactly as it was.
+Sometimes a chat takes a wrong turn, or you wish you had asked for something else. You can change what you said and go on from there, or try a second idea in a new tab.
 
-- **Fork from here** is under each of the agent's replies. The new tab has the conversation up to that reply, and the agent remembers all of it. Write your next message and it goes on from there.
-- **Edit** is under your own messages when you point at one. The message opens for changes right where it is, files included. **Send in new tab** sends your new version in a tab that has everything before that message. **Cancel** or Escape leaves it as it was.
+### Change a message you sent
 
-Your files don't change unless you ask. If any changed after that point, Ri says so and offers to put them back: **Restore files first** under a message you're editing, or **Restore files to this point** in a new fork. Ri shows you what would go back first, and you can [undo it](/docs/guides/turn-changes#undo-a-restore). Both tabs share the same folder, so restored files are restored for the original chat too.
+Point at one of your messages and choose **Edit**. It opens for changes right where it is, files included. Choose **Send**, and the chat goes on from your new version, in the same tab. What came after the old one leaves the chat, and the agent no longer remembers it. **Cancel** or Escape leaves everything as it was.
 
-A line in the new tab links back to where it came from. You can fork a fork, and nothing uses your plan until you send a message.
+You can change a message while the agent is still working on it. Ri stops the agent first, along with anything it left running in the background.
 
-Forking works in Claude Code, Codex, and OpenCode chats. The buttons don't show in Cursor and Antigravity chats, because those can't go back to an earlier point. You can't fork from:
+Nothing is lost. A changed message says **Edited** under it. Choose that to read the chat as it was before, or **Open in a tab** to go on from that version instead.
 
-- The turn the agent is still working on. Wait for it to finish, or stop it.
-- A message you sent with **Send now** while Codex was working. Pick the reply before or after it.
+### Try something else in a new tab
+
+**Fork from here** is under each of the agent's replies. The new tab has the conversation up to that reply, and the agent remembers all of it. Write your next message and it goes on from there, while the original chat stays exactly as it was. A line in the new tab links back to where it came from. You can fork a fork, and nothing uses your plan until you send a message.
+
+### Your files
+
+Your files don't change unless you ask. If any changed after that point, Ri says so and offers to put them back: **Restore files first** under a message you're editing, or **Restore files to this point** in a new fork. Ri shows you what would go back first, and you can [undo it](/docs/guides/turn-changes#undo-a-restore). Chats that share a folder share its files, so restored files are restored for all of them.
+
+### Where you can't go back to
+
+Going back works in Claude Code, Codex, and OpenCode chats. The buttons don't show in Cursor and Antigravity chats, because those can't return to an earlier point. You can't go back to:
+
+- A reply the agent is still working on. Wait for it to finish, or stop it.
+- A message you sent with **Send now** while Codex was working. Pick the message or reply before or after it.
 - A part of the chat that ran on another computer. Move the work back there first, or pick a later message.
 - A conversation the harness no longer has. Claude Code deletes ones you haven't used for 30 days.
+
+In a [team](/docs/concepts/teams), you can change your own messages until someone else writes after them. From then on, fork the chat instead.
 
 ## Send a message later
 

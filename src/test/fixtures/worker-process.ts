@@ -11,7 +11,8 @@
  * - one containing `SERVERS` replies with the MCP servers its session was
  *   given, as JSON;
  * - one containing `INSTRUCTIONS` replies with its session instructions;
- * - one containing `SESSION_CONFIG` replies with its saved model/speed and native identity;
+ * - one containing `SESSION_CONFIG` replies with its saved model/speed and native identity,
+ *   and the conversation it resumed or copied;
  * - one starting with `SHELL ` runs the rest in its folder, as a tool would, then replies `ran`;
  * - one containing `SLOW` works for a second and a half, then replies
  *   `slow done`;
@@ -54,6 +55,7 @@ async function main(): Promise<void> {
   process.env.RI_CONFIG_DIR = path.join(root, '.config');
   process.env.RI_WORK_DIR = path.join(root, '.work');
   process.env.RI_DB_PATH = path.join(root, 'no-database-here.db');
+  process.env.CLAUDE_CONFIG_DIR = path.join(root, 'claude');
 
   const { installFakeHarness, FAKE_MODEL_ID } = await import('./fake-harness');
   const fake = installFakeHarness('claude');
@@ -90,6 +92,7 @@ async function main(): Promise<void> {
         ...(turn.session.ctx.config?.ultracode ? { ultracode: true } : {}),
         model: turn.session.ctx.config?.model ?? null,
         nativeSessionId: turn.session.sessionId,
+        ...(turn.session.ctx.config?.extraArgs?.includes('--fork-session') ? { copyOf: turn.session.ctx.sessionParams?.sessionId, upTo: turn.session.ctx.config.extraArgs.at(-1) } : {}),
         sessionsStarted: fake.sessions.length,
       }));
       return;
@@ -126,6 +129,7 @@ async function main(): Promise<void> {
           planMode: capability,
           serviceTiers: capability,
           ultracode: capability,
+          fork: capability,
         },
       },
     ],

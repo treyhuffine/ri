@@ -8,15 +8,15 @@ const event = (id: string, source: string, more: Partial<ChatEventDTO> = {}) => 
 const forkable = (events: ChatEventDTO[], more: Partial<{ isRunning: boolean; reader: string | null }> = {}) =>
   Object.fromEntries(forkableMessages(events, { isRunning: false, reader: null, ...more }));
 
-describe('which messages offer to be forked', () => {
+describe('which messages a chat can go back to', () => {
   const turns = [event('ask', 'user'), event('thinking out loud', 'agent'), event('ran', 'tool_call'), event('reply', 'agent'), event('ask 2', 'user'), event('reply 2', 'agent')];
 
   it('is the last reply before each message, and the person\'s own messages', () => {
     expect(forkable(turns)).toEqual({ ask: 'edit', reply: 'reply', 'ask 2': 'edit', 'reply 2': 'reply' });
   });
 
-  it('leaves out the turn under way', () => {
-    expect(forkable(turns, { isRunning: true })).toEqual({ ask: 'edit', reply: 'reply' });
+  it('leaves out a reply in the turn under way, and lets its message be changed', () => {
+    expect(forkable(turns, { isRunning: true })).toEqual({ ask: 'edit', reply: 'reply', 'ask 2': 'edit' });
   });
 
   it('offers no edit of what nobody here typed', () => {
@@ -27,9 +27,11 @@ describe('which messages offer to be forked', () => {
     ])).toEqual({ a: 'reply', b: 'reply', c: 'reply' });
   });
 
-  it('lets a member rewrite only their own words, and fork from any reply', () => {
-    const shared = [event('mine', 'user', { authorMemberId: 'me' }), event('a', 'agent'), event('theirs', 'user', { authorMemberId: 'them' }), event('b', 'agent')];
-    expect(forkable(shared, { reader: 'me' })).toEqual({ mine: 'edit', a: 'reply', b: 'reply' });
+  it('lets a member change only their own words, until someone else has written after them, and fork from any reply', () => {
+    const mine = (id: string) => event(id, 'user', { authorMemberId: 'me' });
+    const shared = [mine('first'), event('a', 'agent'), event('theirs', 'user', { authorMemberId: 'them' }), event('b', 'agent'), mine('second'), event('c', 'agent'), mine('third')];
+    expect(forkable(shared, { reader: 'me' })).toEqual({ a: 'reply', b: 'reply', second: 'edit', c: 'reply', third: 'edit' });
+    expect(forkable(shared, { reader: 'them' })).toEqual({ a: 'reply', b: 'reply', c: 'reply' });
   });
 });
 

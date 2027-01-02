@@ -7,6 +7,7 @@
  */
 import type { SentFrom } from '@/lib/sessions/sent-from';
 import type { Attachment, ChatEventRecord, WorkerCommandActor } from '@/db/types';
+import { ActionError } from '@/lib/actions/types';
 import { invokedSkillNames } from '@/lib/agent-skills/parse-invocation';
 import { SourceError } from '@/lib/chat-sources/service';
 import {
@@ -24,6 +25,8 @@ import {
 } from '@/lib/db/queries';
 import * as executor from '@/lib/executor/adapter';
 import { healthCheckSession, recordSendRefused } from '@/lib/executor/health';
+import type { SaveEdit } from '@/lib/forks/edit';
+import type { EditedMessage } from '@/lib/forks/types';
 import { goalRefusal } from '@/lib/goals/goal-command';
 import { budgetGate } from '@/lib/runs/budget';
 import { ensureWorktreeReady } from '@/lib/runs/dispatch';
@@ -114,6 +117,8 @@ export interface HumanMessageInput {
   afterRestart?: boolean;
   /** Written on Board (src/lib/sessions/sent-from.ts), saved in its `raw`. */
   sentFrom?: SentFrom;
+  /** The person changed a message and this one takes its place (forks/edit.ts): saves it in the step that does that. */
+  edit?: SaveEdit;
   /** The row exists already: health's orphan logic decides whether it goes. */
   isExistingRetry: boolean;
   /** Called once a new row is saved, in the same tick. */
@@ -173,8 +178,8 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
     // DB's idempotent semantics on the HTTP boundary. The dispatch
     // decision happens below: on retry we delegate to the health
     // check's orphan logic instead of unconditionally firing.
-    const inserted = insertChatEvent({
-      ...(connectedContext || sentLater || limitContinue || afterRestart || writtenAt || sentFrom ? {
+    const save = (edited?: EditedMessage, broadcasts?: ChatEventRecord[]) => insertChatEvent({
+      ...(connectedContext || sentLater || limitContinue || afterRestart || writtenAt || sentFrom || edited ? {
         raw: {
           ...(connectedContext ? { connectedAppContext: connectedContext } : {}),
           ...(sentLater ? { sentLater } : {}),
@@ -182,6 +187,7 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
           ...(afterRestart ? { afterRestart: true } : {}),
           ...(writtenAt ? { writtenAt } : {}),
           ...(sentFrom ? { sentFrom } : {}),
+          ...(edited ? { edited } : {}),
         },
       } : {}),
       id: input.id,
@@ -192,7 +198,13 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
       content,
       attachments,
       createdAt: new Date().toISOString(),
-    });
+    }, broadcasts);
+    const inserted = input.edit ? input.edit((edited, broadcasts) => {
+      const row = save(edited, broadcasts);
+      // Nothing leaves the chat without the message that takes its place.
+      if (!row) throw new ActionError('conflict', 'This message was sent already.');
+      return row;
+    }) : save();
     const isRetry = inserted === null;
     const row = inserted ?? (input.id ? getChatEventById(input.id) : null);
     if (!row) {

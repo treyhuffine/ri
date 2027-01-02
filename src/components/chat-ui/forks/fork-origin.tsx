@@ -1,6 +1,6 @@
 'use client';
 
-import { Split } from 'lucide-react';
+import { Pencil, Split } from 'lucide-react';
 import { ChatMessageLink } from '@/components/chat-ui/messages/chat-message-link';
 import { TurnChangesProvider } from '@/components/chat-ui/turn-changes/context';
 import { Button } from '@/components/system/button';
@@ -17,7 +17,8 @@ const WORDS = {
 /**
  * Between the messages a fork starts with and its own: the chat it's from
  * and, until the fork's first message, what to do about the files. They're as
- * they are now, which the conversation above may not know about.
+ * they are now, which the conversation above may not know about. A chat's
+ * earlier version stands on the same messages, and says whose it is.
  */
 export function ForkOrigin({ from, started, problem, onRetry }: { from: ForkedFrom; started: boolean; problem: boolean; onRetry: () => void }) {
   const offer = !started && from.beforeEventId !== null;
@@ -27,8 +28,8 @@ export function ForkOrigin({ from, started, problem, onRetry }: { from: ForkedFr
       <div className="flex w-full min-w-0 items-center gap-3">
         <span className="h-px flex-1 bg-border" aria-hidden />
         <span className="flex min-w-0 max-w-[80%] items-center gap-1.5 text-[11px] text-muted-foreground">
-          <Split size={11} className="shrink-0" aria-hidden />
-          <ChatMessageLink sessionId={from.sessionId} eventId={from.beforeEventId ?? from.history?.throughEventId} label="Forked from" direction="outgoing" compact />
+          {from.replaced ? <Pencil size={11} className="shrink-0" aria-hidden /> : <Split size={11} className="shrink-0" aria-hidden />}
+          <ChatMessageLink sessionId={from.sessionId} eventId={from.beforeEventId ?? from.history?.throughEventId} label={from.replaced ? 'Earlier version of' : 'Forked from'} direction="outgoing" compact />
         </span>
         <span className="h-px flex-1 bg-border" aria-hidden />
       </div>

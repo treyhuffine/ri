@@ -6,6 +6,7 @@ import { CHAT_PAGE_SIZE } from '@/constants/chat';
 import type { ChatEventDTO } from '@/lib/api/dto/chat-event';
 import type { ForkedFrom } from '@/lib/forks/types';
 import { trpc, trpcClient } from '@/lib/trpc/client';
+import { usePendingEdit } from './use-execution';
 
 /**
  * The messages a fork starts with (docs/forking-chats.md), above its own and
@@ -22,12 +23,18 @@ export function useForkHistory(chat: { id: string; forkedFrom: ForkedFrom | null
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.before ?? undefined,
     enabled: has && own.loaded !== undefined && own.loaded < CHAT_PAGE_SIZE,
-    // What came before the fork never changes.
+    // What came before the fork never changes, unless the person changes one of these here (`dropReplaced`).
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   });
   const { data, fetchNextPage } = query;
-  const events = useMemo<ChatEventDTO[]>(() => (own.hasOlder ? [] : data?.pages.toReversed().flatMap((page) => page.events) ?? []), [data, own.hasOlder]);
+  const edit = usePendingEdit(chat.id);
+  const events = useMemo<ChatEventDTO[]>(() => {
+    const all = own.hasOlder ? [] : data?.pages.toReversed().flatMap((page) => page.events) ?? [];
+    // One of these was just changed, and the chat goes on from there.
+    const at = edit?.inherited ? all.findIndex((event) => event.id === edit.replaces) : -1;
+    return at < 0 ? all : all.slice(0, at);
+  }, [data, own.hasOlder, edit]);
   return {
     events,
     /** The first of them are on their way, with nothing else to wait for. */

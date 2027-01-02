@@ -21,6 +21,7 @@ import { isNativeTeamChat, teamChatAvailability, runNativeTeamTurn, bindTeamChat
 import { isRunning, hasBackgroundTasks, activeSendCount, hasUnconfirmedClose, unconfirmedCloseRefusal } from '@/lib/runner/live-state';
 import { chatLifecycleClosing, chatLifecycleReason, executionLifecycleClosing, closeChatAdmission } from '@/lib/sessions/lifecycle-admission';
 import { ScratchpadChangedError } from '@/lib/scratchpad/merge';
+import type { SaveEdit } from '@/lib/forks/edit';
 
 export const TEAM_CHAT_MESSAGE_MAX = 20_000;
 
@@ -66,7 +67,7 @@ export function markTeamChatStop(chatId: string, reason: string): (closed: boole
 }
 
 /** Send a member's message. Refused, with a reason, when Team AI can't answer. */
-export async function sendToTeamAi(input: { chatId: string; memberId: string; requestingApiKeyId?: string | null; clientSendId: string; messageId?: string; attachments?: Attachment[]; actionIntentHash?: string; senderSessionId?: string; text: string; scratchpad?: string; scratchpadVersion?: string; resendOf?: string }) {
+export async function sendToTeamAi(input: { chatId: string; memberId: string; requestingApiKeyId?: string | null; clientSendId: string; messageId?: string; attachments?: Attachment[]; actionIntentHash?: string; senderSessionId?: string; text: string; scratchpad?: string; scratchpadVersion?: string; resendOf?: string; edit?: SaveEdit }) {
   const text = input.text.trim();
   if (!text) throw new q.TeamChatError('invalid', 'Write a message first.');
   if (text.length > TEAM_CHAT_MESSAGE_MAX) throw new q.TeamChatError('invalid', `Keep a message under ${TEAM_CHAT_MESSAGE_MAX.toLocaleString()} characters.`);
@@ -104,9 +105,10 @@ export async function sendToTeamAi(input: { chatId: string; memberId: string; re
     throw new q.TeamChatError('unavailable', status.reason ?? "Team AI is off. The team's owner can turn it on in Settings.");
   }
   if (q.getTeamChat(chat.id)?.workspaceId !== chat.workspaceId) throw new q.TeamChatError('conflict', 'This chat changed its team agent. Your draft is kept.');
-  if (chatLifecycleClosing(chat.id)) throw new q.TeamChatError('conflict', chatLifecycleReason(chat.id) ?? 'This chat is being closed. Your draft is kept.');
+  // A changed message holds the chat closed itself, until it's saved.
+  if (!input.edit && chatLifecycleClosing(chat.id)) throw new q.TeamChatError('conflict', chatLifecycleReason(chat.id) ?? 'This chat is being closed. Your draft is kept.');
   if (executionLifecycleClosing(chat.executionId)) throw new q.TeamChatError('conflict', 'This execution is being archived. Your draft is kept.');
-  const { scratchpad, scratchpadVersion, resendOf, ...send } = input;
+  const { scratchpad, scratchpadVersion, resendOf, edit, ...send } = input;
   // An out-of-date copy of the pad sends nothing (docs/scratchpad.md).
   if (!input.senderSessionId) {
     try {
@@ -116,7 +118,9 @@ export async function sendToTeamAi(input: { chatId: string; memberId: string; re
       throw error;
     }
   }
-  const accepted = q.acceptTeamChatSend({ ...send, text });
+  let accepted!: ReturnType<typeof q.acceptTeamChatSend>;
+  if (edit) edit((edited, broadcasts) => (accepted = q.acceptTeamChatSend({ ...send, text, edited }, broadcasts)).message);
+  else accepted = q.acceptTeamChatSend({ ...send, text });
   // What @scratchpad shares is kept with the accepted message, in the same
   // tick, before its turn can start. Only the member's own message shares it,
   // and a refused send keeps nothing (docs/scratchpad.md).

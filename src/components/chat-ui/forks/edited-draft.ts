@@ -4,6 +4,9 @@ import { FILE_CHIP_NAME, type FileChipAttrs } from '@/components/chat/editor/fil
 import { textToDocJSON } from '@/components/chat/editor/history-recall';
 import { parseEntitySegments } from '@/lib/entity-refs/parse-markers';
 
+/** Where a message's new words are kept, like any draft, so they outlive a look at another chat and the message is still open on the way back. */
+export const editKey = (eventId: string) => `edit:${eventId}`;
+
 export interface ReferenceTitle {
   title: string | null;
   status?: string;

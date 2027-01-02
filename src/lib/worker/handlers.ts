@@ -102,7 +102,14 @@ export type GitPayload =
 /** Stopping everything an execution runs here, for a transfer (P4.2). */
 export interface QuiescePayload {
   chatSessionIds: string[];
-  transferId: string;
+  /** The move it's for. */
+  transferId?: string;
+  /**
+   * The person is changing a message in these chats (forks/edit.ts). The work
+   * stays here, so its terminals stay open, and the chats' next messages go on
+   * in a conversation other than the one they had (`nativeSessionFor`).
+   */
+  rewinds?: boolean;
 }
 
 export interface PrepareResult {
@@ -687,7 +694,8 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
    * §8.2 step 3 and 4): each chat's harness closed and confirmed gone, its
    * background tasks with it, and its terminals. Acknowledged only once
    * everything its sessions reported has reached the home, so the home's
-   * conversation checkpoint is complete. Safe to run again.
+   * conversation checkpoint is complete. Safe to run again. Changing one of a
+   * chat's messages stops it the same way, without its terminals.
    */
   const quiesce: CommandKindHandler = {
     async run(command, ctx) {
@@ -702,7 +710,7 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
           problems.push('A session there is still running.');
         }
       }
-      const terminals = command.target.executionId ? await options.terminals?.releaseExecution(command.target.executionId) ?? 0 : 0;
+      const terminals = command.target.executionId && !payload.rewinds ? await options.terminals?.releaseExecution(command.target.executionId) ?? 0 : 0;
       if (problems.length > 0) return { state: 'failed', error: `It couldn't be stopped there: ${[...new Set(problems)].join(' ')}` };
       const upTo = options.events?.lastPosition() ?? 0;
       options.flushEvents?.();

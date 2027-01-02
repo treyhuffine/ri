@@ -1,6 +1,6 @@
 import { browserHandedBack, browserRequest, backgroundWork, liveTaskIds, planState, planInProgress, planWork, timerWork, coordinationDeliveryExample, SENDER_CHAT_ID, RECEIVER_CHAT_ID, GALLERY_UNCOMMITTED_FILES, GALLERY_FORM_SCHEMA, approvals, CHAT_ID, connectionResponse, CONNECTION_VIEW, DRAFT_ID, emailDraft, event, HANDOFF, HANDOFF_COMMIT, HANDOFF_DECISION, HANDOFF_EARLIER, HANDOFF_EARLIER_ID, HANDOFF_FINDINGS, HANDOFF_REVIEW, HTML_DOCUMENT, mentionExample, NOW, pendingInput, RECORD_ID, VERSIONS } from './fixtures';
 import type { ChatEventRecord, EmailDraft, ModelFavorite, WorkResultDecisionRecord } from '@/db/types';
-import { forkEvents, TurnChangesHome, turnChangesEvents } from './turn-changes-home';
+import { changeMessage, EARLIER_CHAT_ID, forkEvents, TurnChangesHome, turnChangesEvents } from './turn-changes-home';
 import type { ChatUiExampleId } from './catalog';
 import { DEMO_AUDIO, DEMO_VIDEO } from '@/test/fixtures/media';
 import { ApiError } from '@/lib/api/client';
@@ -40,6 +40,8 @@ export class GalleryRuntime {
   /** The message queue example's queue and usage limit (docs/send-later.md), timed from when the page opened. */
   private queue = galleryQueue(this.example, this.state);
   private turnChanges: TurnChangesHome | null = null;
+  /** What the changed message example's chat said before. */
+  private replaced: ChatEventRecord[] = [];
   constructor(readonly example: ChatUiExampleId, readonly state: string, readonly resource?: unknown) {
     this.coordination = coordinationDeliveryExample(state);
     if (example === 'chat-messages' && state === 'reply-archived') this.archived.add(RECEIVER_CHAT_ID);
@@ -63,9 +65,10 @@ export class GalleryRuntime {
       this.events = [browserRequest()];
       if (state === 'handed-back') this.events.push(browserHandedBack());
     }
-    if (example === 'turn-changes' || example === 'forks') {
+    if (example === 'turn-changes' || example === 'forks' || example === 'message-edits') {
       this.events = example === 'forks' ? forkEvents(state) : turnChangesEvents(state);
       this.turnChanges = new TurnChangesHome(state, this.events);
+      if (state === 'changed') this.replaced = changeMessage(this.events, 'two-ask', 'two-changed', 'Start weeks on the day set in the calendar settings.');
     }
     if (state === 'accepted') this.recordDecision('accepted');
   }
@@ -127,7 +130,7 @@ export class GalleryRuntime {
       this.changed(path === 'email.send' ? 'Simulated send complete. No email was sent' : 'Example draft discarded');
       return { id: DRAFT_ID, sessionId: CHAT_ID, draft: this.email };
     }
-    if (path === 'sessions.eventsGet') return [...this.events];
+    if (path === 'sessions.eventsGet') return [...((input.params as { id?: string })?.id === EARLIER_CHAT_ID ? this.replaced : this.events)];
     if (path === 'sessions.deliveriesGet') return {};
     if (path === 'connectedApps.forms.forView') return [];
     if (path === 'sessions.prGet') return this.example === 'handoffs'
@@ -203,6 +206,11 @@ export class GalleryRuntime {
     // A missing reference's agent is gone too, so its chip says so.
     if (path === 'workspaces.get') { if (this.example === 'references' && this.state === 'missing') throw new Error('That agent was not found.'); return { id: RECORD_ID, name: 'Research', status: 'active' }; }
     if (path === 'userState.list') return { coordinatorName: 'Ri', defaultHarness:'claude', defaultModel:'example-claude', defaultEffort:'medium' };
+    if (path === 'sessions.messagesPost' && typeof body.replaces === 'string') {
+      this.replaced = changeMessage(this.events, body.replaces, String(body.id), String(body.content ?? ''));
+      this.changed('Example message changed. No agent got it');
+      return this.events.find((each) => each.id === body.id);
+    }
     if (path === 'sessions.messagesPost') { this.changed('Example message received'); return { event: event('user', { content: String(body.content ?? '') }) }; }
     if (path === 'integrations.pendingApprovalsGet') return { pending: this.state === 'expired' ? [] : this.events.filter(row => row.source === 'approval_request' && !this.events.some(answer => answer.source === 'approval_response' && (answer.toolInput as { approvalIds?: string[] })?.approvalIds?.includes((row.toolInput as { approvalId: string }).approvalId))).map(row => ({ id: (row.toolInput as { approvalId: string }).approvalId })) };
     if (path === 'integrations.approvePost') {

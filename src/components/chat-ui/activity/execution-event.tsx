@@ -29,6 +29,7 @@ import { layoutMessageFiles } from '@/components/chat-ui/artifacts/message-file-
 import { isNoMessageReply } from '@/lib/heartbeat/prompt';
 import { SenderChip } from '@/components/chat-ui/messages/sender-chip';
 import { EditableMessage } from '@/components/chat-ui/forks/editable-message';
+import { EditedMark } from '@/components/chat-ui/forks/edited-mark';
 import { ForkButton, type ForkKind } from '@/components/chat-ui/forks/fork-actions';
 import { ChatMessageLink } from '@/components/chat-ui/messages/chat-message-link';
 import { agentMessagePresentation, decodeChatMessageReceipt, messageBody, returnedChatOf } from '@/lib/sessions/chat-message';
@@ -130,7 +131,7 @@ interface ExecutionEventProps {
    * turn shouldn't demote the actionable state.
    */
   isLatestUnresolved?: boolean;
-  /** How this message can be gone on from in a new tab, when it can (`forkableMessages`). */
+  /** How the chat can go back to this message, when it can (`forkableMessages`). */
   forkKind?: ForkKind;
   /** True when this client sent the message via voice this session. */
   voiceSent?: boolean;
@@ -282,6 +283,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
               <span>From a schedule: {event.fromSchedule.name}</span>
             </div>
           )}
+          {event.earlierVersion && <EditedMark versionId={event.earlierVersion} />}
           <PreparationStatus event={event} />
           {isFailed && sessionId && (
             <FailedSendBadge sessionId={sessionId} eventId={event.id} error={clientStatus?.error} />

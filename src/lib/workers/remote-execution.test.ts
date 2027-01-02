@@ -649,6 +649,52 @@ describe('an execution on a connected device', () => {
     expect((sent.payload as {message:string}).message).toContain('from the coordinator');
   }, 60_000);
 
+  it('changes a message in a chat there: the agent stops, and goes on in a copy from before it', async () => {
+    const q = await import('@/lib/db/queries');
+    const { isDeviceConnected } = await import('@/lib/workers/hub');
+    const post = async (content: string, replaces?: string) => {
+      const sent = await fetch(`${server.url}/api/sessions/${chatId}/messages`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${laptopKey.token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ content, ...(replaces && { replaces }) }),
+      });
+      return { status: sent.status, body: await sent.json() as { id: string; message?: string } };
+    };
+    const said = (id = chatId) => q.listChatEvents(id).filter((e) => e.source === 'user' || e.source === 'agent').map((e) => e.content);
+    const replies = async (n: number) => {
+      await until(() => q.listChatEvents(chatId).filter((e) => e.source === 'agent').length === n && !q.listRuns({}).some((run) => run.chatSessionId === chatId && run.status === 'running'), `${n} replies`);
+      return q.listChatEvents(chatId).filter((e) => e.source === 'agent').at(-1)!;
+    };
+    await post('one');
+    const first = await replies(1);
+    const before = q.getChatSession(chatId)!.externalSessionId!;
+    fs.mkdirSync(path.join(laptopRoot, 'claude', 'projects', 'demo'), { recursive: true });
+    fs.writeFileSync(path.join(laptopRoot, 'claude', 'projects', 'demo', `${before}.jsonl`), '{}\n');
+    const working = await post('LONG');
+    await until(() => q.listRuns({}).some((run) => run.chatSessionId === chatId && run.status === 'running'), 'the turn to start');
+
+    expect((await post('SESSION_CONFIG', working.body.id)).status).toBe(201);
+    const copy = JSON.parse((await replies(2)).content!);
+    expect(copy).toMatchObject({ copyOf: before, upTo: first.externalEventId });
+    expect(copy.nativeSessionId).not.toBe(before);
+    expect(said()).toEqual(['one', 'ok: one', 'SESSION_CONFIG', expect.any(String)]);
+
+    // What's sent next goes on in the copy, after the laptop restarts too.
+    await worker!.stop();
+    worker = await startWorkerProcess({ homeUrl: server.url, homeId, workerKey, root: laptopRoot });
+    const next = await post('SESSION_CONFIG again');
+    const answer = JSON.parse((await replies(3)).content!);
+    expect(answer).toMatchObject({ nativeSessionId: copy.nativeSessionId, sessionsStarted: 1 });
+    expect(answer).not.toHaveProperty('copyOf');
+
+    await worker!.stop();
+    worker = null;
+    await until(() => !isDeviceConnected(deviceId), 'the laptop to leave');
+    const all = said();
+    expect(await post('offline', next.body.id)).toMatchObject({ status: 409, body: { message: expect.stringContaining("isn't connected") } });
+    expect(said()).toEqual(all);
+  }, 60_000);
+
   it("never sends a command for a placement that changed while the laptop was away", async () => {
     const { dispatch } = await import('@/lib/executor/adapter');
     const q = await import('@/lib/db/queries');

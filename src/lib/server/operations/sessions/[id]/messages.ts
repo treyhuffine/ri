@@ -1,9 +1,11 @@
+import { ActionError } from '@/lib/actions/types';
 import { chatEventProjector } from '@/lib/team/chat-event-view';
 import { getRequestKey } from '@/lib/auth/request-key';
 import type { Attachment } from '@/db/types';
 import { toChatEventDTO } from '@/lib/api/dto/chat-event';
 import { actorFromRequest } from '@/lib/auth/actor';
 import { checkScratchpadCopy, getChatEventById, getChatSessionWithExecution } from '@/lib/db/queries';
+import { changeMessage, planEdit, type SaveEdit } from '@/lib/forks/edit';
 import { IMPORT_MIRROR_REFUSAL, isImportMirror } from '@/lib/import/mirror';
 import { SESSION_CREDENTIAL_HEADER, verifySessionCredential } from '@/lib/actions/session-credential';
 import { reply, type OperationContext } from '@/lib/server/operation';
@@ -20,6 +22,12 @@ interface PostBody {
   scratchpad?: string;
   /** A resend of this earlier message: it shares that message's scratchpad copy. */
   resendOf?: string;
+  /**
+   * The person changed this message, and this one takes its place: the chat
+   * goes back to just before it and carries on from here (docs/forking-chats.md).
+   * It's one of the chat's own, or one a fork starts with.
+   */
+  replaces?: string;
   /** The stored pad's version the copy was taken from, when it came from what the window last loaded. */
   scratchpadVersion?: string;
   content?: string;
@@ -142,7 +150,9 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: Oper
         connectedContextSkipped = frozen.skipped;
       } catch (error) { return reply({error: error instanceof Error ? error.message : 'App context is unavailable'}, {status: 409}); }
     }
-    const sent = await sendHumanMessage(session, { id: body.id, content, attachments, senderSessionId, actor, connectedContext, sharedScratchpad: body.scratchpad, resendOf: body.resendOf, sentFrom: body.sentFrom, isExistingRetry });
+    const send = (edit?: SaveEdit) => sendHumanMessage(session, { id: body.id, content, attachments, senderSessionId, actor, connectedContext, sharedScratchpad: body.scratchpad, resendOf: body.resendOf, sentFrom: body.sentFrom, isExistingRetry, edit });
+    // Sent again, a changed message is in the chat already, and what it replaced is gone from it.
+    const sent = body.replaces && !isExistingRetry ? await changeMessage(planEdit(session, body.replaces), actor, send) : await send();
     if (!sent.ok) return sent;
     const row = sent.row;
 
@@ -154,9 +164,10 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: Oper
   } catch (err) {
     const denied = executionOperationFailure(err);
     if (denied) return denied;
+    if (err instanceof ActionError) return reply({ error: err.code, message: err.message }, { status: err.code === 'not_found' ? 404 : err.code === 'invalid_params' ? 400 : 409 });
     console.error('[POST /api/sessions/:id/messages]', err);
     return reply({ error: String(err) }, { status: 500 });
   }
 }
 
-export const POSTInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict(), body: rpcZ.object({ "content": rpcZ.string().optional(), "attachments": rpcZ.array(rpcZ.object({ "fileName": rpcZ.string(), "originalName": rpcZ.string(), "mimeType": rpcZ.string(), "size": rpcZ.number().finite(), "uploadedAt": rpcZ.string() }).strict()).optional(), "id": rpcZ.string().optional(), "connectedAppContext": rpcZ.array(rpcZ.object({viewId: rpcZ.uuid(), revision: rpcZ.number().int().nonnegative()}).strict()).max(8).optional(), "appContext": rpcZ.object({viewId: rpcZ.uuid(), revision: rpcZ.number().int().nonnegative()}).strict().optional(), "scratchpad": rpcZ.string().max(SCRATCHPAD_BASE_MAX_LENGTH).optional(), "resendOf": rpcZ.string().min(1).max(100).optional(), "scratchpadVersion": rpcZ.string().max(100).optional(), "sentFrom": rpcZ.enum(SENT_FROM).optional() }).strict().default({}) }).strict();
+export const POSTInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict(), body: rpcZ.object({ "content": rpcZ.string().optional(), "attachments": rpcZ.array(rpcZ.object({ "fileName": rpcZ.string(), "originalName": rpcZ.string(), "mimeType": rpcZ.string(), "size": rpcZ.number().finite(), "uploadedAt": rpcZ.string() }).strict()).optional(), "id": rpcZ.string().optional(), "connectedAppContext": rpcZ.array(rpcZ.object({viewId: rpcZ.uuid(), revision: rpcZ.number().int().nonnegative()}).strict()).max(8).optional(), "appContext": rpcZ.object({viewId: rpcZ.uuid(), revision: rpcZ.number().int().nonnegative()}).strict().optional(), "scratchpad": rpcZ.string().max(SCRATCHPAD_BASE_MAX_LENGTH).optional(), "resendOf": rpcZ.string().min(1).max(100).optional(), "replaces": rpcZ.string().min(1).max(100).optional(), "scratchpadVersion": rpcZ.string().max(100).optional(), "sentFrom": rpcZ.enum(SENT_FROM).optional() }).strict().default({}) }).strict();

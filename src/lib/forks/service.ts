@@ -5,10 +5,11 @@
  * sent, so one nobody uses costs nothing.
  */
 
-import type { ChatSessionWithExecution } from '@/db/types';
+import type { ChatSessionRecord, ChatSessionWithExecution } from '@/db/types';
 import { ActionError } from '@/lib/actions/types';
 import type { ChatEventDTO } from '@/lib/api/dto/chat-event';
 import { chatPlacement, getChatSession, getDevice, getHome, listChatEvents, listNativeSessions } from '@/lib/db/queries';
+import { isRunning } from '@/lib/executor/live-state';
 import { harnessDefinition } from '@/lib/harness/registry';
 import { isImportMirror } from '@/lib/import/mirror';
 import { ExecutorError } from '@/lib/runner/errors';
@@ -57,8 +58,10 @@ export function forkPoint(source: ChatSessionWithExecution, input: { eventId: st
     return { ...from, history: source.forkedFrom?.history ?? null, native: source.forkedFrom?.native ?? null };
   }
   // A message sent while Codex works can join the turn under way, and Codex copies whole turns only.
-  if (source.harness === 'codex' && before && kept.turnId && events.nextHarnessEvent(before)?.turnId === kept.turnId) {
-    throw new ActionError('unsupported', 'This message was sent while Codex was still working, so there is no point to fork from just before it. Pick an earlier or later message.');
+  if (source.harness === 'codex' && before && kept.turnId && joinedTurn(kept, before)) {
+    throw new ActionError('unsupported', input.edit
+      ? 'This message was sent while Codex was still working on the one before it, so it can\'t be changed on its own. Change the earlier one instead.'
+      : 'This reply was made while Codex was still working, so there is no point to fork from here. Pick an earlier or later reply.');
   }
   const conversation = conversationAt(source, kept.createdAt);
   if (!conversation) throw new ActionError('unsupported', 'This part of the chat has no saved conversation to go on from.');
@@ -75,15 +78,34 @@ export function forkPoint(source: ChatSessionWithExecution, input: { eventId: st
   };
 }
 
+/** Whether a message went into the turn that was already going, which hasn't said anything since when it was only just sent. */
+function joinedTurn(kept: NonNullable<ReturnType<typeof events.lastHarnessEvent>>, message: events.PlacedEvent): boolean {
+  const next = events.nextHarnessEvent(message);
+  return next ? next.turnId === kept.turnId : isRunning(message.sessionId) && !events.turnEndedBetween(kept, message);
+}
+
 /**
- * What a chat's harness has yet to copy: a fork that has never had a
- * conversation of its own. One whose work moved to another computer has none
+ * What a chat's harness has yet to copy: for a fork that has never had a
+ * conversation of its own, or a chat that hasn't had one since the person
+ * changed a message in it. One whose work moved to another computer has none
  * open either, and starts there from what's handed over, like any chat.
  */
 export function pendingFork(chatSessionId: string): ForkedConversation | null {
   const chat = getChatSession(chatSessionId);
-  if (!chat?.forkedFrom?.native || chat.externalSessionId || listNativeSessions(chatSessionId).length > 0) return null;
-  return chat.forkedFrom.native;
+  const from = chat?.rewoundTo ? chat.rewoundTo.native : chat?.forkedFrom?.native;
+  return from && !conversationSince(chat!) ? from : null;
+}
+
+/** Whether a chat has a conversation of its own, or had one since the person last changed a message in it. */
+function conversationSince(chat: ChatSessionRecord): boolean {
+  const since = chat.rewoundTo?.at ?? '';
+  return !!chat.externalSessionId || listNativeSessions(chat.id).some((session) => session.startedAt >= since);
+}
+
+/** The person changed the chat's first message, and the conversation that starts over from it hasn't begun. */
+export function startsOver(chatSessionId: string): boolean {
+  const chat = getChatSession(chatSessionId);
+  return !!chat?.rewoundTo && !chat.rewoundTo.native && !conversationSince(chat);
 }
 
 /** Refuse to start rather than start without the conversation the person sees above their message. */
@@ -95,11 +117,11 @@ export function assertCanFork(fork: ForkedConversation, target: { deviceId: stri
   if (!supported) throw new ExecutorError('unsupported', `${deviceName(deviceId)} runs an older Ri that can't fork chats. Update Ri there.`);
 }
 
-/** Said with a fork's first message: its conversation ends at a point the folder may be past. */
-export const FORK_NOTE = '<ri_note>The person went back to this point of the conversation in Ri and is going on from here in a new chat. Anything done after this point, in the original chat or by anyone else, isn\'t in this conversation but may be in the files. Read files again before relying on what you remember of them.</ri_note>';
+/** Said with the first message of a copied conversation, which ends at a point the folder may be past. */
+export const FORK_NOTE = '<ri_note>The person went back to this point of the conversation in Ri and is going on from here. Anything done after this point, by you or anyone else, isn\'t in this conversation but may be in the files. Read files again before relying on what you remember of them.</ri_note>';
 
 /** The chats a fork's earlier messages are in, nearest first. */
-function ancestry(forkedFrom: ForkedFrom | null): ForkHistory[] {
+export function ancestry(forkedFrom: ForkedFrom | null): ForkHistory[] {
   const chain: ForkHistory[] = [];
   const seen = new Set<string>();
   for (let next = forkedFrom?.history ?? null; next && !seen.has(next.sessionId) && chain.length < MAX_DEPTH;) {

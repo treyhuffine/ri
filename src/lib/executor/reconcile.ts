@@ -250,8 +250,10 @@ async function reconcileOpenCodeSession(
   let replayed = 0;
   // A fork's saved history starts with a copy of the original's, under new
   // ids and from before the fork was made. This chat shows those messages
-  // from the chats they're in, so they aren't added again here.
-  const copiedUntil = session.forkedFrom ? Date.parse(session.startedAt) : null;
+  // from the chats they're in, so they aren't added again here. Nor are the
+  // ones in the copy a chat goes on in since a message of it was changed.
+  const copies = [session.forkedFrom && session.startedAt, session.rewoundTo?.native && session.rewoundTo.at].flatMap((at) => (at ? [Date.parse(at)] : []));
+  const copiedUntil = copies.length > 0 ? Math.max(...copies) : null;
 
   const consume = async (
     after: HistoryCheckpoint | undefined,
