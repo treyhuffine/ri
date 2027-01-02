@@ -97,6 +97,8 @@ async function main() {
             await anchored(page, `${label} large results`, slash);
             // A keyboard changes the visible viewport without changing the
             // layout viewport. Exercise its resize event and available space.
+            // WebKit's rectangles move too once it pans, which
+            // phone-keyboard.browser.test.ts covers, so here it doesn't pan.
             await page.evaluate(offsetTop => {
               Object.defineProperties(visualViewport, { height: { configurable: true, value: 400 },
                 offsetTop: { configurable: true, value: offsetTop } });

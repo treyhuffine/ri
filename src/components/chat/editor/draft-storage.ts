@@ -5,6 +5,7 @@
  * standing up a live Tiptap editor in a DOM environment.
  */
 
+import { appendDraft } from '@/components/executions/composer-send-route';
 import { homeDocumentKey } from '@/lib/home/document-scope';
 import type { DocumentBinding } from '@/lib/home/document-binding';
 
@@ -88,6 +89,31 @@ export function addToChatDraft(draftKey: string, text: string, scope: DocumentBi
     else blocks[blocks.length - 1] = { ...last, content: last.content?.length ? [...last.content, { type: 'text', text: ` ${text}` }] : [words] };
     return { ...doc, content: blocks };
   });
+}
+
+/**
+ * Boxes with a message in them that couldn't be sent, by their `draftKey`. It's
+ * there to be sent again by the person, and until then nothing they say next
+ * takes it along (`use-spoken-draft.ts`).
+ */
+const cameBack = new Set<string>();
+export const draftCameBack = (draftKey: string | null | undefined): boolean => cameBack.has(draftKey ?? '');
+export function markCameBack(draftKey: string | null | undefined, back: boolean): void {
+  if (back) cameBack.add(draftKey ?? '');
+  else cameBack.delete(draftKey ?? '');
+}
+
+/**
+ * Put a message that couldn't be sent back in a box, before anything written
+ * there since. The box can be closed, or open in this window or another. False
+ * when it couldn't be saved.
+ */
+export function putBackDraft(draftKey: string, doc: unknown, scope: DocumentBinding | null, personal: boolean): boolean {
+  if (!changeChatDraft(draftKey, scope, personal, (since) => appendDraft(doc, since))) return false;
+  markCameBack(draftKey, true);
+  // The browser tells the other windows. A box open in this one hears it the same way.
+  window.dispatchEvent(new StorageEvent('storage', { key: DRAFT_STORAGE_PREFIX + scopedDraftKey(draftKey, scope) }));
+  return true;
 }
 
 /** Check both the storage identity and any saved author before exposing text to an editor. */

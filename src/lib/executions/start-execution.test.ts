@@ -1,5 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { countUnsavedMutations } from '@/lib/query/mutation-meta';
 import { startExecution } from './start-execution';
 
 const api = vi.hoisted(() => ({ createSession: vi.fn(), sendMessage: vi.fn(), toast: vi.fn() }));
@@ -40,6 +41,43 @@ describe('a chat started with a message', () => {
     await done;
     expect(api.toast).toHaveBeenCalledOnce();
     expect(header(qc, sessionId)).toEqual({ shows: null, locked: false });
+  });
+
+  it('says which of the two didn’t go, and where the message is now', async () => {
+    const open = { label: 'Open New chat', onClick: vi.fn() };
+    const putBack = vi.fn((chatStarted: boolean) => chatStarted ? { says: 'It’s back in the message box.' } : { says: 'Your message is back in New chat.', action: open });
+    api.sendMessage.mockRejectedValue(new Error('The agent is busy'));
+    expect(await startExecution(new QueryClient(), { workspaceId: 'w1', message: { content: FIRST }, putBack }).done).toBe(false);
+    expect(putBack.mock.calls).toEqual([[true]]);
+    expect(api.toast).toHaveBeenLastCalledWith("Couldn't send that message", { description: 'The agent is busy. It’s back in the message box.' });
+
+    api.createSession.mockRejectedValue(new Error('The drive isn’t connected.'));
+    expect(await startExecution(new QueryClient(), { workspaceId: 'w1', message: { content: FIRST }, putBack }).done).toBe(false);
+    expect(putBack).toHaveBeenLastCalledWith(false);
+    expect(api.toast).toHaveBeenLastCalledWith("Couldn't start that chat", { description: 'The drive isn’t connected. Your message is back in New chat.', action: open, duration: 12_000 });
+  });
+
+  it('makes a reload ask first until the message is saved, since this page has the only copy', async () => {
+    const qc = new QueryClient();
+    let save!: () => void;
+    api.sendMessage.mockReturnValue(new Promise<void>((resolve) => { save = resolve; }));
+    const { done } = startExecution(qc, { workspaceId: 'w1', message: { content: FIRST } });
+    expect(countUnsavedMutations(qc)).toBe(1);
+    await vi.waitFor(() => expect(api.sendMessage).toHaveBeenCalled());
+    expect(countUnsavedMutations(qc)).toBe(1);
+    save();
+    await done;
+    expect(countUnsavedMutations(qc)).toBe(0);
+    // Nothing typed, nothing to lose.
+    const empty = startExecution(qc, { workspaceId: 'w1' });
+    expect(countUnsavedMutations(qc)).toBe(0);
+    await empty.done;
+  });
+
+  it('never says a message is back when it couldn’t be kept', async () => {
+    api.sendMessage.mockRejectedValue(new Error('offline'));
+    await startExecution(new QueryClient(), { workspaceId: 'w1', message: { content: FIRST }, putBack: () => null }).done;
+    expect(api.toast.mock.lastCall![1].description).not.toContain('back');
   });
 });
 

@@ -9,9 +9,9 @@ A chat is one piece of work you hand to an [agent](/docs/concepts/agents): fix t
 
 To continue a saved Codex chat, reopen it and send your next message in the same tab. Ri can resume even a long chat without loading every turn again.
 
-Click **New chat** on an agent, or on its row in the rail. Describe the work, attach any files, and click **Start**. [Your first agent and chat](/docs/getting-started/first-agent) walks through it.
+Click **New chat** on an agent, or on its row in the rail. Describe the work, in writing or [with your voice](/docs/guides/voice), attach any files, and click **Start**. [Your first agent and chat](/docs/getting-started/first-agent) walks through it.
 
-In a narrow window, **New chat** slides up from the bottom and fills most of the screen. The **+** inside the message box adds files and references. **Browse** on its right opens a drawer to start from a task, PR, branch, or existing chat. Agent, model, branch, and computer choices also open in a separate drawer with room to scroll. On a touch screen, tap search when you want to filter a list. Close the picker to return to your draft. The model, **Open**, and **Start** share one row above the keyboard. **Open** creates the chat without sending your message yet.
+In a narrow window, **New chat** slides up from the bottom and fills most of the screen. The **+** inside the message box adds files and references. **Browse** opens a drawer to start from a task, PR, branch, or existing chat, and the microphone beside it lets you say the work instead of typing it. Agent, model, branch, and computer choices also open in a separate drawer with room to scroll. On a touch screen, tap search when you want to filter a list. Close the picker to return to your draft. The model, **Open**, and **Start** share one row above the keyboard. **Open** creates the chat without sending your message yet.
 
 - **Harness and model.** The menu beside the message picks both. Your default comes from **Settings**, under **Models**. You can change the model in a running chat on Claude Code, Codex, and OpenCode. Switching to another harness starts a new chat.
 - **Worktree or Live.** In a git repo, **Worktree** gives the chat its own copy of the project on its own branch, so chats never step on each other. **Live** works in the agent's own folder. In a folder that isn't a git repo, chats work in the folder.
@@ -22,6 +22,10 @@ Pick a PR when starting a chat to keep it one click away in the top bar. In **Wo
 Open [Code review](/docs/guides/code-review) to find GitHub pull requests across agents, read changes beside your chat, and comment on GitHub. Choose **Add to chat** to put the pull request in your draft and ask the current agent privately.
 
 If a chat mentions `#123`, `PR 123`, `pr #123`, or a GitHub PR link, Ri checks whether it names a PR in the agent's repository. The chat's three-dot menu then lists it under **Mentioned in this chat**, with its title and repository. Choose **Link PR** or **Dismiss**. It never changes an existing link. Dismissed suggestions stay hidden for that chat's work on this browser. Suggestions use recent messages, so you do not have to search through old history.
+
+**New chat** keeps what you've written when you close it or pick another agent. Each task and pull request you start from has its own draft, so words for one never end up with another.
+
+If a chat can't start, because your connection dropped or its computer isn't reachable, Ri says why and keeps your message. Click **Open New chat**, or open it the same way as before, and everything is as you left it: your words, files, agent, and what the chat starts from. Starting it again unchanged never makes a second chat, even if the first one went through and only the answer got lost. If the chat started and only the message didn't go, the message is in that chat's box, ready to send again.
 
 ## Where worktrees live
 

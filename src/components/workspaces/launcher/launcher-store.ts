@@ -1,6 +1,8 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
+import type { LaunchChip } from '@/lib/executions/launch-draft';
+import type { LaunchHarnessSelection } from './launch-controls';
 
 /**
  * Imperative open/close store for the execution launcher.
@@ -28,21 +30,67 @@ export interface LauncherSeed {
   onCancel?: () => void;
 }
 
+/** What a start that failed had picked, for New chat to open with again. Its words are in the draft. */
+export interface ReturnedLaunch {
+  workspaceId: string;
+  chips: LaunchChip[];
+  harnessPick: LaunchHarnessSelection | null;
+  /** The computer picked for it, over the agent's default. */
+  runOnPick: { workspaceId: string; deviceId: string } | null;
+  attempt: LaunchAttempt;
+}
+
+/**
+ * What was asked for, and the ids it was asked with. A start can fail here and
+ * still have reached the Home, when only the answer was lost. Asked for again
+ * unchanged, it goes with the same ids, so the Home finds the chat and message
+ * it already has instead of doing the work twice.
+ */
+export interface LaunchAttempt { asked: string; sessionId: string; eventId: string }
+
 interface LauncherState {
   open: boolean;
   workspaceId: string | null;
   seed: LauncherSeed | null;
   /** Opened with no agent picked (`workspaceId: null`). The modal must not fill one in. */
   pickAgent: boolean;
+  /** A start from this draft failed, and this opening is to try it again. */
+  returned: ReturnedLaunch | null;
   /** Bumped on every open so the modal can reset its draft without an effect. */
   nonce: number;
 }
 
-let state: LauncherState = { open: false, workspaceId: null, seed: null, pickAgent: false, nonce: 0 };
+let state: LauncherState = { open: false, workspaceId: null, seed: null, pickAgent: false, returned: null, nonce: 0 };
 const listeners = new Set<() => void>();
 
 function emit() {
   for (const listener of listeners) listener();
+}
+
+/**
+ * The draft New chat writes in, by what it was opened for: a task, a pull
+ * request, an agent, or nothing yet. What's written for one task never shows up
+ * under another. It stays put while another agent is picked, since following
+ * the pick would swap that agent's draft in over what you typed, and lose a file
+ * on its way up. Addresses are encoded, since a scoped draft key is told apart
+ * by its colons (`draftIdentity`).
+ */
+export function launcherDraftKey({ seed, pickAgent, workspaceId }: Pick<LauncherState, 'seed' | 'pickAgent' | 'workspaceId'>): string {
+  if (seed?.taskId) return `launcher:task-${encodeURIComponent(seed.taskId)}`;
+  if (seed?.pullRequest) return `launcher:pr-${encodeURIComponent(seed.pullRequest.url)}`;
+  return pickAgent || !workspaceId ? 'launcher:new' : `launcher:${workspaceId}`;
+}
+
+const returned = new Map<string, ReturnedLaunch>();
+/** Keep what a failed start had picked until New chat next opens on its draft, or `null` once that draft has been started. */
+export function returnLaunch(draftKey: string, launch: ReturnedLaunch | null): void {
+  if (launch) returned.set(draftKey, launch);
+  else returned.delete(draftKey);
+}
+function takeReturned(draftKey: string): ReturnedLaunch | null {
+  const launch = returned.get(draftKey) ?? null;
+  returned.delete(draftKey);
+  return launch;
 }
 
 /** Open the launcher. Pass a workspace id (a seed, not a constraint), a full
@@ -53,13 +101,15 @@ export function openLauncher(arg?: string | LauncherSeed | null): void {
   const seed: LauncherSeed | null =
     typeof arg === 'string' ? { workspaceId: arg } : arg ?? null;
   const pickAgent = seed?.workspaceId === null;
+  // Remembered across an agent-less open, so the next seeded one still
+  // falls back to the agent it fell back to before.
+  const workspaceId = seed?.workspaceId ?? state.workspaceId;
   state = {
     open: true,
-    // Remembered across an agent-less open, so the next seeded one still
-    // falls back to the agent it fell back to before.
-    workspaceId: seed?.workspaceId ?? state.workspaceId,
+    workspaceId,
     seed,
     pickAgent,
+    returned: takeReturned(launcherDraftKey({ seed, pickAgent, workspaceId })),
     nonce: state.nonce + 1,
   };
   emit();

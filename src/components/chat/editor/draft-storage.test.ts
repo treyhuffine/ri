@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { addToChatDraft, DRAFT_STORAGE_PREFIX, draftStorageAction, restoreChatDraft, saveChatDraft, scopedDraftKey } from './draft-storage';
+import { addToChatDraft, DRAFT_STORAGE_PREFIX, draftCameBack, draftStorageAction, markCameBack, putBackDraft, restoreChatDraft, saveChatDraft, scopedDraftKey } from './draft-storage';
 
 describe('draftStorageAction', () => {
   // The regression this whole module exists for: a freshly-mounted editor
@@ -61,5 +61,33 @@ describe('addToChatDraft', () => {
     expect([...store.keys()]).toEqual([`${DRAFT_STORAGE_PREFIX}team:viewer:exec:one`]);
     vi.stubGlobal('window', { localStorage: { ...storage, setItem: () => { throw new Error('full'); } } });
     expect(addToChatDraft('exec:one', 'lost?', null, true)).toBe(false);
+  });
+});
+
+describe('putBackDraft', () => {
+  const store = new Map<string, string>();
+  const storage = { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => { store.set(key, value); }, removeItem: (key: string) => { store.delete(key); } };
+  const team = { homeId: 'team', viewerId: 'viewer' };
+  const said = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const doc = (...lines: string[]) => ({ type: 'doc', content: lines.map(said) });
+  class StorageEvent extends Event { constructor(type: string, readonly init: { key: string }) { super(type); } }
+  afterEach(() => { store.clear(); markCameBack('exec:one', false); vi.unstubAllGlobals(); });
+
+  it('goes before what was written since, tells an open box, and waits for the person to send it', () => {
+    const heard: string[] = [];
+    vi.stubGlobal('StorageEvent', StorageEvent);
+    vi.stubGlobal('window', { localStorage: storage, dispatchEvent: (event: StorageEvent) => heard.push(event.init.key) });
+    saveChatDraft('one', doc('written since'), team);
+    expect(putBackDraft('exec:one', doc('the message'), team, false)).toBe(true);
+    expect(restoreChatDraft(storage, scopedDraftKey('exec:one', team), team, false)).toEqual(doc('the message', 'written since'));
+    expect(heard).toEqual([`${DRAFT_STORAGE_PREFIX}team:viewer:exec:one`]);
+    expect(draftCameBack('exec:one')).toBe(true);
+    expect(draftCameBack('exec:two')).toBe(false);
+  });
+
+  it('says when it couldn’t be saved, and marks nothing', () => {
+    vi.stubGlobal('window', { localStorage: { ...storage, setItem: () => { throw new Error('full'); } }, dispatchEvent: () => { throw new Error('nothing to hear'); } });
+    expect(putBackDraft('exec:one', doc('the message'), null, true)).toBe(false);
+    expect(draftCameBack('exec:one')).toBe(false);
   });
 });
