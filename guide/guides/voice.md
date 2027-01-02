@@ -55,7 +55,7 @@ With the other models your words appear when you stop. You can type while you sp
 
 Opening another chat while you speak turns the microphone off, just like stop. Your words stay in the draft of the chat you said them in, the last ones join them there, and they wait for you to read and send. They're part of that draft from then on, so **Cancel** no longer takes them out. Closing **New chat** or Quick Capture works the same way. There's one microphone, so if you start speaking in a second place, the first one stops and keeps its words.
 
-In **New chat**, auto-send starts the chat when you stop. If you haven't picked an agent yet, Ri asks for one and keeps your words in the box until you click **Start**. **Start** works while you speak too: it stops the recording, waits for your last words, and starts the chat.
+In **New chat**, auto-send starts the chat when you stop. If you haven't picked an agent yet, Ri asks for one and keeps your words in the box until you click **Start**. **Start** works while you speak too: it stops the recording, waits for your last words, and starts the chat. If you change the agent, the model, or anything else while your last words or a file are on their way, Ri waits for you to click **Start**, so the chat never starts with the old choice.
 
 You can talk to an app too, if it has a button for it. See [Talk and take photos in an app](/docs/concepts/apps#talk-and-take-photos-in-an-app).
 

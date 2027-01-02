@@ -17,10 +17,11 @@ afterAll(async () => { await fixture?.close(); });
 
 const BROWSER = 'web/speech-recognition';
 const GROQ = 'groq/whisper-large-v3-turbo';
-type Setup = { voice?: string; autoSend?: boolean; width?: number; agent?: string | null; local?: unknown };
+type Seed = { workspaceId: string | null; pullRequest?: { url: string; repo: string; number: number } };
+type Setup = { voice?: string; autoSend?: boolean; width?: number; agent?: string | null; local?: unknown; seed?: Seed; query?: string };
 
 /** New chat, open on a phone or a computer. `agent: null` opens it with none picked, as the + does. */
-async function open({ voice = BROWSER, autoSend = true, width = 390, agent = 'roast', local }: Setup = {}) {
+async function open({ voice = BROWSER, autoSend = true, width = 390, agent = 'roast', local, seed = { workspaceId: agent }, query = '' }: Setup = {}) {
   const phone = width < 768;
   const context = await fixture.browser.newContext({ viewport: { width, height: 800 }, hasTouch: phone, isMobile: phone });
   const page = await context.newPage();
@@ -30,13 +31,13 @@ async function open({ voice = BROWSER, autoSend = true, width = 390, agent = 'ro
   await page.route('**/api/trpc/**', (route) => route.fulfill({ status: 404, json: {} }));
   await page.route('**/api/trpc/transcribe.status?*', (route) => route.fulfill({ json: { result: { data: { providers: { local: local ?? ready, groq: ready, web: ready } } } } }));
   await page.route('**/api/transcribe', (route) => { held.push(route); });
-  await page.goto(`${fixture.url}/?voice=${voice}&autoSend=${autoSend ? 1 : 0}`);
+  await page.goto(`${fixture.url}/?voice=${voice}&autoSend=${autoSend ? 1 : 0}${query}`);
   await page.waitForFunction(() => 'openLauncher' in window);
-  await launcher(page, agent);
+  await launcher(page, seed);
   return { page, held, close: () => context.close() };
 }
-const launcher = async (page: Page, agent: string | null) => {
-  await page.evaluate((agent) => (window as unknown as { openLauncher(seed: { workspaceId: string | null }): void }).openLauncher({ workspaceId: agent }), agent);
+const launcher = async (page: Page, seed: Seed) => {
+  await page.evaluate((seed) => (window as unknown as { openLauncher(seed: Seed): void }).openLauncher(seed), seed);
   await editor(page).waitFor();
 };
 
@@ -48,6 +49,15 @@ const started = (page: Page) => page.evaluate(() => {
   const input = (window as unknown as { started?: { workspaceId: string; message: { content: string } | null } }).started;
   return input ? { agent: input.workspaceId, text: input.message?.content } : null;
 });
+const starts = (page: Page) => page.evaluate(() => (window as unknown as { starts?: unknown[] }).starts?.length ?? 0);
+/** The list of agents, opened from the one that's picked. */
+const agents = async (page: Page, picked: string) => {
+  await button(page, picked).click();
+  await page.getByRole('option', { name: /Household/ }).waitFor();
+};
+const pick = (page: Page, name: RegExp) => page.getByRole('option', { name }).click();
+/** Long enough for a start that shouldn't happen to have happened. */
+const settle = (page: Page) => page.waitForTimeout(500);
 /** The browser hears this, and finishes once the person has stopped. */
 const hear = (page: Page, text: string) => page.evaluate((text) => window.voiceFixture.say(0, text), text);
 const finish = (page: Page) => page.evaluate(() => window.voiceFixture.end());
@@ -121,8 +131,12 @@ describe('speaking in New chat', () => {
     } finally { await close(); }
   }, 30_000);
 
-  it('turns the microphone off when it’s closed, and has the words when it opens again', async () => {
-    const { page, held, close } = await open({ voice: GROQ, agent: null });
+  it.each([
+    ['from the +', { workspaceId: null }, ''],
+    ['from the + in a Home', { workspaceId: null }, '&home=home-1'],
+    ['from a pull request in a Home', { workspaceId: 'roast', pullRequest: { url: 'https://github.com/example/roast/pull/7', repo: 'example/roast', number: 7 } }, '&home=home-1'],
+  ] satisfies [string, Seed, string][])('turns the microphone off when it’s closed, and has the words when it opens again (%s)', async (_from, seed, query) => {
+    const { page, held, close } = await open({ voice: GROQ, seed, query });
     try {
       await editor(page).tap();
       await page.keyboard.type('Idea:');
@@ -135,11 +149,101 @@ describe('speaking in New chat', () => {
       await expect.poll(() => held.length).toBe(1);
       await held[0]!.fulfill({ json: { text: 'a tasting menu' } });
       await expect.poll(() => page.evaluate(() => Object.values(localStorage).some((value) => String(value).includes('a tasting menu')))).toBe(true);
-      await launcher(page, null);
+      await launcher(page, seed);
       await expect.poll(() => editor(page).innerText()).toBe('Idea: a tasting menu');
       expect(await started(page)).toBeNull();
     } finally { await close(); }
   }, 30_000);
+
+  describe('with the words still on their way', () => {
+    /** Spoken and stopped, or sent with Start, and not text yet. */
+    async function waiting(setup: Setup, end: 'Stop recording' | 'Start' = 'Stop recording') {
+      const opened = await open({ voice: GROQ, ...setup });
+      const { page, held } = opened;
+      await mic(page).click();
+      await stop(page).waitFor();
+      await button(page, end === 'Start' ? /^Start/ : end).click();
+      await expect.poll(() => held.length).toBe(1);
+      return { ...opened, arrive: () => held[0]!.fulfill({ json: { text: 'order the beans' } }) };
+    }
+    /** The words are in the box, and nothing has started until Start is pressed. */
+    async function startsOnlyByHand(page: Page, agent: string) {
+      await expect.poll(() => editor(page).innerText()).toBe('order the beans');
+      await settle(page);
+      expect(await starts(page)).toBe(0);
+      await button(page, /^Start/).click();
+      await expect.poll(() => started(page)).toEqual({ agent, text: 'order the beans' });
+      expect(await starts(page)).toBe(1);
+    }
+
+    it.each([390, 1280])('waits for Start when an agent is picked meanwhile (%ipx)', async (width) => {
+      const { page, arrive, close } = await waiting({ agent: null, width });
+      try {
+        await agents(page, 'Pick an agent');
+        await pick(page, /Household/);
+        await arrive();
+        await startsOnlyByHand(page, 'home');
+      } finally { await close(); }
+    }, 30_000);
+
+    it('doesn’t start with the old agent while another is being chosen', async () => {
+      const { page, arrive, close } = await waiting({});
+      try {
+        await agents(page, 'Roast lab');
+        await arrive();
+        await settle(page);
+        expect(await starts(page)).toBe(0);
+        await pick(page, /Roast lab/);
+        await startsOnlyByHand(page, 'roast');
+      } finally { await close(); }
+    }, 30_000);
+
+    it('waits for Start again when the agent changes after Start', async () => {
+      const { page, held, close } = await open({ voice: GROQ, autoSend: false, agent: null });
+      try {
+        await agents(page, 'Pick an agent');
+        await pick(page, /Roast lab/);
+        await mic(page).click();
+        await stop(page).waitFor();
+        await button(page, /^Start/).click();
+        await expect.poll(() => held.length).toBe(1);
+        await agents(page, 'Roast lab');
+        await pick(page, /Household/);
+        await held[0]!.fulfill({ json: { text: 'order the beans' } });
+        await startsOnlyByHand(page, 'home');
+      } finally { await close(); }
+    }, 30_000);
+
+    it('waits for Start when the agent changes while a file is still on its way up', async () => {
+      const { page, held, close } = await open({ voice: GROQ });
+      const uploads: Route[] = [];
+      await page.route('**/api/attachments', (route) => { uploads.push(route); });
+      try {
+        await page.locator('.ri-launch-dialog input[type="file"]').setInputFiles({ name: 'menu.txt', mimeType: 'text/plain', buffer: Buffer.from('menu') });
+        await expect.poll(() => uploads.length).toBe(1);
+        await mic(page).click();
+        await stop(page).click();
+        await expect.poll(() => held.length).toBe(1);
+        await held[0]!.fulfill({ json: { text: 'order the beans' } });
+        await expect.poll(() => editor(page).innerText()).toContain('order the beans');
+        await agents(page, 'Roast lab');
+        await uploads[0]!.fulfill({ json: { fileName: '0190.txt', originalName: 'menu.txt', mimeType: 'text/plain', size: 4, uploadedAt: '2026-01-01T00:00:00Z' } });
+        await settle(page);
+        expect(await starts(page)).toBe(0);
+      } finally { await close(); }
+    }, 30_000);
+
+    it('still starts by itself after a second tap on Stop, or on empty space', async () => {
+      const { page, arrive, close } = await waiting({});
+      try {
+        const { x, y } = await center(page, 'Recording stopped');
+        await page.touchscreen.tap(x, y);
+        await page.locator('.ri-launch-dialog [data-voice-transcribing]').tap();
+        await arrive();
+        await expect.poll(() => started(page)).toEqual({ agent: 'roast', text: 'order the beans' });
+      } finally { await close(); }
+    }, 30_000);
+  });
 
   it('keeps a recording that couldn’t be read, to try again', async () => {
     const { page, held, close } = await open({ voice: GROQ });

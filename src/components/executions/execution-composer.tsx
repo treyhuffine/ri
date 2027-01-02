@@ -21,7 +21,7 @@ import { ClockArrowUp, Repeat, Square, Loader2, Check, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/system/popover';
-import { addToChatDraft, changeChatDraft } from '@/components/chat/editor/draft-storage';
+import { addToChatDraft, markCameBack, putBackDraft } from '@/components/chat/editor/draft-storage';
 import { KeptRecording, recordingNote, SpeakButton, SpeakingControls, spokenPlaceholder } from '@/components/voice/speak-controls';
 import { onEngage, useSpokenDraft } from '@/hooks/use-spoken-draft';
 import { useVoiceInput } from '@/hooks/use-voice-input';
@@ -378,9 +378,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     /** Whose draft is in the box. It changes as the box moves from chat to chat. */
     const boxKey = draftKey ?? (sessionId ? `exec:${sessionId}` : undefined);
     const boxRef = useRef<string | null | undefined>(null);
-    /** A message that couldn't be sent is back in the box. Until the person sends it, nothing spoken takes it along by itself. */
-    const cameBack = useRef(false);
-    useLayoutEffect(() => { boxRef.current = boxKey; cameBack.current = false; return () => { boxRef.current = null; }; }, [boxKey]);
+    useLayoutEffect(() => { boxRef.current = boxKey; return () => { boxRef.current = null; }; }, [boxKey]);
     const voice = useVoiceInput(undefined, boxKey, (key, text) => addToChatDraft(key, text, homeScope, personalDrafts), () => editorRef.current?.dictation.end() ?? '');
     const clearVoiceError = voice.clearError;
     const autoSend = userState?.voiceAutoSend ?? true;
@@ -574,7 +572,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         const typingHere = !opts?.viaVoice || !!editor?.isFocused();
         if (editor) {
           editor.clear();
-          cameBack.current = false;
+          markCameBack(boxKey, false);
           if (typingHere) editor.focus();
           // A draft from another window can have been waiting behind a recalled message.
           setHasContent(!editor.isEmpty());
@@ -585,12 +583,12 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         const putBack = () => {
           if (!snapshot || !editor) return;
           if (boxRef.current !== boxKey) {
-            if (boxKey) changeChatDraft(boxKey, homeScope, personalDrafts, (doc) => appendDraft(snapshot.doc, doc));
+            if (boxKey) putBackDraft(boxKey, snapshot.doc, homeScope, personalDrafts);
             return;
           }
           const since = editor.snapshot();
           editor.restore(since ? { doc: appendDraft(snapshot.doc, since.doc) } : snapshot);
-          cameBack.current = true;
+          markCameBack(boxKey, true);
           setHasContent(true);
         };
 
@@ -760,7 +758,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     const contextGroups = useConnectedContextGroups(sessionId || null);
 
     const spoken = useSpokenDraft({
-      voice, editorRef, box: boxKey, autoSend, hasPendingUploads, cameBackRef: cameBack,
+      voice, editorRef, box: boxKey, autoSend, hasPendingUploads,
       onWords: () => setHasContent(true),
       send: (mode) => void handleSend({ viaVoice: true, mode }),
     });

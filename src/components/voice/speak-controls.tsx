@@ -41,6 +41,7 @@ export function SpeakButton({ voice, touch, disabled, onSettings }: {
   if (voice.isSupported || active) return (
     <IconButton
       type="button"
+      data-voice-control=""
       onClick={voice.toggleRecording}
       onPointerEnter={voice.prepare}
       // A kept recording is tried again or discarded before the next.
@@ -172,7 +173,7 @@ export function SpeakingControls({ voice, autoSend, onDiscard, touch }: {
     </div>
     {/* Shown while recording, so it's clear what Stop will do and easy to change. */}
     <Tip label={autoSend.on ? 'Auto-send voice transcripts (click to turn off)' : 'Hold transcripts in the textarea (click to auto-send)'}>
-      <label className="inline-flex items-center gap-2 text-[10.5px] text-t3">
+      <label data-voice-control="" className="inline-flex items-center gap-2 text-[10.5px] text-t3">
         <Switch checked={autoSend.on} onCheckedChange={autoSend.toggle} disabled={autoSend.disabled} aria-label="Auto-send" />
         <span>Auto-send</span>
       </label>

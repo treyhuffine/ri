@@ -33,7 +33,9 @@ import { useLaunchSlashCommands } from '@/hooks/use-slash-commands';
 import { onEngage, useSpokenDraft } from '@/hooks/use-spoken-draft';
 import { useUpdateUserState, useUserState } from '@/hooks/use-user-state';
 import { useVoiceInput } from '@/hooks/use-voice-input';
-import { addToChatDraft } from '@/components/chat/editor/draft-storage';
+import { addToChatDraft, markCameBack, putBackDraft } from '@/components/chat/editor/draft-storage';
+import { textToDocJSON } from '@/components/chat/editor/history-recall';
+import { appendDraft } from '@/components/executions/composer-send-route';
 import { KeptRecording, recordingNote, SpeakButton, SpeakingControls, spokenPlaceholder } from '@/components/voice/speak-controls';
 import { useMentionAgents, useRunOn, useSetDefaultDevice, useWorkspaceIssues, useWorkspacePRs, useWorkspaces } from '@/hooks/use-workspaces';
 import { useChatCapabilities } from '@/components/chat-ui/chat-capabilities';
@@ -62,7 +64,7 @@ import {
 	readProviderEfforts,
 	writeProviderEffort,
 } from '@/lib/executions/provider-effort';
-import { startExecution } from '@/lib/executions/start-execution';
+import { sayItDidNotGo, startExecution } from '@/lib/executions/start-execution';
 import { readProviderSpeed, writeProviderSpeed } from '@/lib/executions/provider-speed';
 import { serviceTierForModel } from '@/lib/harness/service-tiers';
 import { ultracodeForModel } from '@/lib/harness/ultracode';
@@ -90,7 +92,6 @@ import {
 } from 'lucide-react';
 import { VisuallyHidden } from 'radix-ui';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { toast } from 'sonner';
 import { uuidv7 } from 'uuidv7';
 import { LaunchBrowse } from './launch-browse';
 import { LauncherPicker } from './launcher-picker';
@@ -103,7 +104,7 @@ import {
 	RunOnControl,
 	type LaunchHarnessSelection,
 } from './launch-controls';
-import { closeLauncher, useLauncherStore, type LauncherSeed } from './launcher-store';
+import { closeLauncher, launcherDraftKey, openLauncher, returnLaunch, useLauncherStore, type LauncherSeed, type ReturnedLaunch } from './launcher-store';
 import { useLaunchSuggestions } from './use-launch-sources';
 import { Tip } from '@/components/ui/tip';
 
@@ -141,9 +142,9 @@ const CHIP_ICON: Record<LaunchSourceKind, React.ComponentType<{ size?: number; c
  * they do today.
  */
 export function LaunchModal() {
-  const { open, workspaceId: seedWorkspaceId, seed, pickAgent, nonce } = useLauncherStore();
+  const { open, workspaceId: seedWorkspaceId, seed, pickAgent, returned, nonce } = useLauncherStore();
   return open ? (
-    <LaunchModalInner key={nonce} seedWorkspaceId={seedWorkspaceId} seed={seed} pickAgent={pickAgent} />
+    <LaunchModalInner key={nonce} seedWorkspaceId={seedWorkspaceId} seed={seed} pickAgent={pickAgent} returned={returned} />
   ) : null;
 }
 
@@ -151,11 +152,14 @@ function LaunchModalInner({
   seedWorkspaceId,
   seed,
   pickAgent,
+  returned,
 }: {
   seedWorkspaceId: string | null;
   seed: LauncherSeed | null;
   /** Opened with no agent picked (the rail's Create): don't fill one in. */
   pickAgent: boolean;
+  /** What a start from this draft had picked before it failed. */
+  returned: ReturnedLaunch | null;
 }) {
   const { data: workspaces } = useWorkspaces({ status: 'active' });
   const { data: userState } = useUserState();
@@ -163,7 +167,7 @@ function LaunchModalInner({
   const qc = useQueryClient();
 
   const [workspaceId, setWorkspaceId] = useState<string | null>(
-    pickAgent ? null : seedWorkspaceId ?? workspaces?.[0]?.id ?? null,
+    returned ? returned.workspaceId : pickAgent ? null : seedWorkspaceId ?? workspaces?.[0]?.id ?? null,
   );
   // The agent picker is controlled so a launch with no agent can open it
   // instead of failing: the prompt is already written, only "where" is left.
@@ -186,7 +190,7 @@ function LaunchModalInner({
   const severalDevices = useRunsOnSeveralDevices();
   const { data: runOn } = useRunOn(workspaceId);
   const setDefaultDevice = useSetDefaultDevice(workspaceId);
-  const [runOnPick, setRunOnPick] = useState<{ workspaceId: string; deviceId: string } | null>(null);
+  const [runOnPick, setRunOnPick] = useState<{ workspaceId: string; deviceId: string } | null>(returned?.runOnPick ?? null);
   const runOnTarget =
     (runOnPick && runOnPick.workspaceId === workspaceId ? runOnPick.deviceId : null) ?? runOn?.defaultId ?? null;
   const runOnChoice = runOn?.choices.find((c) => c.deviceId === runOnTarget) ?? null;
@@ -226,7 +230,7 @@ function LaunchModalInner({
   // "Start with agent" seeds a task context chip (folded into the prompt) and
   // records ownership of the task via seed.taskId on launch.
   const [chips, setChips] = useState<LaunchChip[]>(() =>
-    seed?.pullRequest ? [{
+    returned ? returned.chips : seed?.pullRequest ? [{
       id: 'context:pr:' + seed.pullRequest.url,
       chipKind: 'context',
       sourceKind: 'pr',
@@ -251,10 +255,7 @@ function LaunchModalInner({
   const editorRef = useRef<ChatInputEditorHandle>(null);
   const footerRef = useRef<HTMLDivElement>(null);
 
-  // Opened with no agent, the draft is the launcher's own and stays put while
-  // an agent is picked. Keyed to the agent, a pick would swap in that agent's
-  // draft over what you typed.
-  const draftKey = seed?.pullRequest ? 'launcher:pr:' + seed.pullRequest.url : pickAgent ? 'launcher:new' : workspaceId ? `launcher:${workspaceId}` : undefined;
+  const draftKey = launcherDraftKey({ seed, pickAgent, workspaceId });
 
   // Speaking the first message, as in a chat. Closing the launcher turns the
   // microphone off, and what was said waits in this draft.
@@ -263,8 +264,6 @@ function LaunchModalInner({
   const voice = useVoiceInput(undefined, draftKey, (key, text) => addToChatDraft(key, text, documentScope, personalDrafts), () => editorRef.current?.dictation.end() ?? '');
   const updateUserState = useUpdateUserState();
   const autoSend = userState?.voiceAutoSend ?? true;
-  /** A start that failed left the message here. Until they start it, nothing spoken does. */
-  const cameBack = useRef(false);
 
   // ─── Sticky per-workspace settings ──────────────────────────
   // Read lazily off the workspace so switching the workspace chip swaps in
@@ -272,7 +271,7 @@ function LaunchModalInner({
   // one over. A `staging` base branch following you into a repo that has no
   // such branch is exactly the bug global prefs would cause.
   const [mode, setMode] = useState<LaunchMode>('worktree');
-  const [harnessPick, setHarnessPick] = useState<LaunchHarnessSelection | null>(null);
+  const [harnessPick, setHarnessPick] = useState<LaunchHarnessSelection | null>(returned?.harnessPick ?? null);
   const [efforts, setEfforts] = useState<Record<string, DefaultEffortLevel>>({});
   const prefsWorkspaceRef = useRef<string | null>(null);
 
@@ -281,10 +280,13 @@ function LaunchModalInner({
 
   useEffect(() => {
     if (!workspaceId || prefsWorkspaceRef.current === workspaceId) return;
+    // What a failed start had picked is here already, and says more than what's remembered.
+    const picked = !prefsWorkspaceRef.current && returned?.workspaceId === workspaceId;
     prefsWorkspaceRef.current = workspaceId;
     const prefs = readLaunchPrefs(workspaceId, storageScope);
     setMode(prefs.mode);
     setEfforts(readProviderEfforts(storageScope));
+    if (picked) return;
     setHarnessPick(
       prefs.harness && prefs.model
         ? {
@@ -308,7 +310,7 @@ function LaunchModalInner({
         ref: prefs.baseBranch,
       });
     });
-  }, [workspaceId, storageScope]);
+  }, [workspaceId, storageScope, returned]);
 
   const selection = useMemo(
     () => ({
@@ -548,8 +550,24 @@ function LaunchModalInner({
     setLaunching(true);
     setError(null);
     voice.clearError();
-    cameBack.current = false;
+    markCameBack(draftKey, false);
+    if (draftKey) returnLaunch(draftKey, null);
     const content = composePrompt(output.text, chips);
+    const written = send ? editorRef.current?.snapshot() ?? null : null;
+    // New chat closes before the Home has answered. A message that then
+    // doesn't go is never lost: it's back in the chat's own box, with what was
+    // attached written out since there are no chips there, or back here with
+    // everything that was picked.
+    const putBackInChat = (chatId: string) => {
+      const attached = composePrompt('', chips);
+      const doc = attached ? appendDraft(written?.doc, textToDocJSON(attached)) : written?.doc;
+      return doc && putBackDraft(`exec:${chatId}`, doc, documentScope, personalDrafts) ? { says: 'It’s back in the message box.' } : null;
+    };
+    const putBackHere = () => {
+      if (!draftKey || (written && !putBackDraft(draftKey, written.doc, documentScope, personalDrafts))) return null;
+      returnLaunch(draftKey, { workspaceId, chips, harnessPick, runOnPick, taskId: seed?.taskId ?? returned?.taskId ?? null });
+      return { says: 'Your message is back in New chat.', action: { label: 'Open New chat', onClick: () => openLauncher({ ...seed, workspaceId: pickAgent ? null : workspaceId }) } };
+    };
 
     try {
       let targetSessionId: string;
@@ -618,8 +636,9 @@ function LaunchModalInner({
           serviceTier,
           ultracode,
           message: send ? { content, attachments: output.attachments } : null,
-          taskId: seed?.taskId ?? null,
+          taskId: seed?.taskId ?? returned?.taskId ?? null,
           deviceId: runOnTarget,
+          putBack: (chatStarted) => chatStarted ? putBackInChat(sessionId) : putBackHere(),
         });
         persistPrefs();
         clearComposerIfSent(send);
@@ -645,22 +664,27 @@ function LaunchModalInner({
             eventId: uuidv7(),
             attachments: output.attachments,
           })
-          .catch((err) => {
-            toast.error("Couldn't send that message", { description: apiErrorText(err) });
-          });
+          .catch((err) => sayItDidNotGo("Couldn't send that message", err, putBackInChat(targetSessionId)));
       }
     } catch (err) {
       setError(apiErrorText(err));
       setLaunching(false);
-      cameBack.current = true;
+      markCameBack(draftKey, true);
     }
   };
 
   const spoken = useSpokenDraft({
-    voice, editorRef, box: draftKey, autoSend, hasPendingUploads: pendingUploads, cameBackRef: cameBack,
+    voice, editorRef, box: draftKey, autoSend, hasPendingUploads: pendingUploads,
     onWords: () => setHasContent(true),
     send: () => void launch(),
   });
+  // Any control used here while the words or a file are on their way can change
+  // where the chat goes, so the sending is theirs again, as when they go back
+  // into the message. Voice's own controls don't: Auto-send, or a second tap on
+  // Stop. React passes on the events of a list that opens over New chat too.
+  const takeBack = ({ target }: React.SyntheticEvent) => {
+    if (target instanceof Element && target.closest('button, input, [role="option"], [role^="menuitem"]') && !target.closest('[data-voice-control]')) spoken.engage();
+  };
   /** Start, by its button or the keyboard. While someone speaks it ends the recording, and starts once the words are in. */
   const start = () => {
     if (spoken.active) spoken.sendOnceSpoken('auto');
@@ -722,6 +746,8 @@ function LaunchModalInner({
             and meets the keyboard. Neither uses a transform, so the in-tree
             fixed popovers can escape overflow clipping. */}
         <DialogPrimitive.Content placement="custom" padding="none" data-slot="dialog-content"
+          onPointerDownCapture={takeBack}
+          onClickCapture={takeBack}
           className="ri-launch-dialog fixed inset-x-0 top-[8vh] z-50 mx-auto w-full max-w-2xl overflow-hidden max-md:max-w-none"
           style={{ '--launcher-viewport-bottom': visibleBottom ? `${visibleBottom}px` : undefined } as CSSProperties}
           onOpenAutoFocus={(e) => {

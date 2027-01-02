@@ -5,6 +5,8 @@ import { browserFixture } from './browser-fixture';
  * agents and a recorded start (`window.started`) in place of the server.
  *
  *   ?voice=<voice model id>  &autoSend=0: what the person chose for speaking
+ *   ?realStart: starts go to the Home, so a test can answer or refuse them
+ *   ?home=<id>: drafts belong to a Home and its person, as they do in the app
  */
 const MODULES: Record<string, string> = {
   '@/lib/navigation': `export const useRouter=()=>({push:()=>{},replace:()=>{}});export const usePathname=()=>'/';export const useSearchParams=()=>new URLSearchParams();`,
@@ -49,9 +51,16 @@ const MODULES: Record<string, string> = {
   'dashboard/area-create-modal': `export const AreaCreateModal=()=>null;`,
   'use-launch-sources': `
     export const useLaunchSuggestions=()=>[];
-    const group={id:'task',kind:'task',label:'Your tasks',items:[{kind:'task',key:'t1',title:'Chart roast curves'}],isLoading:false,isFetching:false,error:null};
+    const group={id:'task',kind:'task',label:'Your tasks',items:[{kind:'task',key:'t1',title:'Chart roast curves'},...(location.search.includes('realStart')?[{kind:'pr',key:'7',number:7,title:'Smoother curves',ref:'curves'}]:[])],isLoading:false,isFetching:false,error:null};
     export const useLaunchSources=()=>({groups:[location.search.includes('manySources')?{...group,items:[...group.items,...Array.from({length:35},(_,i)=>({kind:'task',key:'extra-'+i,title:'Example task '+i}))]}:group],integrationSources:[],supportedSources:[]});`,
-  'executions/start-execution': `export const startExecution=(_qc,input)=>{window.started=input;return {sessionId:'chat-1',done:Promise.resolve()};};`,
+  // The ending keeps the real one out of this stand-in's way.
+  'executions/start-execution': `
+    import {startExecution as real} from './src/lib/executions/start-execution.ts';
+    export {sayItDidNotGo} from './src/lib/executions/start-execution.ts';
+    export const startExecution=(qc,input)=>{
+      window.started=input;(window.starts??=[]).push(input);
+      return location.search.includes('realStart')?real(qc,input):{sessionId:'chat-1',done:Promise.resolve(true)};
+    };`,
 };
 
 /** `first` is code that runs before the page is drawn, such as an import of `fake-voice`. */
@@ -63,10 +72,14 @@ export const newChatFixture = (first = '') => browserFixture(`
     import {MobileCreateSheet} from './src/components/mobile/mobile-create-sheet';
     import {LaunchModal} from './src/components/workspaces/launcher/launch-modal';
     import {openLauncher} from './src/components/workspaces/launcher/launcher-store';
+    import {Toaster} from './src/components/system/toast';
+    import {ArtifactPreviewProvider} from './src/components/chat-ui/artifacts/artifact-preview-provider';
+    const home=new URLSearchParams(location.search).get('home');
+    if(home)Object.assign(document.documentElement.dataset,{riBoundHome:home,riBoundViewer:'viewer-1'});
     document.documentElement.classList.add('dark');window.openLauncher=openLauncher;
     localStorage.setItem('ri.client.apiTransport','http');
     const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
-    createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><TipProvider><main className="h-dvh"/><MobileCreateSheet/><LaunchModal/></TipProvider></QueryClientProvider>);
+    createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><TipProvider><main className="h-dvh"/><ArtifactPreviewProvider><MobileCreateSheet/><LaunchModal/></ArtifactPreviewProvider><Toaster/></TipProvider></QueryClientProvider>);
   `, [{ name: 'new-chat-fixture', setup(b) {
     // Each key is the tail of the import it replaces: `@/hooks/use-tasks`,
     // or `./model-controls` from inside the launcher.

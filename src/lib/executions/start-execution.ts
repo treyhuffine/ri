@@ -39,6 +39,30 @@ export interface StartExecutionArgs {
    * made, where a new one would start a second chat.
    */
   sessionId?: string;
+  /**
+   * The chat or its first message didn't go. Puts the message back where it
+   * can be sent from again: the chat's own box when the chat is there, and
+   * where it was written when it isn't. Returns where that is, to say so.
+   */
+  putBack?: (chatStarted: boolean) => PutBack | null;
+}
+
+/** Where a message that didn't go is now, in a sentence, and a way there. */
+export interface PutBack { says: string; action?: { label: string; onClick: () => void } }
+
+/**
+ * Say that a chat or a message didn't go. Whoever asked for it has already been
+ * sent somewhere else, so there is no form left to put an inline error on. A
+ * toast is the only surface that still exists, and it has to be shown: the view
+ * they're looking at is the one that will never fill in.
+ */
+export function sayItDidNotGo(what: string, err: unknown, back: PutBack | null): void {
+  const why = apiErrorText(err);
+  toast.error(what, {
+    description: back ? `${/[.!?]$/.test(why) ? why : `${why}.`} ${back.says}` : why,
+    // Long enough to read why, and then reach for it.
+    ...(back?.action ? { action: back.action, duration: 12_000 } : {}),
+  });
 }
 
 export interface StartedExecution {
@@ -72,6 +96,7 @@ export function startExecution(qc: QueryClient, args: StartExecutionArgs): Start
   markLaunchPending(sessionId);
 
   const done = (async () => {
+    let started = false;
     try {
       const session = await workspacesApi.createSession(args.workspaceId, {
         sessionId,
@@ -93,6 +118,7 @@ export function startExecution(qc: QueryClient, args: StartExecutionArgs): Start
       // polling for this row; handing it the response directly is the
       // difference between rendering now and rendering on the next retry.
       qc.setQueryData(['session', session.id], session);
+      started = true;
       const content = args.message?.content?.trim();
       // Its first message names it from the start, before it's even sent.
       if (content) showStandInTitle(qc, sessionId, { content }, args.message?.attachments);
@@ -112,11 +138,8 @@ export function startExecution(qc: QueryClient, args: StartExecutionArgs): Start
       }
       return true;
     } catch (err) {
-      // Whoever asked for this has already been sent somewhere else, so there
-      // is no form left to put an inline error on. A toast is the only surface
-      // that still exists, and it has to be shown: the view the user is
-      // looking at right now is the one that will never fill in.
-      toast.error("Couldn't start that chat", { description: apiErrorText(err) });
+      const back = (args.message && args.putBack?.(started)) || null;
+      sayItDidNotGo(started ? "Couldn't send that message" : "Couldn't start that chat", err, back);
       if (args.message) clearStandInTitle(qc, sessionId, args.message, args.message.attachments);
       return false;
     } finally {

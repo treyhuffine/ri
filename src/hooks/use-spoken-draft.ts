@@ -2,6 +2,7 @@
 
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
 import type { ChatInputEditorHandle } from '@/components/chat/editor/chat-input-editor';
+import { draftCameBack, markCameBack } from '@/components/chat/editor/draft-storage';
 import type { UseVoiceInputReturn } from '@/hooks/use-voice-input';
 
 /** How a spoken message goes: as its box sends, or now, ahead of a queue. */
@@ -15,11 +16,6 @@ interface SpokenDraftOptions {
   /** Send once the words are in, without being asked. */
   autoSend: boolean;
   hasPendingUploads: boolean;
-  /**
-   * A message that couldn't be sent is back in the box. Until the person sends
-   * it, nothing spoken takes it along by itself. Whoever sends sets it.
-   */
-  cameBackRef: RefObject<boolean>;
   /** What was said is in the draft. */
   onWords: () => void;
   send: (mode: SpokenSend) => void;
@@ -34,9 +30,9 @@ interface SpokenDraftOptions {
  * file still on its way up, it goes once that's there. Someone who takes the
  * box back while it waits, for the words or for a file, may be halfway through
  * a correction, so the sending is theirs. So it is when a file fails, and for a
- * message that came back.
+ * message that couldn't be sent and came back (`putBackDraft`).
  */
-export function useSpokenDraft({ voice, editorRef, box, autoSend, hasPendingUploads, cameBackRef, onWords, send }: SpokenDraftOptions) {
+export function useSpokenDraft({ voice, editorRef, box, autoSend, hasPendingUploads, onWords, send }: SpokenDraftOptions) {
   const active = voice.isRecording || voice.isTranscribing;
   const sendWhenSpoken = useRef<SpokenSend | null>(null);
   const takenBack = useRef(false);
@@ -45,16 +41,17 @@ export function useSpokenDraft({ voice, editorRef, box, autoSend, hasPendingUplo
   const { transcript, transcriptComplete, clearTranscript, cancelRecording, failed, liveText, wordsSince } = voice;
   const sendNow = useEffectEvent(send);
   const wordsAreIn = useEffectEvent(onWords);
+  const startsAfresh = useEffectEvent(() => { if (editorRef.current?.isEmpty()) markCameBack(box, false); });
 
   useLayoutEffect(() => {
     if (!voice.isRecording) return;
     sendWhenSpoken.current = null;
     takenBack.current = false;
     sendWhenUploaded.current = null;
-    if (editorRef.current?.isEmpty()) cameBackRef.current = false;
+    startsAfresh();
     failedUploads.current = editorRef.current?.failedUploads() ?? 0;
     editorRef.current?.dictation.start();
-  }, [voice.isRecording, editorRef, cameBackRef]);
+  }, [voice.isRecording, editorRef]);
   useLayoutEffect(() => { if (active && liveText) editorRef.current?.dictation.show(liveText, wordsSince); }, [active, liveText, wordsSince, editorRef]);
   // With no words there yet, their place says they're coming.
   const note = voice.isTranscribing && !liveText ? 'Transcribing…' : '';
@@ -66,17 +63,17 @@ export function useSpokenDraft({ voice, editorRef, box, autoSend, hasPendingUplo
     if (!editor?.dictation.finish(transcript, wordsSince)) return;
     wordsAreIn();
     const mode = sendWhenSpoken.current ?? (autoSend ? 'auto' : null);
-    if (!transcriptComplete || !mode || takenBack.current || cameBackRef.current || editor.failedUploads() !== failedUploads.current) return;
+    if (!transcriptComplete || !mode || takenBack.current || draftCameBack(box) || editor.failedUploads() !== failedUploads.current) return;
     if (editor.hasPendingUploads()) sendWhenUploaded.current = mode;
     else sendNow(mode);
-  }, [transcript, wordsSince, transcriptComplete, clearTranscript, active, autoSend, editorRef, cameBackRef]);
+  }, [transcript, wordsSince, transcriptComplete, clearTranscript, active, autoSend, editorRef, box]);
   useEffect(() => {
     const editor = editorRef.current;
     const mode = sendWhenUploaded.current;
     if (!mode || hasPendingUploads || !editor || editor.hasPendingUploads()) return;
     sendWhenUploaded.current = null;
-    if (!cameBackRef.current && editor.failedUploads() === failedUploads.current) sendNow(mode);
-  }, [hasPendingUploads, editorRef, cameBackRef]);
+    if (!draftCameBack(box) && editor.failedUploads() === failedUploads.current) sendNow(mode);
+  }, [hasPendingUploads, editorRef, box]);
   useEffect(() => () => { sendWhenUploaded.current = null; }, [box]);
   // Over. After a failure its place is kept for the next try.
   useLayoutEffect(() => { if (!active && !failed && !transcript) editorRef.current?.dictation.end(); }, [active, failed, transcript, editorRef]);
@@ -90,7 +87,7 @@ export function useSpokenDraft({ voice, editorRef, box, autoSend, hasPendingUplo
     sendOnceSpoken: (mode: SpokenSend) => {
       sendWhenSpoken.current = mode;
       // They've seen it, and said to send it.
-      cameBackRef.current = false;
+      markCameBack(box, false);
       takenBack.current = false;
       if (voice.isRecording) voice.stopRecording();
     },

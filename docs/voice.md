@@ -177,9 +177,11 @@ back (`takenBack`), also when Enter asked for it to be sent. The finished words
 still go in, and Enter or Send sends it. A
 wrong word is easiest to see just then, and half a correction can't be unsent.
 
-A message that can't be sent goes back in the box, where it's saved as a draft.
-Until the person sends it, auto-send stays out of it (`cameBackRef`), or it would
-go along with the next words.
+A message that can't be sent goes back in the box, where it's saved as a draft,
+before anything written there since (`putBackDraft`). Until the person sends it,
+auto-send stays out of it (`draftCameBack`), or it would go along with the next
+words. The mark belongs to the draft and not to the box, since the box can be
+closed by then.
 
 In New chat, sending is starting the chat. Auto-send does it when the words are
 in. With no agent picked it opens the list of agents and leaves the words in
@@ -188,6 +190,20 @@ recording and start once the last words are in. Open waits until nobody is
 speaking, since it starts a chat without the message. Closing New chat keeps
 what was said in its draft. What a recording has to say about itself never
 moves Stop, which is where the finger already is.
+
+Using any control in New chat while the words or a file are on their way takes
+the message back, as going into the box does (`takeBack` in `launch-modal.tsx`).
+It can change where the chat goes, so a start that was already decided would go
+to the old agent while the list is open. Voice's own controls are left out
+(`data-voice-control`): switching Auto-send, or a second tap on Stop, says
+nothing about the message.
+
+New chat closes before the Home has answered. A start that's then refused puts
+everything back (`putBack` in `start-execution.ts`): the message in New chat's
+draft, and the agent, model, computer and attached context for the next time it
+opens on that draft (`returnLaunch`). When the chat was made and only its first
+message failed, the message goes in that chat's box, with the attached context
+written out, since that box has no chips for it.
 
 A page has one microphone, and one box it belongs to (`speaking` in
 `use-voice-input.ts`). Starting in a second box ends the first, at once and
@@ -409,7 +425,8 @@ words, was done 0.3 s after Stop, and left the helper at 0.29 GB.
   with a keyboard while words arrive is `dictation.browser.test.ts`, and the
   rules alone, with hundreds of random orders of typing and speaking, are
   `spoken-draft.test.ts`. Starting a chat by speaking is
-  `launch-voice.browser.test.ts`.
+  `launch-voice.browser.test.ts`, and one that couldn't start, typed or
+  spoken, is `launch-failed.browser.test.ts`.
 - `desktop/voice-engine-smoke.ts` runs both real models from a package or
   this checkout: live at speaking speed, a crash and a freeze
   mid-recording, cancel, and its times and memory. `voice.yml` runs it on all five platforms when speech
