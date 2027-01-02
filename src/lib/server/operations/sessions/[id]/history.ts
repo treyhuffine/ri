@@ -40,7 +40,9 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: Operat
     if (!current) return reply({ error: 'Session not found' }, { status: 404 });
     if (!current.executionId) return reply({ sessions: [] });
 
-    const chats = withScheduledChats(conversationViews(getRequestKey(request.headers), listChatSessions({ executionId: current.executionId })));
+    // What a changed message replaced is reached from that message, until it's opened again.
+    const inTabs = listChatSessions({ executionId: current.executionId }).filter((s) => s.id === id || s.status !== 'archived' || !s.forkedFrom?.replaced);
+    const chats = withScheduledChats(conversationViews(getRequestKey(request.headers), inTabs));
     const sessions = sortSessionsHotnessDesc(chats).map((s) => ({
       id: s.id,
       label: s.label,

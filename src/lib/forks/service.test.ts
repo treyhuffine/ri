@@ -253,6 +253,16 @@ describe('what can\'t be forked', () => {
     const { forkPoint } = await import('./service');
     const source = q.getChatSessionWithExecution(codex)!;
     expect(() => forkPoint(source, { eventId: joined.id, edit: true })).toThrow(/sent while Codex was still working/);
+    // One it only just joined, which nothing has come after yet. Once that turn is over, a message starts its own.
+    const { runnerState } = await import('@/lib/runner/live-state');
+    const fresh = user(7, 'and also');
+    expect(forkPoint(source, { eventId: fresh.id, edit: true }).native).toMatchObject({ turnId: 'turn-2' });
+    runnerState.runningSessions.add(codex);
+    expect(() => forkPoint(source, { eventId: fresh.id, edit: true })).toThrow(/sent while Codex was still working/);
+    event(codex, { source: 'result', role: 'system', content: null, createdAt: stamp(8) });
+    const next = user(9, 'next');
+    expect(forkPoint(source, { eventId: next.id, edit: true }).native).toMatchObject({ turnId: 'turn-2' });
+    runnerState.runningSessions.delete(codex);
     expect(forkPoint(source, { eventId: second.id, edit: true }).native).toMatchObject({ sessionId: 'thread', turnId: 'turn-1', messageId: first.externalMessageId });
     expect(forkPoint(source, { eventId: last.id, edit: false }).native).toMatchObject({ turnId: 'turn-2' });
   });

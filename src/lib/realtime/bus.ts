@@ -85,6 +85,8 @@ export type SessionStreamMessage =
   | { kind: 'plan_closed' }
   /** What a turn changed in the chat's folders is known now, or a restore moved on. Read again. */
   | { kind: 'turn_changes' }
+  /** The person changed a message (forks/edit.ts). The chat's messages from `fromId` on left it, and `messageId` took their place. Null when it had none of its own yet. */
+  | { kind: 'messages_replaced'; messageId: string; fromId: string | null }
   | GlobalSessionStreamMessage;
 
 type Listener = (message: SessionStreamMessage) => void;
@@ -196,6 +198,11 @@ export function publishPlanClosed(sessionId: string): void {
 /** A turn's changes or a restore of this chat changed (lib/turn-changes). */
 export function publishTurnChanges(sessionId: string): void {
   publish(sessionChannel(sessionId), { kind: 'turn_changes' });
+}
+
+/** The person changed a message: every screen showing the chat drops what it replaced. */
+export function publishMessagesReplaced(sessionId: string, messageId: string, fromId: string | null): void {
+  publish(sessionChannel(sessionId), { kind: 'messages_replaced', messageId, fromId });
 }
 
 /** A chat's queue changed: every screen showing the chat gets the whole queue. */

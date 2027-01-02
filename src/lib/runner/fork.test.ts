@@ -62,6 +62,6 @@ describe('a harness that copies whole turns', () => {
     await expect(openFork(codex, point, ctx())).rejects.toThrow(GONE);
     expect(conversations.fork).not.toHaveBeenCalled();
     conversations.fork.mockResolvedValue({ status: 'failed', reason: 'The disk is full' });
-    await expect(openFork(codex, { ...point, turnId: 'turn-1' }, ctx())).rejects.toThrow('Couldn\'t fork the conversation. The disk is full');
+    await expect(openFork(codex, { ...point, turnId: 'turn-1' }, ctx())).rejects.toThrow('Couldn\'t copy the conversation. The disk is full');
   });
 });

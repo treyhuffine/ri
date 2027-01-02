@@ -49,7 +49,7 @@ If Ri can't put one back, the chat shows **The restore didn't finish** with the 
 
 Restoring changes files, not the conversation. The agent still remembers the turn. With your next message, Ri tells it that files were restored and in which folders, and to read them again.
 
-To take the conversation back too, [fork the chat](/docs/concepts/chats#go-back-to-an-earlier-message) from an earlier message. The new tab only remembers what came before it, and offers to restore the files to the same point.
+To take the conversation back too, [change an earlier message or fork the chat](/docs/concepts/chats#go-back-to-an-earlier-message). The agent then only remembers what came before that point, and Ri offers to restore the files to the same point.
 
 ## What Ri doesn't record
 

@@ -4,6 +4,7 @@ import { usePersonalServices } from '@/components/home/use-personal-services';
 import { compareTranscriptEvents } from '@/lib/api/dto/chat-event';
 import { refreshCodeReview } from './use-code-review';
 import { trpc } from '@/lib/trpc/client';
+import { chatEventsKey, chatPaginationKey, mergeNewest, pendingEditQuery, withPendingEdit, type ChatPagination } from '@/lib/query/chat-edits';
 import { flushConnectedContext, noteSkippedContext, type SkippedContext } from '@/lib/client/mcp-app-context';
 import { CHAT_PAGE_SIZE } from '@/constants/chat';
 import type { Attachment, EffortLevel, PermissionMode } from '@/db/types';
@@ -170,10 +171,15 @@ export function useSession(id: string | null) {
   });
 }
 
+/** A chat's events, with a message the person just changed already in place (`withPendingEdit`). */
 export function useSessionEvents(id: string | null) {
   const qc = useQueryClient();
-  return useQuery(sessionEventsQuery(qc, id));
+  const edit = usePendingEdit(id);
+  return useQuery({ ...sessionEventsQuery(qc, id), select: edit ? (events: ChatEventDTO[]) => withPendingEdit(events, edit) : undefined });
 }
+
+/** The changed message a chat is showing ahead of the home, if there is one. */
+export const usePendingEdit = (id: string | null) => useQuery(pendingEditQuery(id)).data;
 
 /**
  * The transcript's query: key, fetch and merge. Shared by every observer of
@@ -181,7 +187,7 @@ export function useSessionEvents(id: string | null) {
  * merges the same way.
  */
 function sessionEventsQuery(qc: ReturnType<typeof useQueryClient>, id: string | null) {
-  const queryKey = ['session', id, 'events'] as const;
+  const queryKey = chatEventsKey(id);
   return {
     queryKey,
     queryFn: async () => {
@@ -193,7 +199,8 @@ function sessionEventsQuery(qc: ReturnType<typeof useQueryClient>, id: string | 
       // snapshot resolved — the mount-time race that would otherwise
       // drop a row until the next refetch; (b) older pages a previous
       // scroll-up already loaded — re-fetching the tail must not discard
-      // them. Same merge also covers focus-refetch overlap.
+      // them. Same merge also covers focus-refetch overlap, and leaves out
+      // what a changed message replaced while this window wasn't listening.
       // (c) a part the stream revised meanwhile keeps its newer revision
       // over the snapshot's older one (P3 re-check).
       const cached = qc.getQueryData<ChatEventDTO[]>(queryKey);
@@ -203,10 +210,11 @@ function sessionEventsQuery(qc: ReturnType<typeof useQueryClient>, id: string | 
         const kept = cachedById.get(e.id);
         return kept && isNewerRevision(kept, e) ? kept : e;
       });
-      const seen = new Set(fresh.map((e) => e.id));
-      const extra = cached.filter((e) => !seen.has(e.id));
-      if (extra.length === 0) return merged;
-      return [...merged, ...extra].sort(byCreatedThenId);
+      const all = mergeNewest(merged, cached);
+      // A page that isn't full has the chat's first event. One that's all there is loaded says nothing about what's before it.
+      const whole = fresh.length < CHAT_PAGE_SIZE;
+      if (whole || all[0] === merged[0]) qc.setQueryData<ChatPagination>(chatPaginationKey(id), { exhausted: whole });
+      return all;
     },
     enabled: !!id,
     // No polling — `useSessionStream` pushes new rows into this same
@@ -236,11 +244,6 @@ export function useLastTurnEndedAt(id: string | null): string | null {
   return data ?? null;
 }
 
-/** Sentinel tracking whether the start of history has been reached. */
-interface ChatPaginationMeta {
-  exhausted: boolean;
-}
-
 /**
  * Backward (scroll-up) pagination for the transcript. Pages older
  * `chat_events` into the SAME `['session', id, 'events']` cache that
@@ -250,7 +253,8 @@ interface ChatPaginationMeta {
  *
  * `hasOlder` gates the scroll-up trigger: false once we've paged to the
  * start (`exhausted`) or whenever the whole history already fits in the
- * first page (raw count < one page → nothing older can exist). Counts
+ * first page (raw count < one page → nothing older can exist, unless a
+ * changed message just took the rest of the page away: `more`). Counts
  * the RAW events (not the filtered/rendered subset) because filtering
  * drops result/init rows and would undercount against the page size.
  *
@@ -265,16 +269,16 @@ export function useLoadOlderEvents(
   rawEvents: ChatEventDTO[] | undefined,
 ) {
   const qc = useQueryClient();
-  const eventsKey = useMemo(() => ['session', sessionId, 'events'] as const, [sessionId]);
-  const metaKey = useMemo(() => ['session', sessionId, 'events-pagination'] as const, [sessionId]);
+  const eventsKey = useMemo(() => chatEventsKey(sessionId), [sessionId]);
+  const metaKey = useMemo(() => chatPaginationKey(sessionId), [sessionId]);
 
   const { data: meta } = useQuery({
     queryKey: metaKey,
     queryFn: () =>
-      qc.getQueryData<ChatPaginationMeta>(metaKey) ?? { exhausted: false },
+      qc.getQueryData<ChatPagination>(metaKey) ?? { exhausted: false },
     enabled: !!sessionId,
     initialData: () =>
-      qc.getQueryData<ChatPaginationMeta>(metaKey) ?? { exhausted: false },
+      qc.getQueryData<ChatPagination>(metaKey) ?? { exhausted: false },
     // Only mutated via `setQueryData` below — never auto-refetched.
     staleTime: Infinity,
   });
@@ -292,7 +296,7 @@ export function useLoadOlderEvents(
         limit: CHAT_PAGE_SIZE,
       });
       // A short page means we've hit the start of history.
-      qc.setQueryData<ChatPaginationMeta>(metaKey, {
+      qc.setQueryData<ChatPagination>(metaKey, {
         exhausted: older.length < CHAT_PAGE_SIZE,
       });
       if (older.length === 0) return 0;
@@ -309,8 +313,9 @@ export function useLoadOlderEvents(
     },
   });
 
-  const rawCount = rawEvents?.length ?? 0;
-  const hasOlder = !(meta?.exhausted ?? false) && rawCount >= CHAT_PAGE_SIZE;
+  // What's loaded, which is more than what shows while a changed message is on its way.
+  const rawCount = Math.max(rawEvents?.length ?? 0, qc.getQueryData<ChatEventDTO[]>(eventsKey)?.length ?? 0);
+  const hasOlder = !(meta?.exhausted ?? false) && (meta?.more === true || rawCount >= CHAT_PAGE_SIZE);
 
   const loadOlder = mutation.mutateAsync;
 
@@ -821,6 +826,20 @@ export function useOpenCodeHere(sessionId: string) {
   });
 }
 
+/** A message of the person's as it shows before the home has it, under the id it will have. */
+export function sentMessage(sessionId: string, id: string, content: string, attachments: Attachment[] = []): ChatEventDTO {
+  const now = new Date().toISOString();
+  return {
+    id, sessionId, content, attachments, role: 'user', source: 'user', createdAt: now, updatedAt: now,
+    senderSessionId: null, authorMemberId: null, phase: null,
+    toolName: null, toolInput: null, toolIsError: null, toolExitCode: null,
+    externalEventId: null, externalMessageId: null, externalTurnId: null, externalToolCallId: null, externalParentToolCallId: null,
+    sourcePartIndex: 0, partRevision: null,
+    // Nothing from a provider to lift anything out of. The server's version arrives under the same id.
+    raw: null, rawSubtype: null, rawModel: null, rawUsage: null,
+  };
+}
+
 export function useSendMessage(id: string) {
   const qc = useQueryClient();
   const place = useAnswerPlace();
@@ -852,36 +871,7 @@ export function useSendMessage(id: string) {
       // The optimistic row and the persisted row share the same id
       // (`input.eventId`), so React's reconciler keeps the same DOM
       // node when the POST resolves — no unmount/remount flash.
-      const placeholder: ChatEventDTO = {
-        id: input.eventId,
-        sessionId: id,
-        senderSessionId: null,
-        authorMemberId: null,
-        phase: null,
-        role: 'user',
-        source: 'user',
-        content: input.content,
-        attachments: input.attachments ?? [],
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        toolName: null,
-        toolInput: null,
-        toolIsError: null,
-        toolExitCode: null,
-        externalEventId: null,
-        externalMessageId: null,
-        externalTurnId: null,
-        externalToolCallId: null,
-        externalParentToolCallId: null,
-        sourcePartIndex: 0,
-        partRevision: null,
-        // A user's own optimistic row has no provider payload to lift
-        // anything out of; the server's version arrives under the same id.
-        raw: null,
-        rawSubtype: null,
-        rawModel: null,
-        rawUsage: null,
-      };
+      const placeholder = sentMessage(id, input.eventId, input.content, input.attachments);
       // Retry path: a previous failed bubble with the same id is
       // promoted back to in-flight rather than re-inserted, so the
       // user sees the spinner return on the bubble they clicked
@@ -1277,9 +1267,14 @@ function deriveSessionMeta(events: ChatEventDTO[]): SessionMeta {
  * seeds the indicator immediately. While either runtime axis is active,
  * a low-frequency poll provides a fallback if SSE disconnects after an
  * optimistic send or before a terminal edge.
+ *
+ * Changing a message stops the turn it was in and starts another. It reads as
+ * working all the way through, from Send on.
  */
 export function useRuntimeStatus(id: string | null) {
+  const edit = usePendingEdit(id);
   return useQuery({
+    select: edit ? (status: SessionRuntimeStatus) => withRunningStatus({ ...status, running: false }, true) : undefined,
     queryKey: trpc.sessions.runtimeStatusGet.queryKey({ params: { id: id! } }),
     queryFn: ({ signal }) => sessionsApi.runtimeStatus(id!, { signal }),
     enabled: !!id,

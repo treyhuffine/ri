@@ -39,6 +39,7 @@ import { ForkContext, type ForkControls } from '@/components/chat-ui/forks/fork-
 import { FORK_CHAT_ID } from './turn-changes-home';
 import { ForkOrigin } from '@/components/chat-ui/forks/fork-origin';
 import { useSessionEvents } from '@/hooks/use-execution';
+import { useForkChat } from '@/hooks/use-fork-chat';
 import { ChatTranscript } from '@/components/chat-ui/chat-transcript';
 import { ChatCapabilities } from '@/components/chat-ui/chat-capabilities';
 import { MessagePullLinks } from '@/components/chat-ui/references/message-pull-links';
@@ -859,6 +860,7 @@ function Example() {
     {__GALLERY_EXAMPLE__ === 'handoffs' && <Handoffs />}
     {__GALLERY_EXAMPLE__ === 'new-messages' && <NewMessagesExample />}
     {__GALLERY_EXAMPLE__ === 'turn-changes' && <TurnChangesExample />}
+    {__GALLERY_EXAMPLE__ === 'message-edits' && <MessageEditsExample />}
     {__GALLERY_EXAMPLE__ === 'forks' && <ForksExample />}
     {planState(__GALLERY_EXAMPLE__, config.state) && <BackgroundActivityExample />}
     {__GALLERY_EXAMPLE__ === 'activity' && !planState(__GALLERY_EXAMPLE__, config.state) && <div className="space-y-5"><ExecutionEvent event={event('tool_call', { toolName: 'Bash', toolInput: { command: 'pnpm test --filter=calendar' } })} /><ExecutionEvent event={event('tool_result', { content: config.state === 'error' ? 'The calendar test failed. Friday overlaps with the existing review.' : 'All 12 calendar tests passed.', toolIsError: config.state === 'error' })} /><ExecutionEvent event={event(config.state === 'error' ? 'error' : 'agent', { content: config.state === 'error' ? 'The schedule needs one more adjustment.' : 'The review plan is ready.' })} /></div>}
@@ -878,6 +880,18 @@ function TurnChangesExample() {
   </div>;
 }
 
+/** The turn changes example's chat, with its messages open to change. The example answers each one. */
+function MessageEditsExample() {
+  const { data: events } = useSessionEvents(CHAT_ID);
+  const { edit, isPending } = useForkChat(CHAT_ID, () => {});
+  const controls: ForkControls = { chatId: CHAT_ID, fork: () => runtime.describe('In Ri, a new tab opens that goes on from here'), edit, pending: isPending };
+  return <div className="flex h-[640px] flex-col rounded-xl border border-border">
+    <ForkContext.Provider value={controls}>
+      <ChatTranscript session={{ id: CHAT_ID, startedAt: NOW }} events={events} isLoading={!events} isRunning={false} hasOlder={false} isLoadingOlder={false} loadOlder={async () => 0} />
+    </ForkContext.Provider>
+  </div>;
+}
+
 /** A fork of the turn changes example, from before its second message, or its first. */
 function ForksExample() {
   const { data: all } = useSessionEvents(CHAT_ID);
@@ -889,7 +903,7 @@ function ForksExample() {
   const controls = useMemo<ForkControls>(() => ({
     chatId: FORK_CHAT_ID,
     fork: () => runtime.describe('In Ri, a new tab opens that goes on from here'),
-    resend: async () => () => runtime.describe('In Ri, a new tab opens from just before this message, with your changed one sent'),
+    edit: () => runtime.describe('In Ri, the chat goes on from your changed message. See Changing a message'),
     pending: false,
   }), []);
   const from = { sessionId: CHAT_ID, beforeEventId: first ? 'one-ask' : 'two-ask', edited: true, history: first ? null : { sessionId: CHAT_ID, throughEventId: 'one-end' }, native: null };

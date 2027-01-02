@@ -13,6 +13,8 @@ export type ChatEventRecord = Serialize<Event> & {
   sentAfterLimit?: true;
   /** Lifted by `toChatEventDTO`: Ri sent it to take a goal up again after a restart (docs/goals.md). */
   sentAfterRestart?: true;
+  /** Lifted by `toChatEventDTO`: the person changed this message, and this chat has what it replaced. */
+  earlierVersion?: string;
   /** Lifted by `toChatEventDTO`: a schedule sent it. */
   fromSchedule?: { name: string; triggerId: string };
 };

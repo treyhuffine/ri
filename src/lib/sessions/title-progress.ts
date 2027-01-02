@@ -22,7 +22,7 @@ interface Wait {
   timer?: ReturnType<typeof setTimeout>;
 }
 type NamedChat = Pick<ChatSessionRecord, 'id' | 'executionId'>;
-type Chat = NamedChat & Pick<ChatSessionRecord, 'label' | 'labelSource' | 'type' | 'surfaceKind' | 'externalSessionId'>;
+type Chat = NamedChat & Pick<ChatSessionRecord, 'label' | 'labelSource' | 'type' | 'surfaceKind' | 'externalSessionId' | 'rewoundTo'>;
 
 const waiting = () => processState('titles-on-their-way', () => new Map<string, Wait>());
 

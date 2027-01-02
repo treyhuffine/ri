@@ -11,6 +11,7 @@ import { isMutatingToolUse } from '@/lib/executor/mutation-detect';
 import { worktreeScopeFromCache } from '@/hooks/use-execution';
 import { hot } from '@/lib/_debug/hot-path';
 import { isPlanRow } from '@/lib/executions/plan';
+import { dropReplaced, type ReplacedMessages } from '@/lib/query/chat-edits';
 import { invalidateRailSoon } from '@/lib/query/invalidate-rail';
 import { showStandInTitle } from '@/lib/query/stand-in-title';
 import {
@@ -37,6 +38,7 @@ import { invalidateTurnChanges } from '@/hooks/use-turn-changes';
  *   - `integration_approvals` → replaces `['session', id, 'integration-approvals']`
  *   - `queue`        → replaces the chat's message queue (`messageQueueKey`)
  *   - `turn_changes` → a turn's changes or a restore moved on, so they're read again
+ *   - `messages_replaced` → the person changed a message, so what it replaced is dropped
  *
  * Replaces the three independent polls (3s/2s/1.5s) those caches used
  * to drive. Snapshot fetches still fire on mount + window focus as a
@@ -295,6 +297,8 @@ export function useSessionStream(sessionId: string | null): void {
       // Another agent started or ended a review of this chat's work, shown on its handoff.
       review_changed: () => void queryClient.invalidateQueries({ queryKey: ['results'] }),
       chat_event: handleChatEvent,
+      // The changed message itself is the next `chat_event`.
+      messages_replaced: (frame) => dropReplaced(queryClient, sessionId, frame as ReplacedMessages),
       // The work finished and closed its checklist (sessions/plan-close.ts).
       plan_closed: () => void queryClient.invalidateQueries({ queryKey: planKey }),
       delivery: handleDelivery,

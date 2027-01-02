@@ -239,7 +239,7 @@ export function ExecutionChatColumn({
   const forkControls = useMemo<ForkControls | null>(() => (canFork ? {
     chatId: session.id,
     fork: (eventId) => latestFork.current.fork(eventId),
-    resend: (eventId, message) => latestFork.current.resend(eventId, message),
+    edit: (message, changed) => latestFork.current.edit(message, changed),
     pending: forkPending,
   } : null), [canFork, session.id, forkPending]);
   const ownReason = session.status === 'archived'

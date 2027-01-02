@@ -62,7 +62,7 @@ it.each(['personal', 'team'])('upgrades a populated %s Home after production 001
       ...row,
       ...(['workspaces', 'executions', 'chat_sessions'].includes(table) ? { created_by_member_id: null, agent_coordination_policy: null } : {}),
       ...(table === 'workspaces' ? { browser_profile_id: null } : {}),
-      ...(table === 'chat_sessions' ? { service_tier: null, ultracode: null, coordination_held_at: null, turn_status: null, app_tools: null, limit_state: null, plan_closed_id: null, goal: null, effort_before_goal: null, forked_from: null } : {}),
+      ...(table === 'chat_sessions' ? { service_tier: null, ultracode: null, coordination_held_at: null, turn_status: null, app_tools: null, limit_state: null, plan_closed_id: null, goal: null, effort_before_goal: null, forked_from: null, rewound_to: null } : {}),
       ...(table === 'home' ? { color: null } : {}),
     })));
     expect(rows(db, 'notes')).toEqual(notes.map(row => ({ ...row, kind: null })));

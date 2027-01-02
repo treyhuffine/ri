@@ -69,6 +69,26 @@ describe('the command journal', () => {
     expect(reopened.nativeSessionFor({ ...followup, seq: 0 })).toBeNull();
   });
 
+  it('forgets a chat\'s conversation once the person changes a message in it, until the copy has one', () => {
+    const journal = new CommandJournal('home', file);
+    const first = send('chat-1', 1, 'first');
+    deliver(journal, first);
+    journal.note(first.id, { nativeSessionId: 'native-before' });
+    journal.turnEnded('first');
+    const failed: WorkerCommand = { ...send('chat-1', 1, 'failed'), kind: 'quiesce', payload: { chatSessionIds: ['chat-1'], rewinds: true } };
+    journal.received(failed);
+    journal.finished(failed.id, { state: 'failed', error: 'Still running.' });
+    expect(journal.nativeSessionFor(send('chat-1', 1, 'again'))).toBe('native-before');
+    deliver(journal, { ...send('chat-1', 1, 'stop'), kind: 'quiesce', payload: { chatSessionIds: ['chat-1'], rewinds: true } });
+    journal.compact(0);
+    const reopened = new CommandJournal('home', file);
+    const changed = send('chat-1', 1, 'changed');
+    expect(reopened.nativeSessionFor(changed)).toBeNull();
+    deliver(reopened, changed);
+    reopened.note(changed.id, { nativeSessionId: 'native-copy' });
+    expect(reopened.nativeSessionFor(send('chat-1', 1, 'next'))).toBe('native-copy');
+  });
+
   it('keeps a released placement fenced across a restart', () => {
     const journal = new CommandJournal('home', file);
     journal.release('exec-1', 2);

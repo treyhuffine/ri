@@ -75,6 +75,11 @@ function preparedBy(entry: JournaledCommand): PreparedFolder | null {
   return { path: made.worktreePath, isolated, foundFor: !isolated && folder === made.worktreePath ? workspace?.id ?? null : null };
 }
 
+/** The stop that ended a chat's conversation, for a message the person changed. One that failed changed nothing. */
+function rewinds({ command, ack }: JournaledCommand): boolean {
+  return command.kind === 'quiesce' && ack?.state === 'delivered' && (command.payload as { rewinds?: boolean } | null)?.rewinds === true;
+}
+
 export class CommandJournal {
   private readonly file: string;
   private readonly entries = new Map<string, JournaledCommand>();
@@ -132,7 +137,7 @@ export class CommandJournal {
         const current = newestRecycle.get(chat);
         if (!current || command.seq > current.command.seq) newestRecycle.set(chat, entry);
       }
-      if (typeof entry.notes.nativeSessionId === 'string') {
+      if (typeof entry.notes.nativeSessionId === 'string' || rewinds(entry)) {
         const current = newestNative.get(chat);
         if (!current || command.seq > current.command.seq) newestNative.set(chat, entry);
       }
@@ -223,16 +228,21 @@ export class CommandJournal {
     return newest;
   }
 
-  /** Latest identity actually used here, including this send's recovery note. */
+  /**
+   * Latest identity actually used here, including this send's recovery note.
+   * None right after the person changed a message: the chat goes on in a copy
+   * of that conversation, which its next send makes.
+   */
   nativeSessionFor(command: WorkerCommand): string | null {
     let newest: JournaledCommand | null = null;
     for (const entry of this.entries.values()) {
       const candidate = entry.command;
       if (candidate.seq > command.seq || candidate.target.chatSessionId !== command.target.chatSessionId
-        || candidate.target.generation !== command.target.generation || typeof entry.notes.nativeSessionId !== 'string') continue;
+        || candidate.target.generation !== command.target.generation) continue;
+      if (typeof entry.notes.nativeSessionId !== 'string' && !rewinds(entry)) continue;
       if (!newest || candidate.seq > newest.command.seq) newest = entry;
     }
-    return newest ? newest.notes.nativeSessionId as string : null;
+    return typeof newest?.notes.nativeSessionId === 'string' ? newest.notes.nativeSessionId : null;
   }
 
   /** Journal a command's receipt. Returns false when it was already received: never apply it twice. */

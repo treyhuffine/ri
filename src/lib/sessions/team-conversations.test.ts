@@ -1,6 +1,8 @@
-import { installFakeHarness, type FakeHarness } from '@/test/fixtures/fake-harness';
+import fs from 'node:fs';
+import path from 'node:path';
+import { installFakeHarness, type FakeHarness, type FakeTurn } from '@/test/fixtures/fake-harness';
 import { closeAllSessions, _resetExecutorState } from '@/lib/runner/local-runner';
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
 import { chatSessions } from '@/lib/db/schema';
@@ -56,6 +58,50 @@ it('lets a member fork a shared chat, and hides the earlier messages of one they
   await expect(member.sessions.newChatPost.mutate({ params: params(), body: { fork: { eventId: secret.id } } })).rejects.toThrow();
   q.updateChatSession(forked.id, { forkedFrom: { ...forked.forkedFrom!, history: { sessionId: hidden.id, throughEventId: secret.id } } });
   await expect(member.forks.history.query({ sessionId: forked.id })).rejects.toThrow();
+});
+
+it('changes a member\'s own message in place, and never past what someone else wrote', async () => {
+  // Claude Code finds the conversation it copies in its own folder.
+  const saved = path.join(fixture.workspace.cwd, '.claude-home', 'projects', 'team');
+  vi.stubEnv('CLAUDE_CONFIG_DIR', path.dirname(path.dirname(saved)));
+  const claude = installFakeHarness('claude');
+  onTestFinished(() => claude.restore());
+  const answer = (turn: FakeTurn) => turn.say(`ok: ${turn.message.split('\n').at(-1)}`);
+  claude.onTurn(answer);
+  q.updateChatSession(session.id, { harness: 'claude', model: null });
+  const send = async (who: typeof member, content: string, replaces?: string) => {
+    const sent = await who.sessions.messagesPost.mutate({ params: params(), body: { content, ...(replaces && { replaces }) } });
+    await settledTeamAi();
+    fs.mkdirSync(saved, { recursive: true });
+    fs.writeFileSync(path.join(saved, `${claude.latest().sessionId}.jsonl`), '{}\n');
+    return sent.id as string;
+  };
+  const said = (id: string) => q.listChatEvents(id).filter((event) => event.source === 'user' || event.source === 'agent').map((event) => event.content);
+  const first = await send(owner, 'from the owner');
+  const second = await send(member, 'from the member');
+  await expect(send(member, 'not mine', first)).rejects.toThrow(/Only the person who wrote/);
+  await expect(send(owner, 'mine, but answered since', first)).rejects.toThrow(/Someone else has written/);
+  expect(said(session.id)).toHaveLength(4);
+
+  const changed = await send(member, 'from the member, again', second);
+  expect(said(session.id).filter((_, i) => i % 2 === 0)).toEqual(['from the owner', 'from the member, again']);
+  expect(said(session.id)).toHaveLength(4);
+  const version = (q.getChatEventById(changed)!.raw as { edited: { version: string } }).edited.version;
+  expect(said(version)[0]).toBe('from the member');
+  // It's as shared as the chat it came from, and its turns went with it.
+  expect(q.getChatSession(version)).toMatchObject({ status: 'archived', surfaceKind: q.TEAM_CHAT_SURFACE });
+  expect(JSON.stringify(await owner.sessions.eventsGet.query({ params: { id: version } }))).toContain('ok: from the member');
+
+  // Changing one that's waiting would stop the agent in the middle of someone else's.
+  let finish!: () => void;
+  const working = new Promise<void>((resolve) => { finish = resolve; });
+  claude.onTurn(async (turn) => { await working; await answer(turn); });
+  await owner.sessions.messagesPost.mutate({ params: params(), body: { content: 'a long one' } });
+  const waiting = await member.sessions.messagesPost.mutate({ params: params(), body: { content: 'waiting' } });
+  await expect(member.sessions.messagesPost.mutate({ params: params(), body: { content: 'x', replaces: waiting.id } })).rejects.toThrow(/still answering an earlier message/);
+  finish();
+  await settledTeamAi();
+  expect(said(session.id).slice(-4)).toEqual(['a long one', 'waiting', 'ok: a long one', 'ok: waiting']);
 });
 
 it('keeps sibling unread markers private to the member who set them', async () => {
